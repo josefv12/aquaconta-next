@@ -1,5 +1,6 @@
 import {
   Activity,
+  CalendarDays,
   ArrowDownLeft,
   ArrowUpRight,
   BadgeDollarSign,
@@ -38,7 +39,7 @@ const navigation = [
   },
   {
     label: "CONTABILIDAD",
-    items: [{ name: "Comprobantes", icon: BookOpen }, { name: "Plan de cuentas", icon: Command }],
+    items: [{ name: "Comprobantes", icon: BookOpen }, { name: "Plan de cuentas", icon: Command }, { name: "Periodos contables", icon: CalendarDays }],
   },
   {
     label: "ANÁLISIS",
@@ -974,6 +975,40 @@ function FinancialReportsPage({token}:{token:string}){
   </section>;
 }
 
+
+type AccountingPeriodRow={id:string;year:number;month:number;status:string;opened_at:string;closed_at:string|null;voucher_count:number};
+function AccountingPeriodsPage({token}:{token:string}){
+  const [periods,setPeriods]=useState<AccountingPeriodRow[]>([]);
+  const [loading,setLoading]=useState(true);const [closing,setClosing]=useState("");const [error,setError]=useState("");const [notice,setNotice]=useState("");
+  const monthNames=["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
+  async function load(){
+    try{
+      const response=await fetch(import.meta.env.VITE_API_URL+"/api/v1/accounting-periods",{headers:{Authorization:"Bearer "+token}});
+      if(!response.ok)throw new Error("No fue posible cargar los periodos.");
+      const data=await response.json();setPeriods(data.periods);
+    }catch(reason){setError(reason instanceof Error?reason.message:"Error de conexión.");}
+    finally{setLoading(false);}
+  }
+  useEffect(()=>{void load();},[token]);
+  async function close(period:AccountingPeriodRow){
+    if(!window.confirm("¿Cerrar "+monthNames[period.month-1]+" "+period.year+"? No se podrán contabilizar nuevos comprobantes en ese periodo."))return;
+    setClosing(period.id);setError("");setNotice("");
+    try{
+      const response=await fetch(import.meta.env.VITE_API_URL+"/api/v1/accounting-periods/"+period.year+"/"+period.month+"/close",{method:"POST",headers:{Authorization:"Bearer "+token}});
+      const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible cerrar el periodo.");
+      setNotice("Periodo cerrado correctamente.");await load();
+    }catch(reason){setError(reason instanceof Error?reason.message:"Error al cerrar periodo.");}
+    finally{setClosing("");}
+  }
+  return <section className="vouchers-page">
+    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> CONTROL CONTABLE</div><h1>Periodos contables</h1><p className="subtitle">Consulta y cierra periodos para proteger los registros contabilizados.</p></div></div>
+    {notice&&<div className="success-message">{notice}</div>}{error&&<div className="inline-error">{error}</div>}
+    <section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Calendario contable</h2><p>Los periodos se crean al registrar el primer movimiento del mes.</p></div><span className="period-label">{periods.length} PERIODOS</span></div>
+      {loading?<div className="table-empty">Cargando periodos…</div>:periods.length===0?<div className="table-empty"><strong>No hay periodos registrados</strong><p>El primer comprobante abrirá automáticamente su periodo contable.</p></div>:<div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Periodo</th><th>Comprobantes</th><th>Estado</th><th>Cierre</th><th>Acción</th></tr></thead><tbody>{periods.map(p=><tr key={p.id}><td>{monthNames[p.month-1]} {p.year}</td><td>{p.voucher_count}</td><td><span className={p.status==="OPEN"?"posted-tag":"nature-tag"}>{p.status==="OPEN"?"Abierto":"Cerrado"}</span></td><td>{p.closed_at?new Date(p.closed_at).toLocaleDateString("es-CO"):"—"}</td><td>{p.status==="OPEN"&&<button className="secondary-action" onClick={()=>close(p)} disabled={closing===p.id}>{closing===p.id?"Cerrando…":"Cerrar periodo"}</button>}</td></tr>)}</tbody></table></div>}
+    </section>
+  </section>;
+}
+
 function App() {
   const [active, setActive] = useState("Resumen");
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -1091,7 +1126,7 @@ function App() {
         </header>
 
         <div className="content">
-          {active === "Plan de cuentas" ? <AccountTemplatePage /> : active === "Ciclos productivos" ? <BioflocCyclesPage token={token ?? ""} /> : (active === "Comprobantes" || active === "Movimientos") ? <VouchersPage token={token ?? ""} /> : active === "Terceros" ? <ThirdPartiesPage token={token ?? ""} /> : active === "Gastos compartidos" ? <SharedExpensesPage token={token ?? ""} /> : active === "Cuentas por cobrar" ? <FinancialDocumentsPage token={token ?? ""} type="RECEIVABLE" /> : active === "Cuentas por pagar" ? <FinancialDocumentsPage token={token ?? ""} type="PAYABLE" /> : active === "Caja y bancos" ? <PaymentsPage token={token ?? ""} /> : active === "Presupuestos" ? <BudgetsPage token={token ?? ""} /> : active === "Préstamos" ? <LoansPage token={token ?? ""} /> : active === "Informes financieros" ? <FinancialReportsPage token={token ?? ""} /> : active !== "Resumen" ? (
+          {active === "Plan de cuentas" ? <AccountTemplatePage /> : active === "Ciclos productivos" ? <BioflocCyclesPage token={token ?? ""} /> : (active === "Comprobantes" || active === "Movimientos") ? <VouchersPage token={token ?? ""} /> : active === "Terceros" ? <ThirdPartiesPage token={token ?? ""} /> : active === "Gastos compartidos" ? <SharedExpensesPage token={token ?? ""} /> : active === "Cuentas por cobrar" ? <FinancialDocumentsPage token={token ?? ""} type="RECEIVABLE" /> : active === "Cuentas por pagar" ? <FinancialDocumentsPage token={token ?? ""} type="PAYABLE" /> : active === "Caja y bancos" ? <PaymentsPage token={token ?? ""} /> : active === "Presupuestos" ? <BudgetsPage token={token ?? ""} /> : active === "Préstamos" ? <LoansPage token={token ?? ""} /> : active === "Informes financieros" ? <FinancialReportsPage token={token ?? ""} /> : active === "Periodos contables" ? <AccountingPeriodsPage token={token ?? ""} /> : active !== "Resumen" ? (
             <section className="module-placeholder">
               <div className="eyebrow"><span className="live-dot" /> AQUACONTA</div>
               <h1>{active}</h1>
