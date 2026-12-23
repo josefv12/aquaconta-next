@@ -143,6 +143,18 @@ def list_account_templates(version: str = "AQUA-1") -> dict[str, object]:
     return {"template_version": version, "accounts": accounts}
 
 
+@app.get("/api/v1/auth/setup-status", tags=["authentication"])
+def setup_status() -> dict[str, bool]:
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT EXISTS(SELECT 1 FROM businesses)")
+                configured = cursor.fetchone()[0]
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Could not read initial setup status") from exc
+    return {"setup_required": not configured}
+
+
 @app.post("/api/v1/auth/setup", tags=["authentication"])
 def setup_owner(request: SetupRequest) -> dict[str, Any]:
     expected_token = os.getenv("AQUACONTA_BOOTSTRAP_TOKEN", "")
