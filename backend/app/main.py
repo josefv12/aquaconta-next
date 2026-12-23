@@ -2422,3 +2422,227 @@ def system_info() -> dict[str, str]:
         "timezone": os.getenv("TIMEZONE", "America/Bogota"),
         "integration_policy": "biofloc_read_only",
     }
+
+
+# Simple financial management endpoints: no account codes or double-entry concepts.
+class SimpleTransactionRequest(BaseModel):
+    category_id: UUID
+    transaction_type: Literal["INCOME", "EXPENSE"]
+    description: str = Field(min_length=3, max_length=240)
+    amount: Decimal = Field(gt=0, le=Decimal("9999999999999999"))
+    transaction_date: date
+    due_date: date | None = None
+    cycle_external_id: str | None = Field(default=None, max_length=100)
+    tank_external_id: str | None = Field(default=None, max_length=100)
+    third_party_name: str | None = Field(default=None, max_length=180)
+
+
+class SimpleSettlementRequest(BaseModel):
+    amount: Decimal = Field(gt=0)
+    movement_date: date
+    cash_location: Literal["CASH", "BANK"]
+    description: str | None = Field(default=None, max_length=240)
+
+
+class SimpleCategoryRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
+    category_type: Literal["INCOME", "EXPENSE"]
+
+
+@app.get("/api/v1/finance/categories", tags=["simple-finance"])
+def simple_finance_categories(identity: dict[str, str] = Depends(current_identity)) -> dict[str, Any]:
+    defaults = [
+        ("Venta de pescado", "INCOME"), ("Otros ingresos", "INCOME"),
+        ("Alimento", "EXPENSE"), ("Alevinos", "EXPENSE"),
+        ("Insumos de biofloc", "EXPENSE"), ("Energía", "EXPENSE"),
+        ("Mano de obra", "EXPENSE"), ("Sanidad y manejo", "EXPENSE"),
+        ("Mantenimiento", "EXPENSE"), ("Transporte", "EXPENSE"),
+        ("Administración", "EXPENSE"), ("Otros gastos", "EXPENSE"),
+    ]
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                for name, kind in defaults:
+                    cursor.execute(
+                        """INSERT INTO financial_categories(business_id,name,category_type,is_default)
+                           VALUES (%s,%s,%s,TRUE) ON CONFLICT (business_id,category_type,name) DO NOTHING""",
+                        (identity["business_id"], name, kind),
+                    )
+                cursor.execute(
+                    """SELECT id,name,category_type,is_default FROM financial_categories
+                       WHERE business_id=%s AND is_active=TRUE ORDER BY category_type,name""",
+                    (identity["business_id"],),
+                )
+                rows = cursor.fetchall()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="No fue posible cargar las categorías") from exc
+    return {"categories": rows}
+
+
+@app.post("/api/v1/finance/categories", tags=["simple-finance"], status_code=201)
+def create_simple_finance_category(request: SimpleCategoryRequest, identity: dict[str, str] = Depends(current_identity)) -> dict[str, Any]:
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """INSERT INTO financial_categories(business_id,name,category_type)
+                       VALUES (%s,%s,%s) RETURNING id,name,category_type,is_default""",
+                    (identity["business_id"], request.name.strip(), request.category_type),
+                )
+                row = cursor.fetchone()
+    except psycopg.errors.UniqueViolation as exc:
+        raise HTTPException(status_code=409, detail="Ya existe una categoría con ese nombre") from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="No fue posible guardar la categoría") from exc
+    return {"category": row}
+
+
+@app.get("/api/v1/finance/transactions", tags=["simple-finance"])
+def list_simple_finance_transactions(
+    cycle_external_id: str | None = None,
+    month: str | None = None,
+    identity: dict[str, str] = Depends(current_identity),
+) -> dict[str, Any]:
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """SELECT t.id,t.transaction_type,t.description,t.amount,t.transaction_date,t.due_date,
+                              t.cycle_external_id,t.tank_external_id,t.third_party_name,t.status,t.paid_amount,
+                              (t.amount-t.paid_amount)::numeric(18,2) AS pending_amount,
+                              c.name AS category_name,c.id AS category_id
+                       FROM financial_transactions t JOIN financial_categories c ON c.id=t.category_id
+                       WHERE t.business_id=%s
+                         AND (%s::text IS NULL OR t.cycle_external_id=%s)
+                         AND (%s::date IS NULL OR date_trunc('month',t.transaction_date)::date=%s::date)
+                       ORDER BY t.transaction_date DESC,t.created_at DESC""",
+                    (identity["business_id"], cycle_external_id, cycle_external_id,
+                     f"{month}-01" if month else None, f"{month}-01" if month else None),
+                )
+                rows = cursor.fetchall()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="No fue posible consultar los movimientos") from exc
+    return {"transactions": rows}
+
+
+@app.post("/api/v1/finance/transactions", tags=["simple-finance"], status_code=201)
+def create_simple_finance_transaction(request: SimpleTransactionRequest, identity: dict[str, str] = Depends(current_identity)) -> dict[str, Any]:
+    if request.due_date and request.due_date < request.transaction_date:
+        raise HTTPException(status_code=422, detail="La fecha de vencimiento no puede ser anterior a la operación")
+    amount = quantized_money(request.amount)
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """SELECT id FROM financial_categories
+                       WHERE id=%s AND business_id=%s AND category_type=%s AND is_active=TRUE""",
+                    (request.category_id, identity["business_id"], request.transaction_type),
+                )
+                if not cursor.fetchone():
+                    raise HTTPException(status_code=422, detail="La categoría no corresponde al tipo de movimiento")
+                cursor.execute(
+                    """INSERT INTO financial_transactions(
+                         business_id,category_id,transaction_type,description,amount,transaction_date,due_date,
+                         cycle_external_id,tank_external_id,third_party_name)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                       RETURNING id,transaction_type,description,amount,transaction_date,due_date,
+                                 cycle_external_id,tank_external_id,third_party_name,status,paid_amount""",
+                    (identity["business_id"], request.category_id, request.transaction_type, request.description.strip(),
+                     amount, request.transaction_date, request.due_date, request.cycle_external_id,
+                     request.tank_external_id, request.third_party_name),
+                )
+                row = cursor.fetchone()
+    except HTTPException:
+        raise
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="No fue posible guardar el movimiento") from exc
+    return {"transaction": row}
+
+
+@app.post("/api/v1/finance/transactions/{transaction_id}/settlements", tags=["simple-finance"], status_code=201)
+def settle_simple_finance_transaction(
+    transaction_id: UUID,
+    request: SimpleSettlementRequest,
+    identity: dict[str, str] = Depends(current_identity),
+) -> dict[str, Any]:
+    amount = quantized_money(request.amount)
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """SELECT id,transaction_type,description,amount,paid_amount,status
+                       FROM financial_transactions WHERE id=%s AND business_id=%s FOR UPDATE""",
+                    (transaction_id, identity["business_id"]),
+                )
+                transaction = cursor.fetchone()
+                if not transaction:
+                    raise HTTPException(status_code=404, detail="Movimiento no encontrado")
+                if transaction["status"] == "CANCELLED":
+                    raise HTTPException(status_code=409, detail="No se puede pagar o cobrar una operación cancelada")
+                pending = quantized_money(transaction["amount"] - transaction["paid_amount"])
+                if amount > pending:
+                    raise HTTPException(status_code=422, detail="El valor supera el saldo pendiente")
+                new_paid = quantized_money(transaction["paid_amount"] + amount)
+                new_status = "PAID" if new_paid == transaction["amount"] else "PARTIAL"
+                cursor.execute(
+                    """UPDATE financial_transactions SET paid_amount=%s,status=%s,updated_at=now()
+                       WHERE id=%s""",
+                    (new_paid, new_status, transaction_id),
+                )
+                movement_type = transaction["transaction_type"]
+                movement_description = request.description or transaction["description"]
+                cursor.execute(
+                    """INSERT INTO simple_cash_movements(
+                         business_id,transaction_id,movement_type,cash_location,amount,movement_date,description)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s)
+                       RETURNING id,movement_type,cash_location,amount,movement_date,description""",
+                    (identity["business_id"], transaction_id, movement_type, request.cash_location,
+                     amount, request.movement_date, movement_description),
+                )
+                movement = cursor.fetchone()
+    except HTTPException:
+        raise
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="No fue posible registrar el cobro o pago") from exc
+    return {"movement": movement, "paid_amount": str(new_paid), "pending_amount": str(pending - amount), "status": new_status}
+
+
+@app.get("/api/v1/finance/summary", tags=["simple-finance"])
+def simple_finance_summary(
+    month: str | None = None,
+    cycle_external_id: str | None = None,
+    identity: dict[str, str] = Depends(current_identity),
+) -> dict[str, Any]:
+    month_start = None
+    if month:
+        try:
+            month_start = date.fromisoformat(f"{month}-01")
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="El mes debe tener formato AAAA-MM") from exc
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """SELECT
+                         COALESCE(SUM(CASE WHEN transaction_type='INCOME' THEN amount ELSE 0 END),0) AS income_recognized,
+                         COALESCE(SUM(CASE WHEN transaction_type='EXPENSE' THEN amount ELSE 0 END),0) AS expenses_recognized,
+                         COALESCE(SUM(CASE WHEN transaction_type='INCOME' THEN amount-paid_amount ELSE 0 END),0) AS receivable,
+                         COALESCE(SUM(CASE WHEN transaction_type='EXPENSE' THEN amount-paid_amount ELSE 0 END),0) AS payable
+                       FROM financial_transactions
+                       WHERE business_id=%s AND status<>'CANCELLED'
+                         AND (%s::date IS NULL OR date_trunc('month',transaction_date)::date=%s::date)
+                         AND (%s::text IS NULL OR cycle_external_id=%s)""",
+                    (identity["business_id"], month_start, month_start, cycle_external_id, cycle_external_id),
+                )
+                totals = cursor.fetchone()
+                cursor.execute(
+                    """SELECT cash_location,
+                         COALESCE(SUM(CASE WHEN movement_type='INCOME' THEN amount ELSE -amount END),0) AS balance
+                       FROM simple_cash_movements WHERE business_id=%s
+                       GROUP BY cash_location ORDER BY cash_location""",
+                    (identity["business_id"],),
+                )
+                cash = cursor.fetchall()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="No fue posible calcular el resumen financiero") from exc
+    return {"summary": totals, "cash_balances": cash}
