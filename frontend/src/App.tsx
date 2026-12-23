@@ -690,7 +690,7 @@ function BioflocCyclesPage({token}:{token:string}){
         <label className="document-description">Notas de la proyección<input value={projectionNotes} onChange={e=>setProjectionNotes(e.target.value)} placeholder="Supuestos o aclaraciones"/></label>
       </div><div className="voucher-form-actions"><button className="primary-action" disabled={savingProjection||!harvestKg||!salePrice}>{savingProjection?"Guardando…":"Guardar proyección"}</button></div></form>
     </section>}
-    <p className="template-footnote">Las cifras acumuladas y mensuales provienen de comprobantes contabilizados. Los datos proyectados son supuestos editables y permanecen separados de los resultados reales.</p>
+    <p className="template-footnote">Las cifras acumuladas y mensuales se calculan con ingresos y gastos registrados en AquaConta. Las proyecciones son supuestos editables y permanecen separadas de los valores reales.</p>
   </section>;
 }
 
@@ -978,10 +978,10 @@ function FinancialReportsPage({token}:{token:string}){
         <article><span>Desembolsos</span><strong>{money(data.cash_disbursements)}</strong></article>
         <article className="report-result"><span>Flujo neto</span><strong>{money(data.net_cash_flow)}</strong></article>
       </div>
-      <section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Resultado por ciclo</h2><p>Importes contabilizados y gastos compartidos asignados</p></div><span className="period-label">{cycles.length} CICLOS</span></div>
-        {cycles.length===0?<div className="table-empty"><strong>No hay resultados por ciclo</strong><p>Sincroniza Biofloc y asocia los comprobantes a sus códigos de lote.</p></div>:<div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Ciclo</th><th>Ingresos</th><th>Costos</th><th>Gastos</th><th>Compartidos</th><th>Resultado ajustado</th></tr></thead><tbody>{cycles.map(c=><tr key={c.cycle_external_id}><td className="account-code">{c.cycle_external_id}</td><td>{money(c.monthly.income)}</td><td>{money(c.monthly.production_cost)}</td><td>{money(c.monthly.operating_expenses)}</td><td>{money(c.monthly.allocated_shared_expenses)}</td><td>{money(c.monthly.result_after_shared_allocations)}</td></tr>)}</tbody></table></div>}
+      <section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Resultado por ciclo</h2><p>Ingresos, costos y gastos registrados, incluidos los gastos compartidos asignados</p></div><span className="period-label">{cycles.length} CICLOS</span></div>
+        {cycles.length===0?<div className="table-empty"><strong>No hay resultados por ciclo</strong><p>Sincroniza Biofloc y asocia tus ingresos y gastos a cada ciclo productivo.</p></div>:<div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Ciclo</th><th>Ingresos</th><th>Costos</th><th>Gastos</th><th>Compartidos</th><th>Resultado ajustado</th></tr></thead><tbody>{cycles.map(c=><tr key={c.cycle_external_id}><td className="account-code">{c.cycle_external_id}</td><td>{money(c.monthly.income)}</td><td>{money(c.monthly.production_cost)}</td><td>{money(c.monthly.operating_expenses)}</td><td>{money(c.monthly.allocated_shared_expenses)}</td><td>{money(c.monthly.result_after_shared_allocations)}</td></tr>)}</tbody></table></div>}
       </section>
-      <p className="template-footnote">El estado de resultados se calcula con comprobantes contabilizados. El flujo de efectivo usa recaudos y desembolsos. Las proyecciones no se mezclan con cifras reales.</p>
+      <p className="template-footnote">El resultado se calcula con ingresos y gastos registrados. La disponibilidad se calcula con cobros y pagos reales. Las proyecciones no se mezclan con cifras reales.</p>
     </>}
   </section>;
 }
