@@ -1,45 +1,57 @@
 # AquaConta Next
 
-Sistema financiero y contable para la gestión de empresas piscícolas.
+Gestión financiera sencilla para empresas piscícolas. Diseñado para administrar ingresos, gastos, cartera, caja, bancos, préstamos y presupuestos sin conocimientos de contabilidad.
 
-AquaConta Next es un proyecto nuevo, independiente de la implementación anterior. No reutiliza su código, esquema de base de datos ni despliegues.
+## Principios
 
-## Principios del sistema
-
-- AquaConta administra la información contable y financiera.
-- Biofloc ERP es el sistema operativo/productivo de origen.
-- La integración con Biofloc es unidireccional y de solo lectura.
+- La interfaz utiliza conceptos cotidianos: ingresos, gastos, por cobrar, por pagar, caja, banco y saldo pendiente.
+- No hay códigos contables, planes de cuentas, débitos, créditos ni comprobantes contables para el usuario.
+- Registrar un ingreso o gasto no significa que el dinero ya entró o salió.
+- Los cobros y pagos actualizan la disponibilidad real de caja o banco.
+- Los movimientos pueden asociarse a un ciclo productivo y estanque.
+- Los gastos generales se distribuyen por partes iguales entre ciclos activos.
+- Biofloc ERP es propietario de los datos productivos y AquaConta los consulta mediante API de solo lectura.
 - No se duplican inventarios ni procesos productivos de Biofloc ERP.
 - No se incluyen módulos tributarios, DIAN ni facturación legal.
-- Separación entre contabilidad por causación y movimientos de efectivo.
-- Contabilidad de doble partida; comprobantes contabilizados inmutables y reversos auditables.
-- Moneda COP, periodos calendario y zona horaria America/Bogota.
-- Sin datos financieros ficticios ni transacciones de ejemplo en producción.
+- Moneda COP y zona horaria America/Bogota.
+- No se crean saldos ni transacciones ficticias en producción.
 
-## Perspectivas financieras
+## Perspectivas por ciclo
 
-Cada ciclo debe presentar:
-1. Acumulado desde la siembra hasta la fecha de corte.
-2. Resultado del mes seleccionado.
-3. Proyección financiera desde la fecha de corte hasta la cosecha.
+Cada ciclo presenta:
+1. **Acumulado:** desde la siembra hasta la fecha de corte.
+2. **Mensual:** ingresos y gastos del mes seleccionado.
+3. **Proyectado:** estimación desde la fecha de corte hasta la cosecha.
 
-## Arquitectura prevista
+## Módulos
 
-- `backend/`: API y dominio financiero.
-- `frontend/`: aplicación web y experiencia de usuario.
+- Resumen financiero.
+- Ingresos y gastos.
+- Cuentas por cobrar y por pagar.
+- Caja y bancos.
+- Terceros.
+- Gastos compartidos.
+- Préstamos.
+- Presupuestos.
+- Informes financieros.
+- Ciclos productivos sincronizados desde Biofloc ERP.
+
+## Arquitectura
+
+- `backend/`: API y reglas financieras.
+- `frontend/`: aplicación web.
 - `database/migrations/`: migraciones versionadas de PostgreSQL.
-- `docs/`: decisiones de arquitectura, modelo contable e integración.
-- `infra/`: configuración reproducible de despliegue, sin secretos.
+- `docs/`: arquitectura y decisiones del modelo financiero.
 
 ## Propiedad de los datos
 
 | Dominio | Sistema propietario |
 |---|---|
 | Ciclos, estanques, biometrías, mortalidad, alimentación, inventario y cosecha | Biofloc ERP |
-| Comprobantes, cuentas, cartera, obligaciones, pagos, caja, bancos, préstamos y presupuestos | AquaConta Next |
+| Ingresos, gastos, cartera, caja, bancos, préstamos y presupuestos | AquaConta Next |
 
-La integración consulta Biofloc ERP y conserva una réplica de referencia para trazabilidad. AquaConta nunca escribe en Biofloc ERP.
+AquaConta consulta Biofloc ERP y conserva referencias de sincronización. Nunca escribe en Biofloc ERP.
 
-## Desarrollo
+## Desarrollo y seguridad
 
-El diseño técnico y funcional se documentará antes de introducir dependencias entre módulos. Las credenciales se administran exclusivamente mediante variables de entorno y gestores de secretos; nunca se versionan.
+Las credenciales se administran mediante variables de entorno y gestores de secretos; nunca se versionan.
