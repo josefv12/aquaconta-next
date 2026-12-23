@@ -48,7 +48,8 @@ VALUES
  ('AQUA-1','6105','Administración','EXPENSE','61',TRUE,330),
  ('AQUA-1','6110','Mantenimiento','EXPENSE','61',TRUE,340),
  ('AQUA-1','6115','Transporte y logística','EXPENSE','61',TRUE,350),
- ('AQUA-1','6120','Gastos bancarios','EXPENSE','61',TRUE,360)
+ ('AQUA-1','6120','Comisiones y gastos bancarios','EXPENSE','61',TRUE,360),
+ ('AQUA-1','6125','Intereses de obligaciones financieras','EXPENSE','61',TRUE,370)
 ON CONFLICT (template_version,code) DO NOTHING;
 
 INSERT INTO schema_migrations(version,name)
