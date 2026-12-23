@@ -495,7 +495,7 @@ function PaymentsPage({token}:{token:string}){
   const [payments,setPayments]=useState<any[]>([]);const [cash,setCash]=useState<CashAccountRow[]>([]);const [docs,setDocs]=useState<FinancialDocumentRow[]>([]);
   const [type,setType]=useState<"COLLECTION"|"DISBURSEMENT">("COLLECTION");const [cashId,setCashId]=useState("");const [docId,setDocId]=useState("");const [amount,setAmount]=useState("");const [date,setDate]=useState(new Date().toLocaleDateString("en-CA",{timeZone:"America/Bogota"}));const [reference,setReference]=useState("");const [description,setDescription]=useState("");
   const [showForm,setShowForm]=useState(false);const [error,setError]=useState("");const [saving,setSaving]=useState(false);const [loading,setLoading]=useState(true);
-  const money=(value:string|number)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value||0));
+  const money=(value:string|number|undefined)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value||0));
   async function load(){
     try{
       const headers={Authorization:`Bearer ${token}`};
