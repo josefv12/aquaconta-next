@@ -374,6 +374,16 @@ class PaymentApplicationRequest(BaseModel):
 
 
 
+
+class ManualExpenseAllocationItem(BaseModel):
+    cycle_external_id: str = Field(min_length=1,max_length=100)
+    amount: Decimal = Field(gt=0)
+
+
+class ManualExpenseAllocationRequest(BaseModel):
+    allocations: list[ManualExpenseAllocationItem] = Field(min_length=1,max_length=100)
+
+
 class CycleProjectionRequest(BaseModel):
     tank_external_id: str | None = Field(default=None,max_length=100)
     projected_harvest_date: date | None = None
@@ -1705,6 +1715,110 @@ def allocate_biofloc_expense_equally(
             {"cycle_external_id":cycle["cycle_external_id"],"amount":str(share)}
             for cycle,share in zip(active_cycles,shares)
         ],
+    }
+
+
+
+@app.put("/api/v1/integrations/biofloc/expenses/{source_external_id}/allocations",tags=["integrations"])
+def adjust_biofloc_expense_allocation(
+    source_external_id:str,
+    request:ManualExpenseAllocationRequest,
+    identity:dict[str,str]=Depends(current_identity),
+)->dict[str,Any]:
+    require_write_role(identity)
+    if len({item.cycle_external_id for item in request.allocations})!=len(request.allocations):
+        raise HTTPException(status_code=422,detail="A cycle can only appear once in an allocation")
+    amounts=[quantized_money(item.amount) for item in request.allocations]
+    if any(amount<=0 for amount in amounts):
+        raise HTTPException(status_code=422,detail="Every allocation must be greater than zero")
+    total=sum(amounts,Decimal("0.00"))
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(uuid4())))
+                cursor.execute(
+                    """
+                    SELECT id,payload FROM integration_source_records
+                    WHERE business_id=%s AND source_system='BIOFLOC_ERP'
+                      AND source_entity='expenses' AND source_external_id=%s
+                    FOR UPDATE
+                    """,
+                    (identity["business_id"],source_external_id),
+                )
+                source=cursor.fetchone()
+                if not source:
+                    raise HTTPException(status_code=404,detail="Biofloc expense not found; synchronize Biofloc first")
+                payload=source["payload"]
+                if payload.get("lote_id") is not None:
+                    raise HTTPException(status_code=409,detail="A direct cycle cost cannot be redistributed")
+                source_amount=quantized_money(Decimal(str(payload.get("valor","0"))))
+                if total!=source_amount:
+                    raise HTTPException(status_code=422,detail="Allocation amounts must reconcile exactly to the source expense")
+                cursor.execute(
+                    """
+                    SELECT source_external_id,payload FROM integration_source_records
+                    WHERE business_id=%s AND source_system='BIOFLOC_ERP' AND source_entity='lots'
+                    """,
+                    (identity["business_id"],),
+                )
+                lots={str(row["payload"].get("codigo") or row["source_external_id"]):row["payload"] for row in cursor.fetchall()}
+                for item in request.allocations:
+                    lot=lots.get(item.cycle_external_id)
+                    if not lot:
+                        raise HTTPException(status_code=422,detail=f"Cycle {item.cycle_external_id} is not present in Biofloc")
+                    if payload.get("estanque_id") is not None and str(lot.get("estanque_id"))!=str(payload.get("estanque_id")):
+                        raise HTTPException(status_code=422,detail="Tank expense can only be assigned to cycles in the same tank")
+                cursor.execute(
+                    """
+                    SELECT id,status FROM expense_allocation_batches
+                    WHERE source_record_id=%s ORDER BY created_at DESC LIMIT 1 FOR UPDATE
+                    """,
+                    (source["id"],),
+                )
+                previous=cursor.fetchone()
+                supersedes_id=None
+                if previous:
+                    supersedes_id=previous["id"]
+                    if previous["status"]=="POSTED":
+                        cursor.execute(
+                            "UPDATE expense_allocation_batches SET status='REPLACED' WHERE id=%s",
+                            (previous["id"],),
+                        )
+                cursor.execute(
+                    """
+                    INSERT INTO expense_allocation_batches(
+                      business_id,source_record_id,total_amount,method,cycle_count,status,
+                      supersedes_batch_id,created_by
+                    )
+                    VALUES (%s,%s,%s,'MANUAL',%s,'DRAFT',%s,%s) RETURNING id
+                    """,
+                    (identity["business_id"],source["id"],source_amount,len(request.allocations),supersedes_id,identity["user_id"]),
+                )
+                batch_id=cursor.fetchone()["id"]
+                allocated_percent=Decimal("0")
+                for index,(item,amount) in enumerate(zip(request.allocations,amounts)):
+                    lot=lots[item.cycle_external_id]
+                    if index==len(amounts)-1:
+                        percentage=Decimal("100")-allocated_percent
+                    else:
+                        percentage=(amount/source_amount*Decimal("100")).quantize(Decimal("0.000001"),rounding=ROUND_HALF_UP)
+                        allocated_percent+=percentage
+                    cursor.execute(
+                        """
+                        INSERT INTO expense_allocations(batch_id,cycle_external_id,tank_external_id,amount,percentage)
+                        VALUES (%s,%s,%s,%s,%s)
+                        """,
+                        (batch_id,item.cycle_external_id,str(lot.get("estanque_id")) if lot.get("estanque_id") is not None else None,amount,percentage),
+                    )
+                cursor.execute("UPDATE expense_allocation_batches SET status='POSTED' WHERE id=%s",(batch_id,))
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="Could not save manual expense allocation") from exc
+    return {
+        "status":"POSTED",
+        "method":"MANUAL",
+        "source_external_id":source_external_id,
+        "total_amount":str(source_amount),
+        "allocations":[{"cycle_external_id":item.cycle_external_id,"amount":str(amount)} for item,amount in zip(request.allocations,amounts)],
     }
 
 
