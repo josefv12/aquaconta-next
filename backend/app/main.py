@@ -2988,7 +2988,7 @@ def get_simple_loan_detail(loan_id: UUID,identity: dict[str,str] = Depends(curre
         total_months=(maturity.year-start.year)*12+(maturity.month-start.month)
         periods=max(0,total_months-next_month+1)
         if periods:
-            monthly_rate=loan["annual_interest_rate"]/Decimal("1200")
+            monthly_rate=(Decimal("1")+loan["annual_interest_rate"]/Decimal("100")) ** (Decimal("1")/Decimal("12"))-Decimal("1")
             balance=loan["outstanding_balance"]
             if monthly_rate:
                 factor=(Decimal("1")+monthly_rate) ** periods
