@@ -2600,6 +2600,20 @@ def simple_finance_summary(
                 )
                 totals = cursor.fetchone()
                 cursor.execute(
+                    """SELECT COALESCE(SUM(a.amount),0)::numeric(18,2) AS shared_expenses
+                       FROM expense_allocations a
+                       JOIN expense_allocation_batches b ON b.id=a.batch_id
+                       JOIN integration_source_records r ON r.id=b.source_record_id
+                       WHERE b.business_id=%s AND b.status='POSTED'
+                         AND r.source_system='BIOFLOC_ERP' AND r.source_entity='expenses'
+                         AND (%s::date IS NULL OR date_trunc('month',(r.payload->>'fecha')::date)::date=%s::date)
+                         AND (%s::text IS NULL OR a.cycle_external_id=%s)""",
+                    (identity["business_id"],month_start,month_start,cycle_external_id,cycle_external_id),
+                )
+                shared_expenses=cursor.fetchone()["shared_expenses"]
+                totals["shared_expenses"]=shared_expenses
+                totals["expenses_recognized"] += shared_expenses
+                cursor.execute(
                     """INSERT INTO simple_cash_accounts(business_id,account_type,name)
                        VALUES (%s,'CASH','Caja principal'),(%s,'BANK','Cuenta bancaria principal')
                        ON CONFLICT (business_id,account_type) DO NOTHING""",
