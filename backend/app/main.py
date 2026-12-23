@@ -24,7 +24,7 @@ app.add_middleware(
 )
 
 
-@app.get("/api/v1/health", tags=["system"])
+@app.get("/", tags=["system"])\ndef root() -> dict[str, str]:\n    return {"name": "AquaConta Next API", "docs": "/api/docs", "health": "/api/v1/health"}\n\n\n@app.get("/api/v1/health", tags=["system"])
 def health() -> dict[str, str]:
     database_url = os.getenv("DATABASE_URL")
     if not database_url:
