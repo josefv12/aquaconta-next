@@ -2,7 +2,8 @@ import os
 
 import psycopg
 from fastapi import FastAPI, HTTPException
-from fastapi.middleware.cors import CORSMiddleware\nfrom psycopg.rows import dict_row
+from fastapi.middleware.cors import CORSMiddleware
+from psycopg.rows import dict_row
 
 app = FastAPI(
     title="AquaConta Next API",
