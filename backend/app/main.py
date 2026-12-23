@@ -1297,7 +1297,7 @@ def sync_biofloc(identity: dict[str, str] = Depends(current_identity)) -> dict[s
                 lot_id=lot.get("id")
                 if lot_id is None:
                     continue
-                response=client.get(f"/api/v1/lotes/{lot_id}/costos",headers=headers)
+                response=client.get(f"/api/v1/analisis/lotes/{lot_id}",headers=headers)
                 if response.status_code == 404:
                     continue
                 response.raise_for_status()
@@ -1535,7 +1535,7 @@ def cycle_financial_summary(
             "accumulated":{**{key:str(value) for key,value in accumulated.items()},"allocated_shared_expenses":str(accumulated_allocated),"result_after_shared_allocations":str(accumulated["operating_result"]-accumulated_allocated)},
             "monthly":{**{key:str(value) for key,value in monthly.items()},"allocated_shared_expenses":str(monthly_allocated),"result_after_shared_allocations":str(monthly["operating_result"]-monthly_allocated)},
             "projected":projected,
-            "biofloc_direct_cost":str(direct_cost.get("costo_directo_lote","0")),
+            "biofloc_direct_cost":str((direct_cost.get("finanzas") or {}).get("gastos_directos_lote","0")),
             "biofloc_unallocated_tank_cost":str(direct_cost.get("costos_estanque_no_asignados","0")),
         })
     return {"period":{"year":year,"month":month},"cycles":result,"count":len(result)}
