@@ -1320,6 +1320,8 @@ def sync_biofloc(identity: dict[str, str] = Depends(current_identity)) -> dict[s
                         source_id=payload.get("id")
                         if source_id is None:
                             source_id=payload.get("lote_id")
+                        if source_id is None and entity=="cycle_costs":
+                            source_id=(payload.get("lote") or {}).get("id")
                         if source_id is None:
                             raise ValueError(f"Biofloc {entity} record has no stable identifier")
                         source_updated_at=payload.get("updated_at")
