@@ -2718,7 +2718,7 @@ def update_simple_cash_account(
                     (identity["business_id"],account_type),
                 )
                 has_movements=cursor.fetchone()["has_movements"]
-                if current and has_movements and (
+                if has_movements and (not current or
                     current["opening_balance"] != quantized_money(request.opening_balance)
                     or current["opening_date"] != request.opening_date
                 ):
