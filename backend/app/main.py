@@ -2900,7 +2900,7 @@ def simple_budget_performance(budget_id: UUID,identity: dict[str,str] = Depends(
                          AND t.category_id=bl.category_id AND t.transaction_type='EXPENSE'
                          AND t.status<>'CANCELLED' AND EXTRACT(YEAR FROM t.transaction_date)=b.year
                          AND EXTRACT(MONTH FROM t.transaction_date)=bl.month
-                         AND t.cycle_external_id IS NOT DISTINCT FROM bl.cycle_external_id
+                         AND (bl.cycle_external_id IS NULL OR t.cycle_external_id=bl.cycle_external_id)
                        WHERE b.id=%s AND b.business_id=%s
                        GROUP BY b.name,b.year,c.name,bl.month,bl.cycle_external_id,bl.amount
                        ORDER BY bl.month,c.name""",
