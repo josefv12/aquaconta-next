@@ -1,6 +1,5 @@
 import {
   Activity,
-  CalendarDays,
   ArrowDownLeft,
   ArrowUpRight,
   BadgeDollarSign,
@@ -8,7 +7,6 @@ import {
   BookOpen,
   ChevronDown,
   CircleHelp,
-  Command,
   CreditCard,
   Fish,
   LayoutDashboard,
@@ -1207,6 +1205,12 @@ function SimpleReportsPage({token}:{token:string}){
     <div className="notice"><div className="notice-icon"><CircleHelp size={18}/></div><div><strong>Cómo leer el informe</strong><p>Ingresos y gastos corresponden a operaciones registradas. Dinero disponible corresponde a saldos iniciales más cobros y pagos reales. El resultado del mes no es necesariamente el efectivo que tienes.</p></div></div>
   </section>;
 }
+
+void AccountTemplatePage;
+void VouchersPage;
+void FinancialDocumentsPage;
+void PaymentsPage;
+void AccountingPeriodsPage;
 
 function App() {
   const [active, setActive] = useState("Resumen");
