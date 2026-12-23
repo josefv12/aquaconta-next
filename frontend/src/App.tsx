@@ -535,6 +535,61 @@ function PaymentsPage({token}:{token:string}){
   </section>;
 }
 
+
+type BioflocCycle = {
+  source_id: string;
+  lot: { id: number; codigo: string; estanque_id: number; fecha_siembra: string; fecha_estimada_cosecha?: string; cantidad_sembrada: number; estado?: { nombre?: string }; especie?: { nombre_comun?: string } };
+  costs: { costo_directo_lote?: string; costos_estanque_no_asignados?: string; alevinos?: string; alimento?: string; biofloc_insumos?: string; otros_costos_directos?: string; ventas?: string; kg_cosechados?: string; kg_vendidos?: string; utilidad_bruta_estimada?: string | null } | null;
+  synced_at: string;
+};
+type BioflocSyncRun = { id: string; started_at: string; finished_at: string | null; status: string; records_read: number; records_written: number; error_summary: string | null };
+
+function BioflocCyclesPage({token}:{token:string}){
+  const [cycles,setCycles]=useState<BioflocCycle[]>([]);
+  const [runs,setRuns]=useState<BioflocSyncRun[]>([]);
+  const [entities,setEntities]=useState<{source_entity:string;records:number;last_synced_at:string}[]>([]);
+  const [loading,setLoading]=useState(true);const [syncing,setSyncing]=useState(false);const [error,setError]=useState("");const [notice,setNotice]=useState("");
+  const money=(value:string|number|null|undefined)=>value==null?"—":new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value));
+  async function load(){
+    try{
+      const headers={Authorization:"Bearer "+token};
+      const [cycleRes,statusRes]=await Promise.all([
+        fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/cycles",{headers}),
+        fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/status",{headers})
+      ]);
+      if(!cycleRes.ok||!statusRes.ok)throw new Error("No fue posible consultar la integración de Biofloc.");
+      const [cycleData,statusData]=await Promise.all([cycleRes.json(),statusRes.json()]);
+      setCycles(cycleData.cycles);setRuns(statusData.runs);setEntities(statusData.entities);
+    }catch(reason){setError(reason instanceof Error?reason.message:"Error de conexión.");}
+    finally{setLoading(false);}
+  }
+  useEffect(()=>{void load();},[token]);
+  async function sync(){
+    setSyncing(true);setError("");setNotice("");
+    try{
+      const response=await fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/sync",{method:"POST",headers:{Authorization:"Bearer "+token}});
+      const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible sincronizar Biofloc.");
+      setNotice("Sincronización completada: "+data.records_read+" registros leídos y "+data.records_written+" actualizados.");
+      await load();
+    }catch(reason){setError(reason instanceof Error?reason.message:"Error durante la sincronización.");}
+    finally{setSyncing(false);}
+  }
+  const latest=runs[0];
+  const entityNames:Record<string,string>={lots:"Ciclos",cycle_costs:"Costos por ciclo",expenses:"Gastos",purchases:"Compras",sales:"Ventas"};
+  return <section className="vouchers-page">
+    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> INTEGRACIÓN OPERATIVA</div><h1>Ciclos productivos</h1><p className="subtitle">Consulta la información productiva y los costos directos recibidos desde Biofloc ERP.</p></div><button className="primary-action" onClick={sync} disabled={syncing}>{syncing?"Sincronizando…":"↻ Sincronizar Biofloc"}</button></div>
+    {notice&&<div className="success-message">{notice}</div>}{error&&<div className="inline-error">{error}</div>}
+    <section className="panel sync-status-panel"><div className="panel-heading"><div><h2>Conexión con Biofloc ERP</h2><p>Integración unidireccional y credenciales de solo lectura</p></div><span className={latest?.status==="SUCCEEDED"?"posted-tag":"nature-tag"}>{latest?.status==="SUCCEEDED"?"Sincronización correcta":latest?.status??"Sin sincronizar"}</span></div>
+      <div className="sync-summary"><div><span>Última ejecución</span><strong>{latest?.finished_at?new Date(latest.finished_at).toLocaleString("es-CO"):"—"}</strong></div><div><span>Registros leídos</span><strong>{latest?.records_read??"—"}</strong></div><div><span>Registros actualizados</span><strong>{latest?.records_written??"—"}</strong></div></div>
+      <div className="sync-entities">{entities.map(entity=><span key={entity.source_entity}>{entityNames[entity.source_entity]??entity.source_entity}<strong>{entity.records}</strong></span>)}</div>
+    </section>
+    <section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Ciclos recibidos</h2><p>Identificación, fechas y costo directo reportado por Biofloc</p></div><span className="period-label">{cycles.length} CICLOS</span></div>
+      {loading?<div className="table-empty">Consultando ciclos…</div>:cycles.length===0?<div className="table-empty"><Fish size={24}/><strong>Aún no hay ciclos sincronizados</strong><p>Ejecuta la sincronización para traer los lotes y sus costos.</p></div>:<div className="voucher-table-wrap"><table className="template-table voucher-table cycle-table"><thead><tr><th>Ciclo</th><th>Estanque</th><th>Estado</th><th>Siembra</th><th>Cosecha estimada</th><th>Alevinos</th><th>Alimento</th><th>Biofloc</th><th>Costo directo</th></tr></thead><tbody>{cycles.map(item=><tr key={item.source_id}><td className="account-code">{item.lot.codigo}</td><td>{item.lot.estanque_id}</td><td>{item.lot.estado?.nombre??"—"}</td><td>{new Date(item.lot.fecha_siembra+"T12:00:00").toLocaleDateString("es-CO")}</td><td>{item.lot.fecha_estimada_cosecha?new Date(item.lot.fecha_estimada_cosecha+"T12:00:00").toLocaleDateString("es-CO"):"—"}</td><td>{money(item.costs?.alevinos)}</td><td>{money(item.costs?.alimento)}</td><td>{money(item.costs?.biofloc_insumos)}</td><td>{money(item.costs?.costo_directo_lote)}</td></tr>)}</tbody></table></div>}
+    </section>
+    <p className="template-footnote">Los costos directos se consultan como información productiva de origen. La sincronización no crea pagos, ingresos, cuentas por pagar ni asientos contables automáticamente. Las ventas operativas tampoco se consideran recaudos hasta registrar el cobro.</p>
+  </section>;
+}
+
 function App() {
   const [active, setActive] = useState("Resumen");
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -652,7 +707,7 @@ function App() {
         </header>
 
         <div className="content">
-          {active === "Plan de cuentas" ? <AccountTemplatePage /> : (active === "Comprobantes" || active === "Movimientos") ? <VouchersPage token={token ?? ""} /> : active === "Terceros" ? <ThirdPartiesPage token={token ?? ""} /> : active === "Cuentas por cobrar" ? <FinancialDocumentsPage token={token ?? ""} type="RECEIVABLE" /> : active === "Cuentas por pagar" ? <FinancialDocumentsPage token={token ?? ""} type="PAYABLE" /> : active === "Caja y bancos" ? <PaymentsPage token={token ?? ""} /> : active !== "Resumen" ? (
+          {active === "Plan de cuentas" ? <AccountTemplatePage /> : active === "Ciclos productivos" ? <BioflocCyclesPage token={token ?? ""} /> : (active === "Comprobantes" || active === "Movimientos") ? <VouchersPage token={token ?? ""} /> : active === "Terceros" ? <ThirdPartiesPage token={token ?? ""} /> : active === "Cuentas por cobrar" ? <FinancialDocumentsPage token={token ?? ""} type="RECEIVABLE" /> : active === "Cuentas por pagar" ? <FinancialDocumentsPage token={token ?? ""} type="PAYABLE" /> : active === "Caja y bancos" ? <PaymentsPage token={token ?? ""} /> : active !== "Resumen" ? (
             <section className="module-placeholder">
               <div className="eyebrow"><span className="live-dot" /> AQUACONTA</div>
               <h1>{active}</h1>
