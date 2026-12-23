@@ -173,3 +173,19 @@ h1,h2,p{margin-top:0}h1{font:700 27px Manrope,sans-serif;letter-spacing:-.8px;ma
 .cash-report-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
 @media(max-width:850px){.report-metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.report-filter-panel{align-items:flex-start;flex-direction:column}.report-metric-grid,.cash-report-grid{grid-template-columns:1fr 1fr}.report-metric-grid article strong{font-size:13px}}
+
+
+/* Loan payment form: keep controls aligned and readable inside the loan detail panel. */
+.loan-payment-form{margin:18px 0 22px;padding:18px;background:linear-gradient(145deg,#12231a,#0e1a13);border:1px solid #355541;border-radius:12px}
+.loan-payment-form .manual-allocation-heading{align-items:flex-start;margin-bottom:16px}
+.loan-payment-form .manual-allocation-heading strong{font:700 13px Manrope,sans-serif;color:#e3efe6}
+.loan-payment-form .manual-allocation-heading span{max-width:430px;line-height:1.5;text-align:right}
+.loan-payment-form .form-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.loan-payment-form .form-grid label{display:flex;flex-direction:column;gap:7px;min-width:0;color:#a9bdb0;font-size:10px;font-weight:600}
+.loan-payment-form .form-grid input,.loan-payment-form .form-grid select{display:block;width:100%;height:40px;min-width:0;padding:0 11px;border:1px solid #304638;border-radius:8px;background:#09150f;color:#e4eee7;font:500 12px 'DM Sans',sans-serif;outline:none;transition:border-color .15s,box-shadow .15s}
+.loan-payment-form .form-grid input:focus,.loan-payment-form .form-grid select:focus{border-color:#75c493;box-shadow:0 0 0 3px #75c49320}
+.loan-payment-form .form-grid input::placeholder{color:#718779}
+.loan-payment-form>.primary-action{height:40px;margin-top:16px;padding:0 18px;font-size:11px}
+.loan-payment-form>.primary-action:disabled{opacity:.45}
+@media(max-width:900px){.loan-payment-form .form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.loan-payment-form{padding:14px}.loan-payment-form .manual-allocation-heading{flex-direction:column}.loan-payment-form .manual-allocation-heading span{max-width:none;text-align:left}.loan-payment-form .form-grid{grid-template-columns:1fr}}
