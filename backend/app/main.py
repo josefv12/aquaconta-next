@@ -2646,3 +2646,33 @@ def simple_finance_summary(
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail="No fue posible calcular el resumen financiero") from exc
     return {"summary": totals, "cash_balances": cash}
+
+
+@app.get("/api/v1/finance/cash-movements", tags=["simple-finance"])
+def list_simple_cash_movements(
+    cash_location: Literal["CASH", "BANK"] | None = None,
+    month: str | None = None,
+    identity: dict[str, str] = Depends(current_identity),
+) -> dict[str, Any]:
+    month_start = None
+    if month:
+        try:
+            month_start = date.fromisoformat(f"{month}-01")
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="El mes debe tener formato AAAA-MM") from exc
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """SELECT id,transaction_id,movement_type,cash_location,amount,movement_date,description
+                       FROM simple_cash_movements
+                       WHERE business_id=%s
+                         AND (%s::text IS NULL OR cash_location=%s)
+                         AND (%s::date IS NULL OR date_trunc('month',movement_date)::date=%s::date)
+                       ORDER BY movement_date DESC,created_at DESC""",
+                    (identity["business_id"], cash_location, cash_location, month_start, month_start),
+                )
+                rows = cursor.fetchall()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="No fue posible consultar caja y bancos") from exc
+    return {"movements": rows}
