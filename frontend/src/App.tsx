@@ -147,6 +147,14 @@ function AuthPage({ onAuthenticated }: { onAuthenticated: (session: AuthSession)
   const [bootstrapToken, setBootstrapToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [setupAvailable, setSetupAvailable] = useState(false);
+
+  useEffect(() => {
+    fetch(`${import.meta.env.VITE_API_URL}/api/v1/auth/setup-status`)
+      .then(response => response.json())
+      .then(data => setSetupAvailable(Boolean(data.setup_required)))
+      .catch(() => setSetupAvailable(false));
+  }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -191,9 +199,9 @@ function AuthPage({ onAuthenticated }: { onAuthenticated: (session: AuthSession)
           {error && <div className="auth-error">{error}</div>}
           <button className="auth-submit" type="submit" disabled={busy}>{busy ? "Procesando…" : mode === "login" ? "Iniciar sesión" : "Crear empresa y propietario"}</button>
         </form>
-        <button className="auth-switch" onClick={() => { setMode(mode === "login" ? "setup" : "login"); setError(""); }}>
+        {setupAvailable && <button className="auth-switch" onClick={() => { setMode(mode === "login" ? "setup" : "login"); setError(""); }}>
           {mode === "login" ? "¿Primera vez? Configurar empresa" : "Ya tengo una cuenta · Iniciar sesión"}
-        </button>
+        </button>}
         <div className="auth-security">Conexión protegida · COP · America/Bogota</div>
       </section>
     </main>
@@ -260,7 +268,7 @@ function App() {
           <div><strong>aqua<span>conta</span></strong><small>FINANZAS PISCÍCOLAS</small></div>
         </div>
         <button className="business-switch">
-          <span className="business-avatar">A</span>
+          <span className="business-avatar">{session.business.name.trim().split(/\\s+/).slice(0,2).map(x => x[0]).join("").toUpperCase()}</span>
           <span className="business-copy"><strong>{session.business.name}</strong><small>Cuenta empresarial</small></span>
           <ChevronDown size={15} />
         </button>
