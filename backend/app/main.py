@@ -2952,6 +2952,74 @@ def create_simple_loan(request: SimpleLoanInput,identity: dict[str,str] = Depend
     return {"loan":row}
 
 
+@app.get("/api/v1/finance/loans/{loan_id}",tags=["simple-finance"])
+def get_simple_loan_detail(loan_id: UUID,identity: dict[str,str] = Depends(current_identity)) -> dict[str,Any]:
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """SELECT id,lender_name,description,principal_amount,annual_interest_rate,start_date,maturity_date,
+                              outstanding_balance,status
+                       FROM simple_loans WHERE id=%s AND business_id=%s""",
+                    (loan_id,identity["business_id"]),
+                )
+                loan=cursor.fetchone()
+                if not loan:
+                    raise HTTPException(status_code=404,detail="Préstamo no encontrado")
+                cursor.execute(
+                    """SELECT id,amount,principal_amount,interest_amount,payment_date,cash_location,description
+                       FROM simple_loan_payments WHERE loan_id=%s ORDER BY payment_date DESC,created_at DESC""",
+                    (loan_id,),
+                )
+                payments=cursor.fetchall()
+    except HTTPException:
+        raise
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="No fue posible consultar el detalle del préstamo") from exc
+
+    schedule=[]
+    if loan["maturity_date"] and loan["outstanding_balance"]>0:
+        today=date.today()
+        start=loan["start_date"]
+        maturity=loan["maturity_date"]
+        # Re-amortize the current capital over the remaining monthly due dates.
+        next_month=(today.year*12+today.month) - (start.year*12+start.month)
+        next_month=max(1,next_month+1)
+        total_months=(maturity.year-start.year)*12+(maturity.month-start.month)
+        periods=max(0,total_months-next_month+1)
+        if periods:
+            monthly_rate=loan["annual_interest_rate"]/Decimal("1200")
+            balance=loan["outstanding_balance"]
+            if monthly_rate:
+                factor=(Decimal("1")+monthly_rate) ** periods
+                installment=balance*monthly_rate*factor/(factor-Decimal("1"))
+            else:
+                installment=balance/periods
+            installment=quantized_money(installment)
+            for index in range(periods):
+                month_index=start.year*12+start.month-1+next_month+index
+                year,month_zero=divmod(month_index,12)
+                month=month_zero+1
+                day=min(start.day,calendar.monthrange(year,month)[1])
+                due=date(year,month,day)
+                interest=quantized_money(balance*monthly_rate)
+                principal=quantized_money(installment-interest)
+                if index==periods-1 or principal>balance:
+                    principal=balance
+                    payment_amount=quantized_money(principal+interest)
+                else:
+                    payment_amount=installment
+                closing=quantized_money(max(Decimal("0"),balance-principal))
+                schedule.append({
+                    "installment_number":index+1,"due_date":due.isoformat(),
+                    "opening_balance":str(quantized_money(balance)),
+                    "principal_amount":str(principal),"interest_amount":str(interest),
+                    "installment_amount":str(payment_amount),"closing_balance":str(closing),
+                })
+                balance=closing
+    return {"loan":loan,"schedule":schedule,"payments":payments}
+
+
 @app.post("/api/v1/finance/loans/{loan_id}/payments",tags=["simple-finance"],status_code=201)
 def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict[str,str] = Depends(current_identity)) -> dict[str,Any]:
     require_write_role(identity)
