@@ -645,7 +645,7 @@ function BioflocCyclesPage({token}:{token:string}){
   const latest=runs[0];
   const entityNames:Record<string,string>={lots:"Ciclos",cycle_costs:"Costos por ciclo",expenses:"Gastos",purchases:"Compras",sales:"Ventas"};
   const financeCard=(title:string,values:{income:string;production_cost:string;operating_expenses:string;operating_result:string}|null)=>{
-    if(!values)return <article className="cycle-finance-card"><strong>{title}</strong><p>No hay movimientos contables asignados a este ciclo.</p></article>;
+    if(!values||[values.income,values.production_cost,values.operating_expenses,values.operating_result].every(value=>Number(value)===0))return <article className="cycle-finance-card"><strong>{title}</strong><p>No hay movimientos contables asignados a este ciclo en este periodo.</p></article>;
     return <article className="cycle-finance-card"><strong>{title}</strong><div><span>Ingresos</span><b>{money(values.income)}</b></div><div><span>Costos de producción</span><b>{money(values.production_cost)}</b></div><div><span>Gastos operativos</span><b>{money(values.operating_expenses)}</b></div><div className="cycle-result"><span>Resultado</span><b>{money(values.operating_result)}</b></div></article>;
   };
   return <section className="vouchers-page">
