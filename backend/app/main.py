@@ -1392,10 +1392,22 @@ def cycle_financial_summary(
                 lots=cursor.fetchall()
                 cursor.execute(
                     """
-                    SELECT cycle_external_id,period_month,income,production_cost,operating_expenses,operating_result
-                    FROM v_cycle_monthly_results
-                    WHERE business_id=%s AND period_month<=%s
-                    ORDER BY cycle_external_id,period_month
+                    SELECT t.cycle_external_id,date_trunc('month',t.transaction_date)::date AS period_month,
+                           SUM(CASE WHEN t.transaction_type='INCOME' THEN t.amount ELSE 0 END)::numeric(18,2) AS income,
+                           SUM(CASE WHEN t.transaction_type='EXPENSE' AND c.name IN
+                             ('Alimento','Alevinos','Insumos de biofloc','Energía','Mano de obra','Sanidad y manejo')
+                             THEN t.amount ELSE 0 END)::numeric(18,2) AS production_cost,
+                           SUM(CASE WHEN t.transaction_type='EXPENSE' AND c.name NOT IN
+                             ('Alimento','Alevinos','Insumos de biofloc','Energía','Mano de obra','Sanidad y manejo')
+                             THEN t.amount ELSE 0 END)::numeric(18,2) AS operating_expenses,
+                           (SUM(CASE WHEN t.transaction_type='INCOME' THEN t.amount ELSE 0 END)
+                            -SUM(CASE WHEN t.transaction_type='EXPENSE' THEN t.amount ELSE 0 END))::numeric(18,2) AS operating_result
+                    FROM financial_transactions t
+                    JOIN financial_categories c ON c.id=t.category_id
+                    WHERE t.business_id=%s AND t.cycle_external_id IS NOT NULL
+                      AND t.status<>'CANCELLED' AND date_trunc('month',t.transaction_date)::date<=%s
+                    GROUP BY t.cycle_external_id,date_trunc('month',t.transaction_date)::date
+                    ORDER BY t.cycle_external_id,period_month
                     """,
                     (identity["business_id"],period_month),
                 )
