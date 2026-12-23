@@ -156,3 +156,20 @@ h1,h2,p{margin-top:0}h1{font:700 27px Manrope,sans-serif;letter-spacing:-.8px;ma
 .budget-line label{display:flex;flex-direction:column;gap:5px;color:#91a79a;font-size:9px}
 .budget-line select,.budget-line input{height:35px;width:100%;min-width:0;background:#09140e;border:1px solid #304638;border-radius:6px;padding:0 9px;color:#d9e8dc;font-size:10px}
 @media(max-width:850px){.budget-line{grid-template-columns:1fr 1fr}.budget-line .remove-line{justify-self:end}}
+
+.report-filter-panel{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:16px 0;padding:13px 15px;min-height:0}
+.report-filter{display:flex;align-items:center;gap:12px}
+.report-filter label{display:flex;align-items:center;gap:7px;color:#91a79a;font-size:9px}
+.report-filter select,.report-filter input{height:32px;background:#0d1912;border:1px solid #304638;border-radius:6px;color:#dce8df;padding:0 9px;font-size:10px}
+.report-section-heading{display:flex;align-items:center;justify-content:space-between;margin:19px 1px 10px}
+.report-section-heading h2{font:700 13px Manrope,sans-serif;color:#d1e0d4;margin:0}
+.report-section-heading span{font-size:9px;color:#829889}
+.report-metric-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.report-metric-grid article{display:flex;flex-direction:column;gap:9px;padding:15px;border:1px solid #293d30;background:#101d16;border-radius:9px}
+.report-metric-grid article span{font-size:9px;color:#849a8b}
+.report-metric-grid article strong{font-size:15px;color:#d7e6da;letter-spacing:-.3px}
+.report-metric-grid .report-result{border-color:#355a40;background:#14271b}
+.report-metric-grid .report-result strong{color:#9fd6ad}
+.cash-report-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:850px){.report-metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.report-filter-panel{align-items:flex-start;flex-direction:column}.report-metric-grid,.cash-report-grid{grid-template-columns:1fr 1fr}.report-metric-grid article strong{font-size:13px}}
