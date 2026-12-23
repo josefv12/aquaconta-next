@@ -1304,6 +1304,44 @@ def sync_biofloc(identity: dict[str, str] = Depends(current_identity)) -> dict[s
     }
 
 
+
+@app.get("/api/v1/integrations/biofloc/cycles", tags=["integrations"])
+def biofloc_cycles(identity: dict[str, str] = Depends(current_identity)) -> dict[str, Any]:
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT source_entity,source_external_id,payload,synced_at
+                    FROM integration_source_records
+                    WHERE business_id=%s AND source_system='BIOFLOC_ERP'
+                      AND source_entity IN ('lots','cycle_costs')
+                    ORDER BY source_entity,source_external_id
+                    """,
+                    (identity["business_id"],),
+                )
+                rows=cursor.fetchall()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="Could not load Biofloc cycles") from exc
+    lots: dict[str,dict[str,Any]]={}
+    costs: dict[str,dict[str,Any]]={}
+    for row in rows:
+        if row["source_entity"]=="lots":
+            lots[row["source_external_id"]]={"lot":row["payload"],"synced_at":row["synced_at"]}
+        else:
+            costs[row["source_external_id"]]=row["payload"]
+    result=[]
+    for external_id,item in lots.items():
+        result.append({
+            "source_id":external_id,
+            "lot":item["lot"],
+            "costs":costs.get(external_id),
+            "synced_at":item["synced_at"],
+        })
+    result.sort(key=lambda item: item["lot"].get("fecha_siembra",""),reverse=True)
+    return {"cycles":result,"count":len(result)}
+
+
 @app.get("/api/v1/system", tags=["system"])
 def system_info() -> dict[str, str]:
     return {
