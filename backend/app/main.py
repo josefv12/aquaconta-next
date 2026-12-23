@@ -3,8 +3,9 @@ from __future__ import annotations
 import hmac
 import os
 import re
-from datetime import datetime, timedelta
-from typing import Any
+from datetime import date, datetime, timedelta
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from typing import Any, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -327,6 +328,289 @@ def get_me(identity: dict[str, str] = Depends(current_identity)) -> dict[str, An
     return {
         "user": {"id": str(row["id"]), "full_name": row["full_name"], "email": row["email"], "role": row["role"]},
         "business": {"id": str(row["business_id"]), "name": row["business_name"], "currency": "COP", "timezone": "America/Bogota"},
+    }
+
+
+
+class ThirdPartyRequest(BaseModel):
+    party_type: Literal["CUSTOMER", "SUPPLIER", "BOTH", "OTHER"]
+    legal_name: str = Field(min_length=2, max_length=180)
+    document_type: str | None = Field(default=None, max_length=20)
+    document_number: str | None = Field(default=None, max_length=40)
+    email: str | None = Field(default=None, max_length=254)
+    phone: str | None = Field(default=None, max_length=40)
+
+
+class JournalLineRequest(BaseModel):
+    account_id: UUID
+    debit: Decimal = Decimal("0")
+    credit: Decimal = Decimal("0")
+    third_party_id: UUID | None = None
+    description: str | None = Field(default=None, max_length=240)
+    cycle_external_id: str | None = Field(default=None, max_length=100)
+    tank_external_id: str | None = Field(default=None, max_length=100)
+
+
+class VoucherRequest(BaseModel):
+    voucher_type: Literal["GENERAL", "INCOME", "EXPENSE", "RECEIPT", "PAYMENT", "TRANSFER", "OPENING", "REVERSAL"] = "GENERAL"
+    voucher_date: date
+    description: str = Field(min_length=3, max_length=240)
+    external_reference: str | None = Field(default=None, max_length=100)
+    lines: list[JournalLineRequest] = Field(min_length=2, max_length=100)
+
+
+def require_write_role(identity: dict[str, str]) -> None:
+    if identity["role"] not in {"OWNER", "ADMIN", "ACCOUNTANT"}:
+        raise HTTPException(status_code=403, detail="Your role cannot create financial records")
+
+
+def quantized_money(value: Decimal) -> Decimal:
+    try:
+        amount = value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    except (InvalidOperation, AttributeError) as exc:
+        raise HTTPException(status_code=422, detail="Invalid monetary amount") from exc
+    if amount < 0:
+        raise HTTPException(status_code=422, detail="Amounts cannot be negative")
+    return amount
+
+
+@app.get("/api/v1/accounts", tags=["accounting"])
+def list_accounts(identity: dict[str, str] = Depends(current_identity)) -> dict[str, Any]:
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT id,code,name,nature,parent_id,allow_posting,is_active
+                    FROM chart_accounts
+                    WHERE business_id=%s AND is_active=TRUE
+                    ORDER BY code
+                    """,
+                    (identity["business_id"],),
+                )
+                rows = cursor.fetchall()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Could not load chart of accounts") from exc
+    return {"accounts": rows}
+
+
+@app.get("/api/v1/third-parties", tags=["finance"])
+def list_third_parties(identity: dict[str, str] = Depends(current_identity)) -> dict[str, Any]:
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT id,party_type,legal_name,document_type,document_number,email,phone,is_active
+                    FROM third_parties WHERE business_id=%s
+                    ORDER BY legal_name
+                    """,
+                    (identity["business_id"],),
+                )
+                rows = cursor.fetchall()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Could not load third parties") from exc
+    return {"third_parties": rows}
+
+
+@app.post("/api/v1/third-parties", tags=["finance"], status_code=201)
+def create_third_party(
+    request: ThirdPartyRequest,
+    identity: dict[str, str] = Depends(current_identity),
+) -> dict[str, Any]:
+    require_write_role(identity)
+    name = request.legal_name.strip()
+    if not name:
+        raise HTTPException(status_code=422, detail="Third-party name is required")
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    INSERT INTO third_parties(
+                      business_id,party_type,legal_name,document_type,document_number,email,phone
+                    )
+                    VALUES (%s,%s,%s,%s,%s,%s,%s)
+                    RETURNING id,party_type,legal_name,document_type,document_number,email,phone,is_active
+                    """,
+                    (
+                        identity["business_id"], request.party_type, name,
+                        request.document_type, request.document_number,
+                        request.email.strip().lower() if request.email else None,
+                        request.phone.strip() if request.phone else None,
+                    ),
+                )
+                row = cursor.fetchone()
+    except psycopg.errors.UniqueViolation as exc:
+        raise HTTPException(status_code=409, detail="A third party with this document already exists") from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Could not create third party") from exc
+    return {"third_party": row}
+
+
+@app.get("/api/v1/vouchers", tags=["accounting"])
+def list_vouchers(
+    year: int | None = None,
+    month: int | None = None,
+    identity: dict[str, str] = Depends(current_identity),
+) -> dict[str, Any]:
+    if month is not None and not 1 <= month <= 12:
+        raise HTTPException(status_code=422, detail="Month must be between 1 and 12")
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT v.id,v.voucher_number,v.voucher_type,v.voucher_date,v.description,
+                           v.external_reference,v.status,
+                           COALESCE(SUM(jl.debit),0)::numeric(18,2) AS total_amount,
+                           COUNT(jl.id)::integer AS line_count
+                    FROM vouchers v
+                    LEFT JOIN journal_lines jl ON jl.voucher_id=v.id
+                    WHERE v.business_id=%s
+                      AND (%s IS NULL OR EXTRACT(YEAR FROM v.voucher_date)=%s)
+                      AND (%s IS NULL OR EXTRACT(MONTH FROM v.voucher_date)=%s)
+                    GROUP BY v.id
+                    ORDER BY v.voucher_date DESC,v.voucher_number DESC
+                    LIMIT 250
+                    """,
+                    (identity["business_id"],year,year,month,month),
+                )
+                rows = cursor.fetchall()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Could not load vouchers") from exc
+    return {"vouchers": rows}
+
+
+@app.post("/api/v1/vouchers", tags=["accounting"], status_code=201)
+def create_voucher(
+    request: VoucherRequest,
+    identity: dict[str, str] = Depends(current_identity),
+) -> dict[str, Any]:
+    require_write_role(identity)
+    description = request.description.strip()
+    if not description:
+        raise HTTPException(status_code=422, detail="Voucher description is required")
+
+    debit_total = Decimal("0.00")
+    credit_total = Decimal("0.00")
+    prepared_lines: list[dict[str, Any]] = []
+    for line in request.lines:
+        debit = quantized_money(line.debit)
+        credit = quantized_money(line.credit)
+        if (debit > 0 and credit > 0) or (debit == 0 and credit == 0):
+            raise HTTPException(status_code=422, detail="Each line must contain either a debit or a credit")
+        debit_total += debit
+        credit_total += credit
+        prepared_lines.append({
+            "account_id": line.account_id,
+            "debit": debit,
+            "credit": credit,
+            "third_party_id": line.third_party_id,
+            "description": line.description,
+            "cycle_external_id": line.cycle_external_id,
+            "tank_external_id": line.tank_external_id,
+        })
+    if debit_total <= 0 or debit_total != credit_total:
+        raise HTTPException(status_code=422, detail="Voucher debits and credits must balance exactly")
+
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (identity["business_id"],))
+                cursor.execute(
+                    """
+                    INSERT INTO accounting_periods(business_id,year,month,status)
+                    VALUES (%s,%s,%s,'OPEN')
+                    ON CONFLICT (business_id,year,month) DO NOTHING
+                    """,
+                    (identity["business_id"],request.voucher_date.year,request.voucher_date.month),
+                )
+                cursor.execute(
+                    """
+                    SELECT id,status FROM accounting_periods
+                    WHERE business_id=%s AND year=%s AND month=%s
+                    """,
+                    (identity["business_id"],request.voucher_date.year,request.voucher_date.month),
+                )
+                period = cursor.fetchone()
+                if not period or period["status"] != "OPEN":
+                    raise HTTPException(status_code=409, detail="The accounting period for this date is closed")
+
+                account_ids = [str(line["account_id"]) for line in prepared_lines]
+                cursor.execute(
+                    """
+                    SELECT id FROM chart_accounts
+                    WHERE business_id=%s AND id=ANY(%s::uuid[])
+                      AND is_active=TRUE AND allow_posting=TRUE
+                    """,
+                    (identity["business_id"],account_ids),
+                )
+                valid_accounts = {str(row["id"]) for row in cursor.fetchall()}
+                if valid_accounts != set(account_ids):
+                    raise HTTPException(status_code=422, detail="A selected account is inactive, grouped or outside this business")
+
+                party_ids = [str(line["third_party_id"]) for line in prepared_lines if line["third_party_id"]]
+                if party_ids:
+                    cursor.execute(
+                        "SELECT id FROM third_parties WHERE business_id=%s AND id=ANY(%s::uuid[]) AND is_active=TRUE",
+                        (identity["business_id"],party_ids),
+                    )
+                    valid_parties = {str(row["id"]) for row in cursor.fetchall()}
+                    if valid_parties != set(party_ids):
+                        raise HTTPException(status_code=422, detail="A selected third party is inactive or outside this business")
+
+                cursor.execute(
+                    "SELECT COALESCE(MAX(voucher_number),0)+1 AS next_number FROM vouchers WHERE business_id=%s",
+                    (identity["business_id"],),
+                )
+                voucher_number = cursor.fetchone()["next_number"]
+                cursor.execute(
+                    """
+                    INSERT INTO vouchers(
+                      business_id,period_id,voucher_number,voucher_type,voucher_date,
+                      description,status,external_reference,created_by
+                    )
+                    VALUES (%s,%s,%s,%s,%s,%s,'DRAFT',%s,%s)
+                    RETURNING id
+                    """,
+                    (
+                        identity["business_id"],period["id"],voucher_number,
+                        request.voucher_type,request.voucher_date,description,
+                        request.external_reference,identity["user_id"],
+                    ),
+                )
+                voucher_id = cursor.fetchone()["id"]
+                for index,line in enumerate(prepared_lines,start=1):
+                    cursor.execute(
+                        """
+                        INSERT INTO journal_lines(
+                          voucher_id,line_number,account_id,third_party_id,description,
+                          debit,credit,cycle_external_id,tank_external_id
+                        )
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                        """,
+                        (
+                            voucher_id,index,line["account_id"],line["third_party_id"],
+                            line["description"],line["debit"],line["credit"],
+                            line["cycle_external_id"],line["tank_external_id"],
+                        ),
+                    )
+                cursor.execute("UPDATE vouchers SET status='POSTED' WHERE id=%s", (voucher_id,))
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Could not save the accounting voucher") from exc
+
+    return {
+        "voucher": {
+            "id": str(voucher_id),
+            "voucher_number": voucher_number,
+            "voucher_type": request.voucher_type,
+            "voucher_date": request.voucher_date.isoformat(),
+            "description": description,
+            "status": "POSTED",
+            "total_debit": str(debit_total),
+            "total_credit": str(credit_total),
+        }
     }
 
 
