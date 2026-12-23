@@ -709,7 +709,7 @@ function SharedExpensesPage({token}:{token:string}){
   const [loading,setLoading]=useState(true);const [allocating,setAllocating]=useState("");
   const [editingId,setEditingId]=useState("");const [manualRows,setManualRows]=useState<AllocationDraft[]>([]);
   const [error,setError]=useState("");const [notice,setNotice]=useState("");
-  const money=(value:string|number)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value||0));
+  const money=(value:string|number|undefined)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value||0));
   async function load(){
     try{
       const headers={Authorization:"Bearer "+token};
