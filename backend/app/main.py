@@ -2750,6 +2750,7 @@ class SimpleLoanInput(BaseModel):
     annual_interest_rate: Decimal = Field(default=Decimal("0"),ge=0,le=100)
     start_date: date
     maturity_date: date | None = None
+    cash_location: Literal["CASH","BANK"] = "BANK"
 
 
 class SimpleLoanPaymentInput(BaseModel):
@@ -2926,6 +2927,18 @@ def create_simple_loan(request: SimpleLoanInput,identity: dict[str,str] = Depend
                      request.maturity_date,quantized_money(request.principal_amount)),
                 )
                 row=cursor.fetchone()
+                cursor.execute(
+                    """INSERT INTO simple_cash_movements(
+                         business_id,movement_type,cash_location,amount,movement_date,description)
+                       VALUES (%s,'INCOME',%s,%s,%s,%s)""",
+                    (
+                        identity["business_id"],
+                        request.cash_location,
+                        quantized_money(request.principal_amount),
+                        request.start_date,
+                        "Desembolso de préstamo: " + request.description.strip(),
+                    ),
+                )
     except psycopg.Error as exc:
         raise HTTPException(status_code=503,detail="No fue posible guardar el préstamo") from exc
     return {"loan":row}
