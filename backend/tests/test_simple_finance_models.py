@@ -5,6 +5,8 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
+from app.domain.accounting import cycles_active_for_expense, split_amount_equally
+
 from app.main import (
     SimpleBudgetInput,
     SimpleBudgetLineInput,
@@ -202,3 +204,109 @@ def test_loan_payment_requires_positive_amount_and_cash_or_bank():
             payment_date=date(2026, 12, 22),
             cash_location="CARD",
         )
+
+
+
+def test_shared_expense_is_split_equally_and_reconciles_to_one_hundred_percent():
+    shares = split_amount_equally(Decimal("100.00"), 3)
+
+    assert shares == [Decimal("33.34"), Decimal("33.33"), Decimal("33.33")]
+    assert sum(shares) == Decimal("100.00")
+
+
+def test_shared_expense_uses_cycles_active_on_its_date_and_respects_tank():
+    expense = {"fecha": "2026-12-10", "valor": "100000", "estanque_id": 2}
+    lots = [
+        {
+            "source_external_id": "1",
+            "payload": {
+                "codigo": "LT-1",
+                "estanque_id": 2,
+                "fecha_siembra": "2026-10-01",
+                "fecha_cierre": None,
+                "estado": {"nombre": "ACTIVO"},
+            },
+        },
+        {
+            "source_external_id": "2",
+            "payload": {
+                "codigo": "LT-2",
+                "estanque_id": 2,
+                "fecha_siembra": "2026-11-01",
+                "fecha_cierre": "2026-12-05",
+                "estado": {"nombre": "FINALIZADO"},
+            },
+        },
+        {
+            "source_external_id": "3",
+            "payload": {
+                "codigo": "LT-3",
+                "estanque_id": 3,
+                "fecha_siembra": "2026-10-01",
+                "fecha_cierre": None,
+                "estado": {"nombre": "ACTIVO"},
+            },
+        },
+        {
+            "source_external_id": "4",
+            "payload": {
+                "codigo": "LT-4",
+                "estanque_id": 2,
+                "fecha_siembra": "2026-12-15",
+                "fecha_cierre": None,
+                "estado": {"nombre": "ACTIVO"},
+            },
+        },
+    ]
+
+    eligible = cycles_active_for_expense(expense, lots)
+
+    assert [cycle["cycle_external_id"] for cycle in eligible] == ["LT-1"]
+
+
+def test_general_expense_includes_closed_cycle_if_it_was_active_on_expense_date():
+    expense = {"fecha": "2026-11-20", "valor": "90000"}
+    lots = [
+        {
+            "source_external_id": "1",
+            "payload": {
+                "codigo": "LT-OLD",
+                "estanque_id": 1,
+                "fecha_siembra": "2026-09-01",
+                "fecha_cierre": "2026-12-01",
+                "estado": {"nombre": "FINALIZADO"},
+            },
+        },
+        {
+            "source_external_id": "2",
+            "payload": {
+                "codigo": "LT-NEW",
+                "estanque_id": 2,
+                "fecha_siembra": "2026-12-01",
+                "fecha_cierre": None,
+                "estado": {"nombre": "ACTIVO"},
+            },
+        },
+    ]
+
+    eligible = cycles_active_for_expense(expense, lots)
+
+    assert [cycle["cycle_external_id"] for cycle in eligible] == ["LT-OLD"]
+
+
+def test_direct_cycle_expense_is_not_allocated_as_shared():
+    expense = {"fecha": "2026-12-10", "valor": "100000", "lote_id": 99}
+    lots = [
+        {
+            "source_external_id": "1",
+            "payload": {
+                "codigo": "LT-1",
+                "estanque_id": 2,
+                "fecha_siembra": "2026-10-01",
+                "fecha_cierre": None,
+                "estado": {"nombre": "ACTIVO"},
+            },
+        }
+    ]
+
+    assert cycles_active_for_expense(expense, lots) == []
