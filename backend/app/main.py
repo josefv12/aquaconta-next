@@ -2871,6 +2871,7 @@ def create_simple_loan(request: SimpleLoanInput,identity: dict[str,str] = Depend
 @app.post("/api/v1/finance/loans/{loan_id}/payments",tags=["simple-finance"],status_code=201)
 def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict[str,str] = Depends(current_identity)) -> dict[str,Any]:
     amount=quantized_money(request.amount)
+    interest_amount=quantized_money(request.interest_amount)
     try:
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
@@ -2886,9 +2887,9 @@ def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict
                 cursor.execute(
                     """INSERT INTO simple_loan_payments(loan_id,amount,interest_amount,payment_date,cash_location,description)
                        VALUES (%s,%s,%s,%s,%s,%s)""",
-                    (loan_id,amount,quantized_money(request.interest_amount),request.payment_date,request.cash_location,request.description or "Pago de préstamo"),
+                    (loan_id,amount,interest_amount,request.payment_date,request.cash_location,request.description or "Pago de préstamo"),
                 )
-                if request.interest_amount > 0:
+                if interest_amount > 0:
                     cursor.execute(
                         """SELECT id FROM financial_categories
                            WHERE business_id=%s AND name='Intereses y financiación' AND category_type='EXPENSE' AND is_active=TRUE
@@ -2909,9 +2910,9 @@ def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict
                              status,paid_amount,third_party_name)
                            VALUES (%s,%s,'EXPENSE',%s,%s,%s,'PAID',%s,%s)""",
                         (identity["business_id"],interest_category["id"],"Intereses del préstamo: "+loan["description"],
-                         quantized_money(request.interest_amount),request.payment_date,quantized_money(request.interest_amount),None),
+                         interest_amount,request.payment_date,interest_amount,None),
                     )
-                total_cash_outflow = quantized_money(amount + request.interest_amount)
+                total_cash_outflow = quantized_money(amount + interest_amount)
                 cursor.execute(
                     """INSERT INTO simple_cash_movements(business_id,movement_type,cash_location,amount,movement_date,description)
                        VALUES (%s,'EXPENSE',%s,%s,%s,%s)""",
