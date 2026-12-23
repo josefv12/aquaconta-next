@@ -778,7 +778,7 @@ function BudgetsPage({token}:{token:string}){
   const [lines,setLines]=useState<BudgetDraftLine[]>([{account_id:"",month:"1",amount:"",cycle_external_id:""}]);
   const [selectedBudget,setSelectedBudget]=useState("");const [performance,setPerformance]=useState<BudgetPerformanceLine[]>([]);const [performanceName,setPerformanceName]=useState("");
   const [loading,setLoading]=useState(true);const [saving,setSaving]=useState(false);const [error,setError]=useState("");const [notice,setNotice]=useState("");
-  const money=(value:string|number)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value||0));
+  const money=(value:string|number|undefined)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value||0));
   const monthNames=["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
   async function load(){
     try{
@@ -859,7 +859,7 @@ function LoansPage({token}:{token:string}){
   const [selectedId,setSelectedId]=useState("");const [detail,setDetail]=useState<LoanDetail|null>(null);const [installments,setInstallments]=useState<LoanInstallment[]>([]);
   const [paying,setPaying]=useState<number|null>(null);const [paymentAmount,setPaymentAmount]=useState("");const [paymentCash,setPaymentCash]=useState("");const [paymentDate,setPaymentDate]=useState(new Date().toLocaleDateString("en-CA",{timeZone:"America/Bogota"}));const [paymentReference,setPaymentReference]=useState("");
   const [loading,setLoading]=useState(true);const [saving,setSaving]=useState(false);const [error,setError]=useState("");const [notice,setNotice]=useState("");
-  const money=(value:string|number)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value||0));
+  const money=(value:string|number|undefined)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value||0));
   async function load(){
     try{
       const headers={Authorization:"Bearer "+token};
@@ -943,7 +943,7 @@ function FinancialReportsPage({token}:{token:string}){
   const [cycles,setCycles]=useState<CycleFinancialView[]>([]);
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState("");
-  const money=(value:string|number)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value||0));
+  const money=(value:string|number|undefined)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value||0));
   async function load(){
     setLoading(true);setError("");
     try{
