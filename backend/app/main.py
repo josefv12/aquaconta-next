@@ -1516,13 +1516,18 @@ def cycle_financial_summary(
         projected=None
         if projection:
             expected_revenue=projection["expected_harvest_kg"]*projection["expected_sale_price_kg"]
+            # The configured harvest value represents total cycle revenue. Subtract
+            # revenue already recognized in posted accounting so the forecast only
+            # adds the still-unrealized portion and never counts prior sales twice.
+            future_revenue=max(Decimal("0.00"),expected_revenue-accumulated["income"])
             remaining_cost=sum((projection[key] for key in ("remaining_feed_cost","remaining_biofloc_cost","remaining_labor_cost","remaining_other_cost")),Decimal("0.00"))
-            projected_result=accumulated["operating_result"]-accumulated_allocated+expected_revenue-remaining_cost
+            projected_result=accumulated["operating_result"]-accumulated_allocated+future_revenue-remaining_cost
             projected={
                 "projected_harvest_date":projection["projected_harvest_date"],
                 "expected_harvest_kg":str(projection["expected_harvest_kg"]),
                 "expected_sale_price_kg":str(projection["expected_sale_price_kg"]),
                 "expected_revenue":str(expected_revenue),
+                "future_revenue":str(future_revenue),
                 "remaining_costs":str(remaining_cost),
                 "remaining_feed_cost":str(projection["remaining_feed_cost"]),
                 "remaining_biofloc_cost":str(projection["remaining_biofloc_cost"]),
