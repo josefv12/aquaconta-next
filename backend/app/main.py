@@ -2887,3 +2887,32 @@ def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict
     except psycopg.Error as exc:
         raise HTTPException(status_code=503,detail="No fue posible registrar el pago del préstamo") from exc
     return {"outstanding_balance":str(balance),"status":"PAID" if balance==0 else "ACTIVE"}
+
+
+@app.get("/api/v1/finance/budgets/{budget_id}/performance",tags=["simple-finance"])
+def simple_budget_performance(budget_id: UUID,identity: dict[str,str] = Depends(current_identity)) -> dict[str,Any]:
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """SELECT b.name,b.year,c.name AS category_name,bl.month,bl.cycle_external_id,
+                              bl.amount AS budget_amount,
+                              COALESCE(SUM(t.amount),0)::numeric(18,2) AS actual_amount,
+                              (bl.amount-COALESCE(SUM(t.amount),0))::numeric(18,2) AS remaining_amount
+                       FROM simple_budgets b JOIN simple_budget_lines bl ON bl.budget_id=b.id
+                       JOIN financial_categories c ON c.id=bl.category_id
+                       LEFT JOIN financial_transactions t ON t.business_id=b.business_id
+                         AND t.category_id=bl.category_id AND t.transaction_type='EXPENSE'
+                         AND t.status<>'CANCELLED' AND EXTRACT(YEAR FROM t.transaction_date)=b.year
+                         AND EXTRACT(MONTH FROM t.transaction_date)=bl.month
+                         AND t.cycle_external_id IS NOT DISTINCT FROM bl.cycle_external_id
+                       WHERE b.id=%s AND b.business_id=%s
+                       GROUP BY b.name,b.year,c.name,bl.month,bl.cycle_external_id,bl.amount
+                       ORDER BY bl.month,c.name""",
+                    (budget_id,identity["business_id"]),
+                )
+                rows=cursor.fetchall()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="No fue posible calcular la ejecución del presupuesto") from exc
+    if not rows: raise HTTPException(status_code=404,detail="Presupuesto no encontrado o sin líneas")
+    return {"performance":rows}
