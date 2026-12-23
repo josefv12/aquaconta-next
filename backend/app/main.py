@@ -1,13 +1,25 @@
-import os
+from __future__ import annotations
 
+import hmac
+import os
+import re
+from datetime import datetime, timedelta
+from typing import Any
+from uuid import UUID
+from zoneinfo import ZoneInfo
+
+import bcrypt
+import jwt
 import psycopg
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, Field
 from psycopg.rows import dict_row
 
 app = FastAPI(
     title="AquaConta Next API",
-    version="0.2.0",
+    version="0.3.0",
     description="API financiera y contable para empresas piscícolas.",
     docs_url="/api/docs",
     openapi_url="/api/openapi.json",
@@ -15,14 +27,76 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "https://aquaconta-next-web-v2.onrender.com",
-        "https://aquaconta-next-web.onrender.com",
-    ],
+    allow_origins=["https://aquaconta-next-web-v2.onrender.com"],
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
 )
+
+bearer = HTTPBearer(auto_error=False)
+
+
+class SetupRequest(BaseModel):
+    bootstrap_token: str = Field(min_length=20, max_length=200)
+    business_name: str = Field(min_length=2, max_length=160)
+    full_name: str = Field(min_length=2, max_length=120)
+    email: str = Field(min_length=5, max_length=254)
+    password: str = Field(min_length=12, max_length=72)
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(min_length=5, max_length=254)
+    password: str = Field(min_length=1, max_length=72)
+
+
+def database_url() -> str:
+    value = os.getenv("DATABASE_URL")
+    if not value:
+        raise HTTPException(status_code=503, detail="Database is not configured")
+    return value
+
+
+def jwt_secret() -> str:
+    value = os.getenv("JWT_SECRET")
+    if not value or len(value) < 48:
+        raise HTTPException(status_code=503, detail="Authentication is not configured")
+    return value
+
+
+def issue_token(user_id: UUID, business_id: UUID, role: str) -> str:
+    now = datetime.now(ZoneInfo("UTC"))
+    ttl = int(os.getenv("AUTH_TOKEN_TTL_MINUTES", "720"))
+    payload = {
+        "sub": str(user_id),
+        "business_id": str(business_id),
+        "role": role,
+        "iat": now,
+        "exp": now + timedelta(minutes=ttl),
+    }
+    return jwt.encode(payload, jwt_secret(), algorithm="HS256")
+
+
+def current_identity(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+) -> dict[str, str]:
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise HTTPException(status_code=401, detail="Authentication required")
+    try:
+        payload = jwt.decode(credentials.credentials, jwt_secret(), algorithms=["HS256"])
+        return {
+            "user_id": str(UUID(payload["sub"])),
+            "business_id": str(UUID(payload["business_id"])),
+            "role": str(payload["role"]),
+        }
+    except (jwt.InvalidTokenError, KeyError, ValueError) as exc:
+        raise HTTPException(status_code=401, detail="Invalid or expired session") from exc
+
+
+def validate_email(email: str) -> str:
+    normalized = email.strip().lower()
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", normalized):
+        raise HTTPException(status_code=422, detail="Enter a valid email address")
+    return normalized
 
 
 @app.get("/", tags=["system"])
@@ -32,32 +106,25 @@ def root() -> dict[str, str]:
 
 @app.get("/api/v1/health", tags=["system"])
 def health() -> dict[str, str]:
-    database_url = os.getenv("DATABASE_URL")
-    if not database_url:
-        raise HTTPException(status_code=503, detail="DATABASE_URL is not configured")
     try:
-        with psycopg.connect(database_url, connect_timeout=8) as connection:
+        with psycopg.connect(database_url(), connect_timeout=8) as connection:
             with connection.cursor() as cursor:
-                cursor.execute("SELECT current_database(), current_user")
-                database_name, _ = cursor.fetchone()
+                cursor.execute("SELECT current_database()")
+                database_name = cursor.fetchone()[0]
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail="Database connection unavailable") from exc
-
     return {
         "status": "ok",
         "service": "aquaconta-next-api",
-        "version": "0.2.0",
+        "version": "0.3.0",
         "database": database_name,
     }
 
 
 @app.get("/api/v1/account-templates", tags=["accounting"])
 def list_account_templates(version: str = "AQUA-1") -> dict[str, object]:
-    database_url = os.getenv("DATABASE_URL")
-    if not database_url:
-        raise HTTPException(status_code=503, detail="DATABASE_URL is not configured")
     try:
-        with psycopg.connect(database_url, connect_timeout=8, row_factory=dict_row) as connection:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
                     """
@@ -76,11 +143,186 @@ def list_account_templates(version: str = "AQUA-1") -> dict[str, object]:
     return {"template_version": version, "accounts": accounts}
 
 
+@app.post("/api/v1/auth/setup", tags=["authentication"])
+def setup_owner(request: SetupRequest) -> dict[str, Any]:
+    expected_token = os.getenv("AQUACONTA_BOOTSTRAP_TOKEN", "")
+    if not expected_token or not hmac.compare_digest(request.bootstrap_token, expected_token):
+        raise HTTPException(status_code=403, detail="Invalid initial setup code")
+
+    email = validate_email(request.email)
+    password_bytes = request.password.encode("utf-8")
+    if len(password_bytes) > 72:
+        raise HTTPException(status_code=422, detail="Password is too long")
+
+    password_hash = bcrypt.hashpw(password_bytes, bcrypt.gensalt(rounds=12)).decode("utf-8")
+    business_name = request.business_name.strip()
+    full_name = request.full_name.strip()
+    if not business_name or not full_name:
+        raise HTTPException(status_code=422, detail="Business and owner names are required")
+
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_advisory_xact_lock(hashtext('aquaconta-initial-owner'))")
+                cursor.execute("SELECT EXISTS(SELECT 1 FROM businesses)")
+                if cursor.fetchone()["exists"]:
+                    raise HTTPException(status_code=409, detail="Initial setup has already been completed")
+
+                cursor.execute(
+                    """
+                    INSERT INTO app_users(external_auth_id,email,full_name,password_hash)
+                    VALUES (%s,%s,%s,%s) RETURNING id
+                    """,
+                    (f"local:{email}", email, full_name, password_hash),
+                )
+                user_id = cursor.fetchone()["id"]
+
+                cursor.execute(
+                    "INSERT INTO businesses(name,currency,timezone) VALUES (%s,'COP','America/Bogota') RETURNING id",
+                    (business_name,),
+                )
+                business_id = cursor.fetchone()["id"]
+
+                cursor.execute(
+                    "INSERT INTO business_memberships(business_id,user_id,role) VALUES (%s,%s,'OWNER')",
+                    (business_id, user_id),
+                )
+
+                now = datetime.now(ZoneInfo("America/Bogota"))
+                cursor.execute(
+                    """
+                    INSERT INTO accounting_periods(business_id,year,month,status)
+                    VALUES (%s,%s,%s,'OPEN')
+                    """,
+                    (business_id, now.year, now.month),
+                )
+
+                cursor.execute(
+                    """
+                    SELECT code,name,nature,parent_code,allow_posting
+                    FROM account_templates
+                    WHERE template_version='AQUA-1'
+                    ORDER BY display_order,code
+                    """
+                )
+                template_rows = cursor.fetchall()
+                if not template_rows:
+                    raise HTTPException(status_code=503, detail="Base chart of accounts template is unavailable")
+
+                account_ids: dict[str, UUID] = {}
+                for account in template_rows:
+                    parent_id = account_ids.get(account["parent_code"])
+                    cursor.execute(
+                        """
+                        INSERT INTO chart_accounts(business_id,code,name,nature,parent_id,allow_posting,is_control)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s)
+                        RETURNING id
+                        """,
+                        (
+                            business_id,
+                            account["code"],
+                            account["name"],
+                            account["nature"],
+                            parent_id,
+                            account["allow_posting"],
+                            not account["allow_posting"],
+                        ),
+                    )
+                    account_ids[account["code"]] = cursor.fetchone()["id"]
+
+                cursor.execute(
+                    """
+                    INSERT INTO cash_accounts(business_id,account_type,name,currency,ledger_account_id)
+                    VALUES (%s,'CASH','Caja principal','COP',%s),
+                           (%s,'BANK','Cuenta bancaria principal','COP',%s)
+                    """,
+                    (business_id, account_ids["1105"], business_id, account_ids["1110"]),
+                )
+    except psycopg.errors.UniqueViolation as exc:
+        raise HTTPException(status_code=409, detail="An account with this email already exists") from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Could not complete initial setup") from exc
+
+    token = issue_token(user_id, business_id, "OWNER")
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "user": {"id": str(user_id), "full_name": full_name, "email": email, "role": "OWNER"},
+        "business": {"id": str(business_id), "name": business_name, "currency": "COP", "timezone": "America/Bogota"},
+    }
+
+
+@app.post("/api/v1/auth/login", tags=["authentication"])
+def login(request: LoginRequest) -> dict[str, Any]:
+    email = validate_email(request.email)
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT u.id,u.full_name,u.email,u.password_hash,u.is_active,
+                           m.business_id,m.role,b.name AS business_name
+                    FROM app_users u
+                    JOIN business_memberships m ON m.user_id=u.id
+                    JOIN businesses b ON b.id=m.business_id
+                    WHERE lower(u.email)=%s
+                    ORDER BY CASE WHEN m.role='OWNER' THEN 0 ELSE 1 END
+                    LIMIT 1
+                    """,
+                    (email,),
+                )
+                user = cursor.fetchone()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Could not access account records") from exc
+
+    if (
+        not user
+        or not user["is_active"]
+        or not user["password_hash"]
+        or not bcrypt.checkpw(request.password.encode("utf-8"), user["password_hash"].encode("utf-8"))
+    ):
+        raise HTTPException(status_code=401, detail="Email or password is incorrect")
+
+    token = issue_token(user["id"], user["business_id"], user["role"])
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "user": {"id": str(user["id"]), "full_name": user["full_name"], "email": user["email"], "role": user["role"]},
+        "business": {"id": str(user["business_id"]), "name": user["business_name"], "currency": "COP", "timezone": "America/Bogota"},
+    }
+
+
+@app.get("/api/v1/auth/me", tags=["authentication"])
+def get_me(identity: dict[str, str] = Depends(current_identity)) -> dict[str, Any]:
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT u.id,u.full_name,u.email,m.role,b.id AS business_id,b.name AS business_name
+                    FROM app_users u
+                    JOIN business_memberships m ON m.user_id=u.id
+                    JOIN businesses b ON b.id=m.business_id
+                    WHERE u.id=%s AND b.id=%s AND u.is_active=TRUE
+                    """,
+                    (identity["user_id"], identity["business_id"]),
+                )
+                row = cursor.fetchone()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Could not access account records") from exc
+    if not row:
+        raise HTTPException(status_code=401, detail="User is not an active member of this business")
+    return {
+        "user": {"id": str(row["id"]), "full_name": row["full_name"], "email": row["email"], "role": row["role"]},
+        "business": {"id": str(row["business_id"]), "name": row["business_name"], "currency": "COP", "timezone": "America/Bogota"},
+    }
+
+
 @app.get("/api/v1/system", tags=["system"])
 def system_info() -> dict[str, str]:
     return {
         "name": "AquaConta Next",
-        "environment": os.getenv("APP_ENV", "development"),
+        "environment": os.getenv("APP_ENV", "production"),
         "currency": os.getenv("CURRENCY", "COP"),
         "timezone": os.getenv("TIMEZONE", "America/Bogota"),
         "integration_policy": "biofloc_read_only",
