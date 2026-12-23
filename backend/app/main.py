@@ -25,7 +25,7 @@ from app.domain.accounting import split_amount_equally
 app = FastAPI(
     title="AquaConta Next API",
     version="0.3.0",
-    description="API financiera y contable para empresas piscícolas.",
+    description="API de gestión financiera simple para empresas piscícolas.",
     docs_url="/api/docs",
     openapi_url="/api/openapi.json",
 )
