@@ -541,8 +541,8 @@ function PaymentsPage({token}:{token:string}){
 
 type CycleFinancialView = {
   cycle_external_id:string;
-  accumulated:{income:string;production_cost:string;operating_expenses:string;operating_result:string};
-  monthly:{income:string;production_cost:string;operating_expenses:string;operating_result:string};
+  accumulated:{income:string;production_cost:string;operating_expenses:string;operating_result:string;allocated_shared_expenses:string;result_after_shared_allocations:string};
+  monthly:{income:string;production_cost:string;operating_expenses:string;operating_result:string;allocated_shared_expenses:string;result_after_shared_allocations:string};
   projected:{projected_harvest_date:string|null;expected_harvest_kg:string;expected_sale_price_kg:string;expected_revenue:string;remaining_costs:string;remaining_feed_cost:string;remaining_biofloc_cost:string;remaining_labor_cost:string;remaining_other_cost:string;projected_operating_result:string;notes:string|null}|null;
 };
 type BioflocCycle = {
@@ -646,9 +646,9 @@ function BioflocCyclesPage({token}:{token:string}){
   }
   const latest=runs[0];
   const entityNames:Record<string,string>={lots:"Ciclos",cycle_costs:"Costos por ciclo",expenses:"Gastos",purchases:"Compras",sales:"Ventas"};
-  const financeCard=(title:string,values:{income:string;production_cost:string;operating_expenses:string;operating_result:string}|null)=>{
-    if(!values||[values.income,values.production_cost,values.operating_expenses,values.operating_result].every(value=>Number(value)===0))return <article className="cycle-finance-card"><strong>{title}</strong><p>No hay movimientos contables asignados a este ciclo en este periodo.</p></article>;
-    return <article className="cycle-finance-card"><strong>{title}</strong><div><span>Ingresos</span><b>{money(values.income)}</b></div><div><span>Costos de producción</span><b>{money(values.production_cost)}</b></div><div><span>Gastos operativos</span><b>{money(values.operating_expenses)}</b></div><div className="cycle-result"><span>Resultado</span><b>{money(values.operating_result)}</b></div></article>;
+  const financeCard=(title:string,values:{income:string;production_cost:string;operating_expenses:string;operating_result:string;allocated_shared_expenses?:string;result_after_shared_allocations?:string}|null)=>{
+    if(!values||[values.income,values.production_cost,values.operating_expenses,values.operating_result,values.allocated_shared_expenses??"0"].every(value=>Number(value)===0))return <article className="cycle-finance-card"><strong>{title}</strong><p>No hay movimientos contables asignados a este ciclo en este periodo.</p></article>;
+    return <article className="cycle-finance-card"><strong>{title}</strong><div><span>Ingresos</span><b>{money(values.income)}</b></div><div><span>Costos de producción</span><b>{money(values.production_cost)}</b></div><div><span>Gastos operativos</span><b>{money(values.operating_expenses)}</b></div><div><span>Gastos compartidos asignados</span><b>{money(values.allocated_shared_expenses??"0")}</b></div><div className="cycle-result"><span>Resultado después de asignaciones</span><b>{money(values.result_after_shared_allocations??values.operating_result)}</b></div></article>;
   };
   return <section className="vouchers-page">
     <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> INTEGRACIÓN OPERATIVA</div><h1>Ciclos productivos</h1><p className="subtitle">Consulta costos productivos de Biofloc y el resultado financiero por ciclo.</p></div><button className="primary-action" onClick={sync} disabled={syncing}>{syncing?"Sincronizando…":"↻ Sincronizar Biofloc"}</button></div>
