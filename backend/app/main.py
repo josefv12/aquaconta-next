@@ -352,6 +352,35 @@ class JournalLineRequest(BaseModel):
     tank_external_id: str | None = Field(default=None, max_length=100)
 
 
+
+class FinancialDocumentRequest(BaseModel):
+    document_type: Literal["RECEIVABLE", "PAYABLE"]
+    third_party_id: UUID
+    counterpart_account_id: UUID
+    issue_date: date
+    due_date: date | None = None
+    description: str = Field(min_length=3, max_length=240)
+    amount: Decimal
+    document_number: str | None = Field(default=None, max_length=80)
+    cycle_external_id: str | None = Field(default=None, max_length=100)
+
+
+class PaymentApplicationRequest(BaseModel):
+    financial_document_id: UUID
+    applied_amount: Decimal
+
+
+class PaymentRequest(BaseModel):
+    payment_type: Literal["COLLECTION", "DISBURSEMENT"]
+    cash_account_id: UUID
+    payment_date: date
+    amount: Decimal
+    applications: list[PaymentApplicationRequest] = Field(min_length=1, max_length=100)
+    third_party_id: UUID | None = None
+    reference: str | None = Field(default=None, max_length=100)
+    description: str | None = Field(default=None, max_length=240)
+
+
 class VoucherRequest(BaseModel):
     voucher_type: Literal["GENERAL", "INCOME", "EXPENSE", "RECEIPT", "PAYMENT", "TRANSFER", "OPENING", "REVERSAL"] = "GENERAL"
     voucher_date: date
@@ -613,6 +642,332 @@ def create_voucher(
             "status": "POSTED",
             "total_debit": str(debit_total),
             "total_credit": str(credit_total),
+        }
+    }
+
+
+
+@app.get("/api/v1/financial-documents", tags=["finance"])
+def list_financial_documents(
+    document_type: Literal["RECEIVABLE", "PAYABLE"] | None = None,
+    status: Literal["OPEN", "PARTIAL", "PAID", "VOID"] | None = None,
+    identity: dict[str, str] = Depends(current_identity),
+) -> dict[str, Any]:
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT d.id,d.document_type,d.document_number,d.issue_date,d.due_date,
+                           d.description,d.original_amount,d.balance_amount,d.status,
+                           d.cycle_external_id,t.legal_name AS third_party_name
+                    FROM financial_documents d
+                    JOIN third_parties t ON t.id=d.third_party_id
+                    WHERE d.business_id=%s
+                      AND (%s IS NULL OR d.document_type=%s)
+                      AND (%s IS NULL OR d.status=%s)
+                    ORDER BY d.due_date NULLS LAST,d.issue_date DESC
+                    LIMIT 500
+                    """,
+                    (identity["business_id"],document_type,document_type,status,status),
+                )
+                rows = cursor.fetchall()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Could not load financial documents") from exc
+    return {"documents": rows}
+
+
+@app.post("/api/v1/financial-documents", tags=["finance"], status_code=201)
+def create_financial_document(
+    request: FinancialDocumentRequest,
+    identity: dict[str, str] = Depends(current_identity),
+) -> dict[str, Any]:
+    require_write_role(identity)
+    amount = quantized_money(request.amount)
+    if amount <= 0:
+        raise HTTPException(status_code=422, detail="Document amount must be greater than zero")
+    description = request.description.strip()
+    if not description:
+        raise HTTPException(status_code=422, detail="Document description is required")
+    control_code = "1205" if request.document_type == "RECEIVABLE" else "2105"
+    voucher_type = "INCOME" if request.document_type == "RECEIVABLE" else "EXPENSE"
+    expected_natures = {"INCOME"} if request.document_type == "RECEIVABLE" else {"COST","EXPENSE","ASSET"}
+
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)", (identity["user_id"],str(uuid4())))
+                cursor.execute(
+                    "SELECT id FROM third_parties WHERE id=%s AND business_id=%s AND is_active=TRUE",
+                    (request.third_party_id,identity["business_id"]),
+                )
+                if not cursor.fetchone():
+                    raise HTTPException(status_code=422, detail="Third party is inactive or outside this business")
+                cursor.execute(
+                    """
+                    SELECT id,code,nature FROM chart_accounts
+                    WHERE business_id=%s AND code IN (%s,'1205','2105') AND is_active=TRUE
+                    """,
+                    (identity["business_id"],control_code),
+                )
+                account_rows = cursor.fetchall()
+                accounts_by_code = {row["code"]: row for row in account_rows}
+                control_account = accounts_by_code.get(control_code)
+                counterpart = next((row for row in account_rows if row["id"] == request.counterpart_account_id), None)
+                if not control_account or not counterpart or counterpart["code"] == control_code:
+                    raise HTTPException(status_code=422, detail="Required financial or counterpart account is unavailable")
+                if counterpart["nature"] not in expected_natures:
+                    raise HTTPException(status_code=422, detail="Counterpart account has an incompatible accounting nature")
+
+                cursor.execute(
+                    """
+                    INSERT INTO accounting_periods(business_id,year,month,status)
+                    VALUES (%s,%s,%s,'OPEN') ON CONFLICT (business_id,year,month) DO NOTHING
+                    """,
+                    (identity["business_id"],request.issue_date.year,request.issue_date.month),
+                )
+                cursor.execute(
+                    "SELECT id,status FROM accounting_periods WHERE business_id=%s AND year=%s AND month=%s",
+                    (identity["business_id"],request.issue_date.year,request.issue_date.month),
+                )
+                period = cursor.fetchone()
+                if not period or period["status"] != "OPEN":
+                    raise HTTPException(status_code=409, detail="The accounting period for this date is closed")
+
+                cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (identity["business_id"],))
+                cursor.execute(
+                    "SELECT COALESCE(MAX(voucher_number),0)+1 AS next_number FROM vouchers WHERE business_id=%s",
+                    (identity["business_id"],),
+                )
+                voucher_number = cursor.fetchone()["next_number"]
+                cursor.execute(
+                    """
+                    INSERT INTO vouchers(business_id,period_id,voucher_number,voucher_type,voucher_date,
+                                         description,status,external_reference,created_by)
+                    VALUES (%s,%s,%s,%s,%s,%s,'DRAFT',%s,%s) RETURNING id
+                    """,
+                    (
+                        identity["business_id"],period["id"],voucher_number,voucher_type,
+                        request.issue_date,description,request.document_number,identity["user_id"],
+                    ),
+                )
+                voucher_id = cursor.fetchone()["id"]
+                debit_account_id = control_account["id"] if request.document_type == "RECEIVABLE" else counterpart["id"]
+                credit_account_id = counterpart["id"] if request.document_type == "RECEIVABLE" else control_account["id"]
+                cursor.execute(
+                    """
+                    INSERT INTO journal_lines(voucher_id,line_number,account_id,third_party_id,description,debit,credit,cycle_external_id)
+                    VALUES (%s,1,%s,%s,%s,%s,0,%s),(%s,2,%s,%s,%s,0,%s,%s)
+                    """,
+                    (
+                        voucher_id,debit_account_id,request.third_party_id,description,amount,request.cycle_external_id,
+                        voucher_id,credit_account_id,request.third_party_id,description,amount,request.cycle_external_id,
+                    ),
+                )
+                cursor.execute("UPDATE vouchers SET status='POSTED' WHERE id=%s", (voucher_id,))
+                cursor.execute(
+                    """
+                    INSERT INTO financial_documents(
+                      business_id,document_type,third_party_id,document_number,issue_date,due_date,
+                      description,original_amount,balance_amount,status,cycle_external_id
+                    )
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,'OPEN',%s)
+                    RETURNING id
+                    """,
+                    (
+                        identity["business_id"],request.document_type,request.third_party_id,
+                        request.document_number,request.issue_date,request.due_date,description,
+                        amount,amount,request.cycle_external_id,
+                    ),
+                )
+                document_id = cursor.fetchone()["id"]
+    except psycopg.errors.UniqueViolation as exc:
+        raise HTTPException(status_code=409, detail="This financial document already exists") from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Could not create financial document") from exc
+
+    return {
+        "document": {
+            "id": str(document_id),
+            "document_type": request.document_type,
+            "document_number": request.document_number,
+            "issue_date": request.issue_date.isoformat(),
+            "description": description,
+            "original_amount": str(amount),
+            "balance_amount": str(amount),
+            "status": "OPEN",
+            "voucher_number": voucher_number,
+        }
+    }
+
+
+@app.post("/api/v1/payments", tags=["finance"], status_code=201)
+def create_payment(
+    request: PaymentRequest,
+    identity: dict[str, str] = Depends(current_identity),
+) -> dict[str, Any]:
+    require_write_role(identity)
+    amount = quantized_money(request.amount)
+    if amount <= 0:
+        raise HTTPException(status_code=422, detail="Payment amount must be greater than zero")
+    if len({item.financial_document_id for item in request.applications}) != len(request.applications):
+        raise HTTPException(status_code=422, detail="Each document can only be applied once per payment")
+    applications = [(item.financial_document_id,quantized_money(item.applied_amount)) for item in request.applications]
+    if any(applied <= 0 for _,applied in applications):
+        raise HTTPException(status_code=422, detail="Applied amounts must be greater than zero")
+    if sum((applied for _,applied in applications),Decimal("0.00")) != amount:
+        raise HTTPException(status_code=422, detail="Applied amounts must equal the payment amount")
+
+    expected_document_type = "RECEIVABLE" if request.payment_type == "COLLECTION" else "PAYABLE"
+    voucher_type = "RECEIPT" if request.payment_type == "COLLECTION" else "PAYMENT"
+
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)", (identity["user_id"],str(uuid4())))
+                cursor.execute(
+                    """
+                    SELECT id,ledger_account_id FROM cash_accounts
+                    WHERE id=%s AND business_id=%s AND is_active=TRUE
+                    """,
+                    (request.cash_account_id,identity["business_id"]),
+                )
+                cash_account = cursor.fetchone()
+                if not cash_account or not cash_account["ledger_account_id"]:
+                    raise HTTPException(status_code=422, detail="Cash or bank account is unavailable")
+                cursor.execute(
+                    """
+                    SELECT id,document_type,third_party_id,balance_amount,status,cycle_external_id
+                    FROM financial_documents
+                    WHERE business_id=%s AND id=ANY(%s::uuid[])
+                    ORDER BY id FOR UPDATE
+                    """,
+                    (identity["business_id"],[str(doc_id) for doc_id,_ in applications]),
+                )
+                documents = {row["id"]:row for row in cursor.fetchall()}
+                if set(documents) != {doc_id for doc_id,_ in applications}:
+                    raise HTTPException(status_code=422, detail="A selected financial document was not found")
+                for doc_id,applied in applications:
+                    document = documents[doc_id]
+                    if document["document_type"] != expected_document_type or document["status"] in {"PAID","VOID"}:
+                        raise HTTPException(status_code=422, detail="Payment type does not match an open financial document")
+                    if applied > document["balance_amount"]:
+                        raise HTTPException(status_code=422, detail="Applied amount exceeds the document balance")
+
+                cursor.execute(
+                    """
+                    INSERT INTO accounting_periods(business_id,year,month,status)
+                    VALUES (%s,%s,%s,'OPEN') ON CONFLICT (business_id,year,month) DO NOTHING
+                    """,
+                    (identity["business_id"],request.payment_date.year,request.payment_date.month),
+                )
+                cursor.execute(
+                    "SELECT id,status FROM accounting_periods WHERE business_id=%s AND year=%s AND month=%s",
+                    (identity["business_id"],request.payment_date.year,request.payment_date.month),
+                )
+                period = cursor.fetchone()
+                if not period or period["status"] != "OPEN":
+                    raise HTTPException(status_code=409, detail="The accounting period for this date is closed")
+
+                cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (identity["business_id"],))
+                cursor.execute(
+                    "SELECT COALESCE(MAX(voucher_number),0)+1 AS next_number FROM vouchers WHERE business_id=%s",
+                    (identity["business_id"],),
+                )
+                voucher_number = cursor.fetchone()["next_number"]
+                cursor.execute(
+                    """
+                    INSERT INTO vouchers(business_id,period_id,voucher_number,voucher_type,voucher_date,
+                                         description,status,external_reference,created_by)
+                    VALUES (%s,%s,%s,%s,%s,%s,'DRAFT',%s,%s) RETURNING id
+                    """,
+                    (
+                        identity["business_id"],period["id"],voucher_number,voucher_type,
+                        request.payment_date,request.description or voucher_type,
+                        request.reference,identity["user_id"],
+                    ),
+                )
+                voucher_id = cursor.fetchone()["id"]
+                cash_line_number = 1 if request.payment_type == "COLLECTION" else len(applications)+1
+                if request.payment_type == "COLLECTION":
+                    cursor.execute(
+                        """
+                        INSERT INTO journal_lines(voucher_id,line_number,account_id,third_party_id,description,debit,credit)
+                        VALUES (%s,%s,%s,%s,%s,%s,0)
+                        """,
+                        (voucher_id,cash_line_number,cash_account["ledger_account_id"],request.third_party_id,request.description,amount),
+                    )
+                    next_line = 2
+                    for doc_id,applied in applications:
+                        doc = documents[doc_id]
+                        cursor.execute(
+                            """
+                            INSERT INTO journal_lines(voucher_id,line_number,account_id,third_party_id,description,debit,credit,cycle_external_id)
+                            SELECT %s,%s,id,%s,%s,0,%s,%s FROM chart_accounts
+                            WHERE business_id=%s AND code='1205' AND is_active=TRUE
+                            """,
+                            (voucher_id,next_line,doc["third_party_id"],request.description,applied,doc["cycle_external_id"],identity["business_id"]),
+                        )
+                        next_line += 1
+                else:
+                    next_line = 1
+                    for doc_id,applied in applications:
+                        doc = documents[doc_id]
+                        cursor.execute(
+                            """
+                            INSERT INTO journal_lines(voucher_id,line_number,account_id,third_party_id,description,debit,credit,cycle_external_id)
+                            SELECT %s,%s,id,%s,%s,%s,0,%s FROM chart_accounts
+                            WHERE business_id=%s AND code='2105' AND is_active=TRUE
+                            """,
+                            (voucher_id,next_line,doc["third_party_id"],request.description,applied,doc["cycle_external_id"],identity["business_id"]),
+                        )
+                        next_line += 1
+                    cursor.execute(
+                        """
+                        INSERT INTO journal_lines(voucher_id,line_number,account_id,third_party_id,description,debit,credit)
+                        VALUES (%s,%s,%s,%s,%s,0,%s)
+                        """,
+                        (voucher_id,cash_line_number,cash_account["ledger_account_id"],request.third_party_id,request.description,amount),
+                    )
+                cursor.execute("UPDATE vouchers SET status='POSTED' WHERE id=%s", (voucher_id,))
+                cursor.execute(
+                    """
+                    INSERT INTO payments(business_id,payment_type,cash_account_id,third_party_id,payment_date,amount,reference,description,voucher_id)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id
+                    """,
+                    (
+                        identity["business_id"],request.payment_type,request.cash_account_id,
+                        request.third_party_id,request.payment_date,amount,request.reference,
+                        request.description,voucher_id,
+                    ),
+                )
+                payment_id = cursor.fetchone()["id"]
+                for doc_id,applied in applications:
+                    cursor.execute(
+                        "INSERT INTO payment_applications(payment_id,financial_document_id,applied_amount) VALUES (%s,%s,%s)",
+                        (payment_id,doc_id,applied),
+                    )
+                    cursor.execute(
+                        """
+                        UPDATE financial_documents
+                        SET balance_amount=balance_amount-%s,
+                            status=CASE WHEN balance_amount-%s=0 THEN 'PAID' ELSE 'PARTIAL' END,
+                            updated_at=now()
+                        WHERE id=%s
+                        """,
+                        (applied,applied,doc_id),
+                    )
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Could not register payment") from exc
+
+    return {
+        "payment": {
+            "id": str(payment_id),
+            "payment_type": request.payment_type,
+            "payment_date": request.payment_date.isoformat(),
+            "amount": str(amount),
+            "voucher_number": voucher_number,
+            "status": "POSTED",
         }
     }
 
