@@ -19,6 +19,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
+from app.domain.accounting import split_amount_equally
 
 app = FastAPI(
     title="AquaConta Next API",
@@ -1527,6 +1528,159 @@ def save_cycle_projection(
     except psycopg.Error as exc:
         raise HTTPException(status_code=503,detail="Could not save cycle projection") from exc
     return {"id":str(projection_id),"cycle_external_id":cycle_external_id,"status":"SAVED"}
+
+
+
+@app.get("/api/v1/integrations/biofloc/expenses",tags=["integrations"])
+def biofloc_expenses(identity:dict[str,str]=Depends(current_identity))->dict[str,Any]:
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT r.source_external_id,r.payload,r.synced_at,
+                           b.id AS allocation_batch_id,b.status AS allocation_status,
+                           b.method AS allocation_method,b.total_amount
+                    FROM integration_source_records r
+                    LEFT JOIN expense_allocation_batches b
+                      ON b.source_record_id=r.id AND b.status='POSTED'
+                    WHERE r.business_id=%s AND r.source_system='BIOFLOC_ERP'
+                      AND r.source_entity='expenses'
+                    ORDER BY (r.payload->>'fecha') DESC,r.source_external_id DESC
+                    """,
+                    (identity["business_id"],),
+                )
+                expenses=cursor.fetchall()
+                cursor.execute(
+                    """
+                    SELECT a.cycle_external_id,a.amount,a.percentage,b.source_record_id,
+                           r.source_external_id
+                    FROM expense_allocations a
+                    JOIN expense_allocation_batches b ON b.id=a.batch_id
+                    JOIN integration_source_records r ON r.id=b.source_record_id
+                    WHERE b.business_id=%s AND b.status='POSTED'
+                    ORDER BY r.source_external_id,a.cycle_external_id
+                    """,
+                    (identity["business_id"],),
+                )
+                allocations=cursor.fetchall()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="Could not load Biofloc expense allocations") from exc
+    allocation_map:dict[str,list[dict[str,Any]]]={}
+    for allocation in allocations:
+        allocation_map.setdefault(allocation["source_external_id"],[]).append({
+            "cycle_external_id":allocation["cycle_external_id"],
+            "amount":str(allocation["amount"]),
+            "percentage":str(allocation["percentage"]),
+        })
+    return {
+        "expenses":[{
+            "source_external_id":row["source_external_id"],
+            "payload":row["payload"],
+            "synced_at":row["synced_at"],
+            "allocation_status":row["allocation_status"],
+            "allocation_method":row["allocation_method"],
+            "allocated_total":str(row["total_amount"]) if row["total_amount"] is not None else None,
+            "allocations":allocation_map.get(row["source_external_id"],[]),
+        } for row in expenses]
+    }
+
+
+@app.post("/api/v1/integrations/biofloc/expenses/{source_external_id}/allocations/equal",tags=["integrations"],status_code=201)
+def allocate_biofloc_expense_equally(
+    source_external_id:str,
+    identity:dict[str,str]=Depends(current_identity),
+)->dict[str,Any]:
+    require_write_role(identity)
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(uuid4())))
+                cursor.execute(
+                    """
+                    SELECT id,payload FROM integration_source_records
+                    WHERE business_id=%s AND source_system='BIOFLOC_ERP'
+                      AND source_entity='expenses' AND source_external_id=%s
+                    FOR UPDATE
+                    """,
+                    (identity["business_id"],source_external_id),
+                )
+                source=cursor.fetchone()
+                if not source:
+                    raise HTTPException(status_code=404,detail="Biofloc expense not found; synchronize Biofloc first")
+                payload=source["payload"]
+                if payload.get("lote_id") is not None:
+                    raise HTTPException(status_code=409,detail="This expense is already directly associated with a production cycle")
+                cursor.execute(
+                    "SELECT id FROM expense_allocation_batches WHERE source_record_id=%s AND status='POSTED'",
+                    (source["id"],),
+                )
+                if cursor.fetchone():
+                    raise HTTPException(status_code=409,detail="This expense already has a posted allocation")
+                amount=quantized_money(Decimal(str(payload.get("valor","0"))))
+                if amount<=0:
+                    raise HTTPException(status_code=422,detail="Source expense amount must be greater than zero")
+                cursor.execute(
+                    """
+                    SELECT r.source_external_id,r.payload
+                    FROM integration_source_records r
+                    WHERE r.business_id=%s AND r.source_system='BIOFLOC_ERP'
+                      AND r.source_entity='lots'
+                    """,
+                    (identity["business_id"],),
+                )
+                candidate_rows=cursor.fetchall()
+                active_cycles=[]
+                for candidate in candidate_rows:
+                    lot=candidate["payload"]
+                    status_name=str((lot.get("estado") or {}).get("nombre","")).strip().upper()
+                    if status_name=="ACTIVO":
+                        if payload.get("estanque_id") is not None and str(lot.get("estanque_id"))!=str(payload.get("estanque_id")):
+                            continue
+                        active_cycles.append({
+                            "cycle_external_id":str(lot.get("codigo") or candidate["source_external_id"]),
+                            "tank_external_id":str(lot.get("estanque_id")) if lot.get("estanque_id") is not None else None,
+                        })
+                if not active_cycles:
+                    raise HTTPException(status_code=409,detail="No active Biofloc cycles are available for this expense")
+                shares=split_amount_equally(amount,len(active_cycles))
+                cursor.execute(
+                    """
+                    INSERT INTO expense_allocation_batches(
+                      business_id,source_record_id,total_amount,method,cycle_count,status,created_by
+                    )
+                    VALUES (%s,%s,%s,'EQUAL',%s,'DRAFT',%s) RETURNING id
+                    """,
+                    (identity["business_id"],source["id"],amount,len(active_cycles),identity["user_id"]),
+                )
+                batch_id=cursor.fetchone()["id"]
+                allocated_percent=Decimal("0")
+                for index,(cycle,share) in enumerate(zip(active_cycles,shares)):
+                    if index==len(shares)-1:
+                        percentage=Decimal("100")-allocated_percent
+                    else:
+                        percentage=(share/amount*Decimal("100")).quantize(Decimal("0.000001"),rounding=ROUND_HALF_UP)
+                        allocated_percent+=percentage
+                    cursor.execute(
+                        """
+                        INSERT INTO expense_allocations(batch_id,cycle_external_id,tank_external_id,amount,percentage)
+                        VALUES (%s,%s,%s,%s,%s)
+                        """,
+                        (batch_id,cycle["cycle_external_id"],cycle["tank_external_id"],share,percentage),
+                    )
+                cursor.execute("UPDATE expense_allocation_batches SET status='POSTED' WHERE id=%s",(batch_id,))
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="Could not allocate Biofloc expense") from exc
+    return {
+        "status":"POSTED",
+        "method":"EQUAL",
+        "source_external_id":source_external_id,
+        "total_amount":str(amount),
+        "allocations":[
+            {"cycle_external_id":cycle["cycle_external_id"],"amount":str(share)}
+            for cycle,share in zip(active_cycles,shares)
+        ],
+    }
 
 
 @app.get("/api/v1/system", tags=["system"])
