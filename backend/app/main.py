@@ -689,6 +689,8 @@ def create_financial_document(
     description = request.description.strip()
     if not description:
         raise HTTPException(status_code=422, detail="Document description is required")
+    if request.due_date and request.due_date < request.issue_date:
+        raise HTTPException(status_code=422, detail="Due date cannot be earlier than issue date")
     control_code = "1205" if request.document_type == "RECEIVABLE" else "2105"
     voucher_type = "INCOME" if request.document_type == "RECEIVABLE" else "EXPENSE"
     expected_natures = {"INCOME"} if request.document_type == "RECEIVABLE" else {"COST","EXPENSE","ASSET"}
@@ -714,7 +716,7 @@ def create_financial_document(
                 accounts_by_code = {row["code"]: row for row in account_rows}
                 control_account = accounts_by_code.get(control_code)
                 counterpart = next((row for row in account_rows if row["id"] == request.counterpart_account_id), None)
-                if not control_account or not counterpart or counterpart["code"] == control_code:
+                if not control_account or not counterpart or counterpart["code"] in {"1205","2105"}:
                     raise HTTPException(status_code=422, detail="Required financial or counterpart account is unavailable")
                 if counterpart["nature"] not in expected_natures:
                     raise HTTPException(status_code=422, detail="Counterpart account has an incompatible accounting nature")
@@ -970,6 +972,55 @@ def create_payment(
             "status": "POSTED",
         }
     }
+
+
+
+@app.get("/api/v1/cash-accounts", tags=["finance"])
+def list_cash_accounts(identity: dict[str, str] = Depends(current_identity)) -> dict[str, Any]:
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT id,account_type,name,bank_name,account_reference,currency,ledger_account_id
+                    FROM cash_accounts WHERE business_id=%s AND is_active=TRUE
+                    ORDER BY account_type,name
+                    """,
+                    (identity["business_id"],),
+                )
+                rows = cursor.fetchall()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Could not load cash and bank accounts") from exc
+    return {"cash_accounts": rows}
+
+
+@app.get("/api/v1/payments", tags=["finance"])
+def list_payments(
+    payment_type: Literal["COLLECTION", "DISBURSEMENT"] | None = None,
+    identity: dict[str, str] = Depends(current_identity),
+) -> dict[str, Any]:
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT p.id,p.payment_type,p.payment_date,p.amount,p.reference,p.description,
+                           ca.name AS cash_account_name,t.legal_name AS third_party_name,
+                           v.voucher_number
+                    FROM payments p
+                    JOIN cash_accounts ca ON ca.id=p.cash_account_id
+                    LEFT JOIN third_parties t ON t.id=p.third_party_id
+                    LEFT JOIN vouchers v ON v.id=p.voucher_id
+                    WHERE p.business_id=%s AND (%s IS NULL OR p.payment_type=%s)
+                    ORDER BY p.payment_date DESC,p.created_at DESC
+                    LIMIT 500
+                    """,
+                    (identity["business_id"],payment_type,payment_type),
+                )
+                rows = cursor.fetchall()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Could not load payment history") from exc
+    return {"payments": rows}
 
 
 @app.get("/api/v1/system", tags=["system"])
