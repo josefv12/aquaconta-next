@@ -911,6 +911,58 @@ function LoansPage({token}:{token:string}){
   </section>;
 }
 
+
+function FinancialReportsPage({token}:{token:string}){
+  const now=new Date();
+  const [year,setYear]=useState(String(now.getFullYear()));
+  const [month,setMonth]=useState(String(Number(new Intl.DateTimeFormat("en-US",{month:"2-digit",timeZone:"America/Bogota"}).format(now))));
+  const [data,setData]=useState<DashboardData|null>(null);
+  const [cycles,setCycles]=useState<CycleFinancialView[]>([]);
+  const [loading,setLoading]=useState(true);
+  const [error,setError]=useState("");
+  const money=(value:string|number)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value||0));
+  async function load(){
+    setLoading(true);setError("");
+    try{
+      const headers={Authorization:"Bearer "+token};
+      const [d,c]=await Promise.all([
+        fetch(import.meta.env.VITE_API_URL+"/api/v1/reports/dashboard?year="+year+"&month="+month,{headers}),
+        fetch(import.meta.env.VITE_API_URL+"/api/v1/cycles/financial-summary?year="+year+"&month="+month,{headers})
+      ]);
+      if(!d.ok||!c.ok)throw new Error("No fue posible generar el informe.");
+      const [dashboardData,cycleData]=await Promise.all([d.json(),c.json()]);
+      setData(dashboardData);setCycles(cycleData.cycles.map((item:any)=>({cycle_external_id:item.cycle_external_id,accumulated:item.accumulated,monthly:item.monthly,projected:item.projected})));
+    }catch(reason){setError(reason instanceof Error?reason.message:"Error de conexión.");}
+    finally{setLoading(false);}
+  }
+  useEffect(()=>{void load();},[token,year,month]);
+  const monthNames=["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
+  return <section className="vouchers-page">
+    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> ANÁLISIS</div><h1>Informes financieros</h1><p className="subtitle">Resultados por causación, flujo de efectivo y rentabilidad por ciclo.</p></div></div>
+    <section className="panel report-filter-panel"><div className="report-filter"><label>Mes<select value={month} onChange={e=>setMonth(e.target.value)}>{monthNames.map((m,i)=><option key={m} value={i+1}>{m}</option>)}</select></label><label>Año<input type="number" min="2000" max="2200" value={year} onChange={e=>setYear(e.target.value)}/></label></div><span className="period-label">COP · AMERICA/BOGOTA</span></section>
+    {error&&<div className="inline-error">{error}</div>}
+    {loading?<div className="table-empty">Calculando informe…</div>:data&&<>
+      <div className="report-section-heading"><h2>Estado de resultados</h2><span>{monthNames[Number(month)-1]} {year}</span></div>
+      <div className="report-metric-grid">
+        <article><span>Ingresos causados</span><strong>{money(data.income)}</strong></article>
+        <article><span>Costos de producción</span><strong>{money(data.production_cost)}</strong></article>
+        <article><span>Gastos operativos</span><strong>{money(data.operating_expenses)}</strong></article>
+        <article className="report-result"><span>Resultado operativo</span><strong>{money(data.operating_result)}</strong></article>
+      </div>
+      <div className="report-section-heading"><h2>Flujo de efectivo</h2><span>Movimientos cobrados y pagados</span></div>
+      <div className="report-metric-grid cash-report-grid">
+        <article><span>Recaudos</span><strong>{money(data.cash_collections)}</strong></article>
+        <article><span>Desembolsos</span><strong>{money(data.cash_disbursements)}</strong></article>
+        <article className="report-result"><span>Flujo neto</span><strong>{money(data.net_cash_flow)}</strong></article>
+      </div>
+      <section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Resultado por ciclo</h2><p>Importes contabilizados y gastos compartidos asignados</p></div><span className="period-label">{cycles.length} CICLOS</span></div>
+        {cycles.length===0?<div className="table-empty"><strong>No hay resultados por ciclo</strong><p>Sincroniza Biofloc y asocia los comprobantes a sus códigos de lote.</p></div>:<div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Ciclo</th><th>Ingresos</th><th>Costos</th><th>Gastos</th><th>Compartidos</th><th>Resultado ajustado</th></tr></thead><tbody>{cycles.map(c=><tr key={c.cycle_external_id}><td className="account-code">{c.cycle_external_id}</td><td>{money(c.monthly.income)}</td><td>{money(c.monthly.production_cost)}</td><td>{money(c.monthly.operating_expenses)}</td><td>{money(c.monthly.allocated_shared_expenses)}</td><td>{money(c.monthly.result_after_shared_allocations)}</td></tr>)}</tbody></table></div>}
+      </section>
+      <p className="template-footnote">El estado de resultados se calcula con comprobantes contabilizados. El flujo de efectivo usa recaudos y desembolsos. Las proyecciones no se mezclan con cifras reales.</p>
+    </>}
+  </section>;
+}
+
 function App() {
   const [active, setActive] = useState("Resumen");
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -1028,7 +1080,7 @@ function App() {
         </header>
 
         <div className="content">
-          {active === "Plan de cuentas" ? <AccountTemplatePage /> : active === "Ciclos productivos" ? <BioflocCyclesPage token={token ?? ""} /> : (active === "Comprobantes" || active === "Movimientos") ? <VouchersPage token={token ?? ""} /> : active === "Terceros" ? <ThirdPartiesPage token={token ?? ""} /> : active === "Gastos compartidos" ? <SharedExpensesPage token={token ?? ""} /> : active === "Cuentas por cobrar" ? <FinancialDocumentsPage token={token ?? ""} type="RECEIVABLE" /> : active === "Cuentas por pagar" ? <FinancialDocumentsPage token={token ?? ""} type="PAYABLE" /> : active === "Caja y bancos" ? <PaymentsPage token={token ?? ""} /> : active === "Presupuestos" ? <BudgetsPage token={token ?? ""} /> : active === "Préstamos" ? <LoansPage token={token ?? ""} /> : active !== "Resumen" ? (
+          {active === "Plan de cuentas" ? <AccountTemplatePage /> : active === "Ciclos productivos" ? <BioflocCyclesPage token={token ?? ""} /> : (active === "Comprobantes" || active === "Movimientos") ? <VouchersPage token={token ?? ""} /> : active === "Terceros" ? <ThirdPartiesPage token={token ?? ""} /> : active === "Gastos compartidos" ? <SharedExpensesPage token={token ?? ""} /> : active === "Cuentas por cobrar" ? <FinancialDocumentsPage token={token ?? ""} type="RECEIVABLE" /> : active === "Cuentas por pagar" ? <FinancialDocumentsPage token={token ?? ""} type="PAYABLE" /> : active === "Caja y bancos" ? <PaymentsPage token={token ?? ""} /> : active === "Presupuestos" ? <BudgetsPage token={token ?? ""} /> : active === "Préstamos" ? <LoansPage token={token ?? ""} /> : active === "Informes financieros" ? <FinancialReportsPage token={token ?? ""} /> : active !== "Resumen" ? (
             <section className="module-placeholder">
               <div className="eyebrow"><span className="live-dot" /> AQUACONTA</div>
               <h1>{active}</h1>
