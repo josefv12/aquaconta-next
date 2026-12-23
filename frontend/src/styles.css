@@ -123,3 +123,19 @@ h1,h2,p{margin-top:0}h1{font:700 27px Manrope,sans-serif;letter-spacing:-.8px;ma
 .projection-card{background:linear-gradient(150deg,#14281d,#101d17);border-color:#355541}
 .cycle-table{min-width:1180px}
 @media(max-width:950px){.cycle-finance-grid{grid-template-columns:1fr}.cycle-finance-card{padding:13px}}
+
+.shared-expense-list{display:flex;flex-direction:column;margin-top:12px}
+.shared-expense-row{padding:14px 2px;border-bottom:1px solid #25382b}
+.shared-expense-row:last-child{border-bottom:0}
+.shared-expense-main{display:flex;justify-content:space-between;gap:14px;align-items:center}
+.shared-expense-main>div{display:flex;flex-direction:column;gap:5px;min-width:0}
+.shared-expense-main strong{font-size:11px;color:#cbdacf}
+.shared-expense-main span{font-size:9px;color:#748a7c}
+.shared-expense-main>b{font-size:12px;color:#d7e6da;white-space:nowrap}
+.expense-allocation-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:11px;padding:9px 10px;background:#0e1a13;border:1px solid #25382b;border-radius:7px}
+.expense-allocation-actions>span{font-size:9px;color:#c59e77}
+.expense-allocation-detail{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:11px;font-size:9px;color:#90a697}
+.expense-allocation-detail>div{display:flex;gap:8px;flex-wrap:wrap;width:100%}
+.expense-allocation-detail>div>span{padding:5px 7px;background:#14251a;border:1px solid #294332;border-radius:5px}
+.expense-allocation-detail b{color:#b9d9c1}
+.expense-allocation-note{margin-top:10px;font-size:9px;color:#8da99a}
