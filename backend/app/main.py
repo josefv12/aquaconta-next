@@ -1507,7 +1507,7 @@ def cycle_financial_summary(
                     JOIN integration_source_records r ON r.id=b.source_record_id
                     WHERE b.business_id=%s AND b.status='POSTED'
                       AND r.source_system='BIOFLOC_ERP' AND r.source_entity='expenses'
-                      AND (r.payload->>'fecha')::date<=%s
+                      AND date_trunc('month',(r.payload->>'fecha')::date)::date<=%s
                     GROUP BY a.cycle_external_id,date_trunc('month',(r.payload->>'fecha')::date)::date
                     """,
                     (identity["business_id"],period_month),
