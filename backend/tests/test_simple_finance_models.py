@@ -352,3 +352,14 @@ def test_budget_shared_expense_allocation_is_cycle_scoped_when_requested():
         Decimal("0.00"),
     )
     assert actual == Decimal("50.00")
+
+
+def test_cycle_summary_allocation_cutoff_includes_entire_selected_month():
+    # Regression: filtering the raw expense date against the month's first day
+    # excluded shared expenses recorded after day one of the selected month.
+    import inspect
+    from app.main import cycle_financial_summary
+
+    source = inspect.getsource(cycle_financial_summary)
+    assert "date_trunc('month',(r.payload->>'fecha')::date)::date<=%s" in source
+    assert "AND (r.payload->>'fecha')::date<=%s" not in source
