@@ -1267,6 +1267,9 @@ def sync_biofloc(identity: dict[str, str] = Depends(current_identity)) -> dict[s
                             source_id=payload.get("lote_id")
                         if source_id is None:
                             raise ValueError(f"Biofloc {entity} record has no stable identifier")
+                        source_updated_at=payload.get("updated_at")
+                        if isinstance(source_updated_at,str):
+                            source_updated_at=datetime.fromisoformat(source_updated_at.replace("Z","+00:00"))
                         cursor.execute(
                             """
                             INSERT INTO integration_source_records(
@@ -1280,7 +1283,7 @@ def sync_biofloc(identity: dict[str, str] = Depends(current_identity)) -> dict[s
                             """,
                             (
                                 identity["business_id"],entity,str(source_id),Jsonb(payload),
-                                payload.get("updated_at"),
+                                source_updated_at,
                             ),
                         )
                         records_written+=1
