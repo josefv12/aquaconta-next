@@ -43,6 +43,93 @@ const navigation = [
   },
 ];
 
+
+type AccountTemplate = {
+  code: string;
+  name: string;
+  nature: string;
+  parent_code: string | null;
+  allow_posting: boolean;
+  display_order: number;
+};
+
+function AccountTemplatePage() {
+  const [accounts, setAccounts] = useState<AccountTemplate[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const apiUrl = import.meta.env.VITE_API_URL;
+    if (!apiUrl) {
+      setError("No se configuró la dirección de la API.");
+      setLoading(false);
+      return;
+    }
+    fetch(`${apiUrl}/api/v1/account-templates?version=AQUA-1`)
+      .then(async (response) => {
+        if (!response.ok) throw new Error("No fue posible consultar la plantilla.");
+        return response.json() as Promise<{ accounts: AccountTemplate[] }>;
+      })
+      .then((data) => setAccounts(data.accounts))
+      .catch((reason: Error) => setError(reason.message))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const natureNames: Record<string, string> = {
+    ASSET: "Activo",
+    LIABILITY: "Pasivo",
+    EQUITY: "Patrimonio",
+    INCOME: "Ingreso",
+    COST: "Costo",
+    EXPENSE: "Gasto",
+  };
+
+  return (
+    <section className="account-template-page">
+      <div className="welcome-row">
+        <div>
+          <div className="eyebrow"><span className="live-dot" /> CONTABILIDAD</div>
+          <h1>Plan de cuentas</h1>
+          <p className="subtitle">Estructura contable de gestión diseñada para una operación piscícola.</p>
+        </div>
+        <span className="template-version">PLANTILLA AQUA-1</span>
+      </div>
+      <div className="notice">
+        <div className="notice-icon"><BookOpen size={19} /></div>
+        <div><strong>Catálogo base de cuentas</strong><p>Esta es una plantilla administrativa editable al configurar la empresa. No corresponde a un plan oficial tributario ni crea movimientos contables.</p></div>
+        <span className="notice-tag">36 CUENTAS</span>
+      </div>
+      <section className="panel template-panel">
+        <div className="panel-heading">
+          <div><h2>Estructura contable recomendada</h2><p>Clasificación por naturaleza y nivel de contabilización</p></div>
+          <span className="period-label">{loading ? "CARGANDO..." : `${accounts.length} CUENTAS`}</span>
+        </div>
+        {error && <div className="inline-error">{error}</div>}
+        {loading ? (
+          <div className="table-empty">Consultando la plantilla en Neon…</div>
+        ) : (
+          <div className="template-table-wrap">
+            <table className="template-table">
+              <thead><tr><th>Código</th><th>Nombre de cuenta</th><th>Naturaleza</th><th>Registro</th></tr></thead>
+              <tbody>
+                {accounts.map((account) => (
+                  <tr key={account.code} className={account.allow_posting ? "" : "account-parent"}>
+                    <td className="account-code">{account.code}</td>
+                    <td>{account.name}</td>
+                    <td><span className={`nature-tag nature-${account.nature.toLowerCase()}`}>{natureNames[account.nature] ?? account.nature}</span></td>
+                    <td>{account.allow_posting ? "Permite movimientos" : "Cuenta agrupadora"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+      <p className="template-footnote">La plantilla se copia a las cuentas de la empresa durante su configuración inicial. Los movimientos reales siempre se registran en cuentas propias de esa empresa.</p>
+    </section>
+  );
+}
+
 function App() {
   const [active, setActive] = useState("Resumen");
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -110,6 +197,14 @@ function App() {
         </header>
 
         <div className="content">
+          {active === "Plan de cuentas" ? <AccountTemplatePage /> : active !== "Resumen" ? (
+            <section className="module-placeholder">
+              <div className="eyebrow"><span className="live-dot" /> AQUACONTA</div>
+              <h1>{active}</h1>
+              <p>Este módulo forma parte de la nueva arquitectura. Se habilitará conectado a los registros financieros reales, sin datos de demostración.</p>
+              <span className="template-version">EN DESARROLLO</span>
+            </section>
+          ) : <>
           <div className="welcome-row">
             <div>
               <div className="eyebrow"><span className="live-dot" /> PANEL FINANCIERO</div>
@@ -161,6 +256,7 @@ function App() {
           </div>
 
           <div className="footer-note"><span>© 2026 AquaConta</span><span>Gestión financiera piscícola · COP · America/Bogota</span></div>
+          </>}
         </div>
       </main>
     </div>
