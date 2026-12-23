@@ -375,6 +375,20 @@ class PaymentApplicationRequest(BaseModel):
 
 
 
+
+class BudgetLineRequest(BaseModel):
+    account_id: UUID
+    month: int = Field(ge=1,le=12)
+    amount: Decimal = Field(ge=0)
+    cycle_external_id: str | None = Field(default=None,max_length=100)
+
+
+class BudgetRequest(BaseModel):
+    name: str = Field(min_length=2,max_length=160)
+    year: int = Field(ge=2000,le=2200)
+    lines: list[BudgetLineRequest] = Field(min_length=1,max_length=500)
+
+
 class ManualExpenseAllocationItem(BaseModel):
     cycle_external_id: str = Field(min_length=1,max_length=100)
     amount: Decimal = Field(gt=0)
@@ -1820,6 +1834,121 @@ def adjust_biofloc_expense_allocation(
         "total_amount":str(source_amount),
         "allocations":[{"cycle_external_id":item.cycle_external_id,"amount":str(amount)} for item,amount in zip(request.allocations,amounts)],
     }
+
+
+
+@app.get("/api/v1/budgets",tags=["finance"])
+def list_budgets(identity:dict[str,str]=Depends(current_identity))->dict[str,Any]:
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT b.id,b.name,b.year,b.status,b.created_at,
+                           COUNT(bl.id)::integer AS line_count,
+                           COALESCE(SUM(bl.amount),0)::numeric(18,2) AS annual_budget
+                    FROM budgets b LEFT JOIN budget_lines bl ON bl.budget_id=b.id
+                    WHERE b.business_id=%s
+                    GROUP BY b.id ORDER BY b.year DESC,b.name
+                    """,
+                    (identity["business_id"],),
+                )
+                rows=cursor.fetchall()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="Could not load budgets") from exc
+    return {"budgets":rows}
+
+
+@app.get("/api/v1/budgets/{budget_id}",tags=["finance"])
+def get_budget(budget_id:UUID,identity:dict[str,str]=Depends(current_identity))->dict[str,Any]:
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT id,name,year,status,created_at FROM budgets WHERE id=%s AND business_id=%s",(budget_id,identity["business_id"]))
+                budget=cursor.fetchone()
+                if not budget:
+                    raise HTTPException(status_code=404,detail="Budget not found")
+                cursor.execute(
+                    """
+                    SELECT bl.id,bl.account_id,ca.code AS account_code,ca.name AS account_name,
+                           bl.month,bl.amount,bl.cycle_external_id
+                    FROM budget_lines bl JOIN chart_accounts ca ON ca.id=bl.account_id
+                    WHERE bl.budget_id=%s ORDER BY bl.month,ca.code
+                    """,
+                    (budget_id,),
+                )
+                lines=cursor.fetchall()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="Could not load budget details") from exc
+    return {"budget":budget,"lines":lines}
+
+
+@app.post("/api/v1/budgets",tags=["finance"],status_code=201)
+def create_budget(request:BudgetRequest,identity:dict[str,str]=Depends(current_identity))->dict[str,Any]:
+    require_write_role(identity)
+    name=request.name.strip()
+    if not name:
+        raise HTTPException(status_code=422,detail="Budget name is required")
+    keys=[(line.account_id,line.month,line.cycle_external_id or "") for line in request.lines]
+    if len(set(keys))!=len(keys):
+        raise HTTPException(status_code=422,detail="Budget contains duplicate account/month/cycle lines")
+    normalized=[(line,quantized_money(line.amount)) for line in request.lines]
+    account_ids={str(line.account_id) for line,_ in normalized}
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(uuid4())))
+                cursor.execute(
+                    """
+                    SELECT id FROM chart_accounts WHERE business_id=%s
+                      AND id=ANY(%s::uuid[]) AND is_active=TRUE AND allow_posting=TRUE
+                    """,
+                    (identity["business_id"],list(account_ids)),
+                )
+                valid={str(row["id"]) for row in cursor.fetchall()}
+                if valid!=account_ids:
+                    raise HTTPException(status_code=422,detail="A budget account is inactive or outside this business")
+                cursor.execute(
+                    "INSERT INTO budgets(business_id,name,year,status) VALUES (%s,%s,%s,'DRAFT') RETURNING id",
+                    (identity["business_id"],name,request.year),
+                )
+                budget_id=cursor.fetchone()["id"]
+                for line,amount in normalized:
+                    cursor.execute(
+                        """
+                        INSERT INTO budget_lines(budget_id,account_id,month,amount,cycle_external_id)
+                        VALUES (%s,%s,%s,%s,%s)
+                        """,
+                        (budget_id,line.account_id,line.month,amount,line.cycle_external_id),
+                    )
+    except psycopg.errors.UniqueViolation as exc:
+        raise HTTPException(status_code=409,detail="A budget with this name and year already exists") from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="Could not create budget") from exc
+    return {"id":str(budget_id),"name":name,"year":request.year,"status":"DRAFT","line_count":len(normalized)}
+
+
+@app.post("/api/v1/budgets/{budget_id}/activate",tags=["finance"])
+def activate_budget(budget_id:UUID,identity:dict[str,str]=Depends(current_identity))->dict[str,str]:
+    require_write_role(identity)
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(uuid4())))
+                cursor.execute("SELECT COUNT(*) AS lines FROM budget_lines WHERE budget_id=%s",(budget_id,))
+                count=cursor.fetchone()["lines"]
+                if not count:
+                    raise HTTPException(status_code=409,detail="Budget has no lines")
+                cursor.execute(
+                    "UPDATE budgets SET status='ACTIVE' WHERE id=%s AND business_id=%s AND status='DRAFT' RETURNING id",
+                    (budget_id,identity["business_id"]),
+                )
+                row=cursor.fetchone()
+                if not row:
+                    raise HTTPException(status_code=404,detail="Draft budget not found")
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="Could not activate budget") from exc
+    return {"id":str(budget_id),"status":"ACTIVE"}
 
 
 @app.get("/api/v1/system", tags=["system"])
