@@ -708,9 +708,10 @@ def create_financial_document(
                 cursor.execute(
                     """
                     SELECT id,code,nature FROM chart_accounts
-                    WHERE business_id=%s AND code IN (%s,'1205','2105') AND is_active=TRUE
+                    WHERE business_id=%s AND (code IN ('1205','2105') OR id=%s)
+                      AND is_active=TRUE AND allow_posting=TRUE
                     """,
-                    (identity["business_id"],control_code),
+                    (identity["business_id"],request.counterpart_account_id),
                 )
                 account_rows = cursor.fetchall()
                 accounts_by_code = {row["code"]: row for row in account_rows}
