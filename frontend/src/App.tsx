@@ -31,6 +31,7 @@ const navigation = [
       { name: "Cuentas por cobrar", icon: ArrowDownLeft },
       { name: "Cuentas por pagar", icon: ArrowUpRight },
       { name: "Terceros", icon: Users },
+      { name: "Gastos compartidos", icon: Wallet },
       { name: "Caja y bancos", icon: Wallet },
       { name: "Préstamos", icon: CreditCard },
     ],
@@ -684,6 +685,54 @@ function BioflocCyclesPage({token}:{token:string}){
   </section>;
 }
 
+
+type BioflocExpenseRow = {
+  source_external_id:string;
+  payload:{fecha:string;descripcion:string;valor:string;proveedor?:string|null;lote_id?:number|null;estanque_id?:number|null};
+  allocation_status:string|null;
+  allocation_method:string|null;
+  allocated_total:string|null;
+  allocations:{cycle_external_id:string;amount:string;percentage:string}[];
+};
+function SharedExpensesPage({token}:{token:string}){
+  const [expenses,setExpenses]=useState<BioflocExpenseRow[]>([]);
+  const [loading,setLoading]=useState(true);
+  const [allocating,setAllocating]=useState("");
+  const [error,setError]=useState("");
+  const [notice,setNotice]=useState("");
+  const money=(value:string|number)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value||0));
+  async function load(){
+    try{
+      const response=await fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/expenses",{headers:{Authorization:"Bearer "+token}});
+      if(!response.ok)throw new Error("No fue posible cargar los gastos de Biofloc.");
+      const data=await response.json();setExpenses(data.expenses);
+    }catch(reason){setError(reason instanceof Error?reason.message:"Error de conexión.");}
+    finally{setLoading(false);}
+  }
+  useEffect(()=>{void load();},[token]);
+  async function allocate(id:string){
+    setAllocating(id);setError("");setNotice("");
+    try{
+      const response=await fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/expenses/"+encodeURIComponent(id)+"/allocations/equal",{method:"POST",headers:{Authorization:"Bearer "+token}});
+      const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible distribuir el gasto.");
+      setNotice("Gasto distribuido en "+data.allocations.length+" ciclos por un total de "+money(data.total_amount)+".");
+      await load();
+    }catch(reason){setError(reason instanceof Error?reason.message:"Error al distribuir.");}
+    finally{setAllocating("");}
+  }
+  return <section className="vouchers-page">
+    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> COSTOS INDIRECTOS</div><h1>Gastos compartidos</h1><p className="subtitle">Distribuye gastos generales y de estanque entre ciclos activos de Biofloc.</p></div></div>
+    {notice&&<div className="success-message">{notice}</div>}{error&&<div className="inline-error">{error}</div>}
+    <div className="notice"><div className="notice-icon"><Wallet size={18}/></div><div><strong>Distribución igual y trazable</strong><p>Los gastos generales se reparten entre ciclos activos. Los gastos de estanque se limitan a ciclos activos del mismo estanque. Los centavos se concilian exactamente.</p></div></div>
+    <section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Gastos sincronizados</h2><p>Origen: Biofloc ERP · La asignación no crea un pago ni un asiento contable.</p></div><span className="period-label">{expenses.length} REGISTROS</span></div>
+      {loading?<div className="table-empty">Cargando gastos…</div>:expenses.length===0?<div className="table-empty"><strong>No hay gastos sincronizados</strong><p>Sincroniza Biofloc desde Ciclos productivos para cargar los gastos.</p></div>:<div className="shared-expense-list">{expenses.map(expense=><article className="shared-expense-row" key={expense.source_external_id}>
+        <div className="shared-expense-main"><div><strong>{expense.payload.descripcion}</strong><span>{new Date(expense.payload.fecha+"T12:00:00").toLocaleDateString("es-CO")} · {expense.payload.proveedor||"Sin proveedor"} · {expense.payload.estanque_id?"Estanque "+expense.payload.estanque_id:expense.payload.lote_id?"Costo directo de lote":"Gasto general"}</span></div><b>{money(expense.payload.valor)}</b></div>
+        {expense.payload.lote_id?<div className="expense-allocation-note">Costo asociado directamente al lote; no requiere distribución.</div>:expense.allocation_status==="POSTED"?<div className="expense-allocation-detail"><span className="posted-tag">Distribuido por partes iguales</span><span>Total asignado {money(expense.allocated_total)}</span><div>{expense.allocations.map(a=><span key={a.cycle_external_id}>{a.cycle_external_id}: <b>{money(a.amount)}</b> ({Number(a.percentage).toFixed(2)}%)</span>)}</div></div>:<div className="expense-allocation-actions"><span>Sin distribuir</span><button className="secondary-action" onClick={()=>allocate(expense.source_external_id)} disabled={allocating===expense.source_external_id}>{allocating===expense.source_external_id?"Distribuyendo…":"Distribuir por porcentaje igual"}</button></div>}
+      </article>)}</div>}
+    </section>
+  </section>;
+}
+
 function App() {
   const [active, setActive] = useState("Resumen");
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -801,7 +850,7 @@ function App() {
         </header>
 
         <div className="content">
-          {active === "Plan de cuentas" ? <AccountTemplatePage /> : active === "Ciclos productivos" ? <BioflocCyclesPage token={token ?? ""} /> : (active === "Comprobantes" || active === "Movimientos") ? <VouchersPage token={token ?? ""} /> : active === "Terceros" ? <ThirdPartiesPage token={token ?? ""} /> : active === "Cuentas por cobrar" ? <FinancialDocumentsPage token={token ?? ""} type="RECEIVABLE" /> : active === "Cuentas por pagar" ? <FinancialDocumentsPage token={token ?? ""} type="PAYABLE" /> : active === "Caja y bancos" ? <PaymentsPage token={token ?? ""} /> : active !== "Resumen" ? (
+          {active === "Plan de cuentas" ? <AccountTemplatePage /> : active === "Ciclos productivos" ? <BioflocCyclesPage token={token ?? ""} /> : (active === "Comprobantes" || active === "Movimientos") ? <VouchersPage token={token ?? ""} /> : active === "Terceros" ? <ThirdPartiesPage token={token ?? ""} /> : active === "Gastos compartidos" ? <SharedExpensesPage token={token ?? ""} /> : active === "Cuentas por cobrar" ? <FinancialDocumentsPage token={token ?? ""} type="RECEIVABLE" /> : active === "Cuentas por pagar" ? <FinancialDocumentsPage token={token ?? ""} type="PAYABLE" /> : active === "Caja y bancos" ? <PaymentsPage token={token ?? ""} /> : active !== "Resumen" ? (
             <section className="module-placeholder">
               <div className="eyebrow"><span className="live-dot" /> AQUACONTA</div>
               <h1>{active}</h1>
