@@ -556,7 +556,7 @@ type CycleFinancialView = {
   cycle_external_id:string;
   accumulated:{income:string;production_cost:string;operating_expenses:string;operating_result:string;allocated_shared_expenses:string;result_after_shared_allocations:string};
   monthly:{income:string;production_cost:string;operating_expenses:string;operating_result:string;allocated_shared_expenses:string;result_after_shared_allocations:string};
-  projected:{projected_harvest_date:string|null;expected_harvest_kg:string;expected_sale_price_kg:string;expected_revenue:string;remaining_costs:string;remaining_feed_cost:string;remaining_biofloc_cost:string;remaining_labor_cost:string;remaining_other_cost:string;projected_operating_result:string;notes:string|null}|null;
+  projected:{projected_harvest_date:string|null;expected_harvest_kg:string;expected_sale_price_kg:string;expected_revenue:string;future_revenue:string;remaining_costs:string;remaining_feed_cost:string;remaining_biofloc_cost:string;remaining_labor_cost:string;remaining_other_cost:string;projected_operating_result:string;notes:string|null}|null;
 };
 type BioflocCycle = {
   source_id:string;
@@ -677,7 +677,7 @@ function BioflocCyclesPage({token}:{token:string}){
       <div className="cycle-finance-grid">
         {financeCard("Acumulado",selectedCycle.finance?.accumulated??null)}
         {financeCard("Mes actual",selectedCycle.finance?.monthly??null)}
-        <article className="cycle-finance-card projection-card"><strong>Proyectado hasta cosecha</strong>{selectedCycle.finance?.projected?<><div><span>Ingresos futuros esperados</span><b>{money(selectedCycle.finance.projected.expected_revenue)}</b></div><div><span>Costos restantes</span><b>{money(selectedCycle.finance.projected.remaining_costs)}</b></div><div><span>Fecha estimada</span><b>{selectedCycle.finance.projected.projected_harvest_date??"—"}</b></div><div className="cycle-result"><span>Resultado proyectado total</span><b>{money(selectedCycle.finance.projected.projected_operating_result)}</b></div></>:<><p>Aún no hay una proyección configurada para este ciclo.</p><button className="secondary-action" onClick={()=>openProjection(selectedCycle)}>Configurar proyección</button></>}</article>
+        <article className="cycle-finance-card projection-card"><strong>Proyectado hasta cosecha</strong>{selectedCycle.finance?.projected?<><div><span>Ingresos totales estimados del ciclo</span><b>{money(selectedCycle.finance.projected.expected_revenue)}</b></div><div><span>Ingresos futuros por reconocer</span><b>{money(selectedCycle.finance.projected.future_revenue)}</b></div><div><span>Costos restantes</span><b>{money(selectedCycle.finance.projected.remaining_costs)}</b></div><div><span>Fecha estimada</span><b>{selectedCycle.finance.projected.projected_harvest_date??"—"}</b></div><div className="cycle-result"><span>Resultado proyectado total</span><b>{money(selectedCycle.finance.projected.projected_operating_result)}</b></div></>:<><p>Aún no hay una proyección configurada para este ciclo.</p><button className="secondary-action" onClick={()=>openProjection(selectedCycle)}>Configurar proyección</button></>}</article>
       </div>
       <p className="template-footnote">Costo directo informado por Biofloc: {money(selectedCycle.costs?.finanzas?.gastos_directos_lote)}. Este valor es operativo y no se suma a la contabilidad hasta registrar su causación, evitando duplicar costos.</p>
     </section>}
