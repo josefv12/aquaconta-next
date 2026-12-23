@@ -4,6 +4,7 @@ from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
+from fastapi import HTTPException
 
 from app.domain.accounting import cycles_active_for_expense, split_amount_equally
 
@@ -15,6 +16,7 @@ from app.main import (
     SimpleLoanPaymentInput,
     SimpleSettlementRequest,
     SimpleTransactionRequest,
+    require_write_role,
 )
 
 
@@ -363,3 +365,15 @@ def test_cycle_summary_allocation_cutoff_includes_entire_selected_month():
     source = inspect.getsource(cycle_financial_summary)
     assert "date_trunc('month',(r.payload->>'fecha')::date)::date<=%s" in source
     assert "AND (r.payload->>'fecha')::date<=%s" not in source
+
+
+def test_write_permissions_reject_read_only_roles():
+    with pytest.raises(HTTPException) as error:
+        require_write_role({"role": "VIEWER"})
+
+    assert error.value.status_code == 403
+
+
+@pytest.mark.parametrize("role", ["OWNER", "ADMIN", "ACCOUNTANT"])
+def test_write_permissions_allow_authorized_roles(role):
+    require_write_role({"role": role})
