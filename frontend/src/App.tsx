@@ -483,7 +483,7 @@ function FinancialDocumentsPage({token,type}:{token:string;type:"RECEIVABLE"|"PA
           <label>Fecha de vencimiento<input type="date" value={dueDate} onChange={e=>setDueDate(e.target.value)}/></label>
           <label>Número de documento<input value={number} onChange={e=>setNumber(e.target.value)} placeholder="Opcional"/></label>
           <label>Valor (COP)<input type="number" min="0.01" step="0.01" value={amount} onChange={e=>setAmount(e.target.value)} required/></label>
-          <label>Ciclo Biofloc<input value={cycleCode} onChange={e=>setCycleCode(e.target.value)} placeholder="Código del lote (opcional)"/></label><label>Ciclo Biofloc<input value={cycleCode} onChange={e=>setCycleCode(e.target.value)} placeholder="Código del lote (opcional)"/></label><label className="document-description">Concepto<input value={description} onChange={e=>setDescription(e.target.value)} minLength={3} required placeholder="Describe la operación"/></label>
+          <label>Ciclo Biofloc<input value={cycleCode} onChange={e=>setCycleCode(e.target.value)} placeholder="Código del lote (opcional)"/></label><label className="document-description">Concepto<input value={description} onChange={e=>setDescription(e.target.value)} minLength={3} required placeholder="Describe la operación"/></label>
         </div>
         <div className="voucher-form-actions"><button className="primary-action" disabled={saving||!party||!account}>{saving?"Guardando…":"Guardar y contabilizar"}</button></div>
       </form>}
