@@ -16,7 +16,7 @@ import {
   Settings,
   Wallet,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 const navigation = [
   {
@@ -148,7 +148,7 @@ function AuthPage({ onAuthenticated }: { onAuthenticated: (session: AuthSession)
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  async function submit(event: React.FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setError("");
