@@ -1467,7 +1467,7 @@ def save_cycle_projection(
     require_write_role(identity)
     if not cycle_external_id.strip():
         raise HTTPException(status_code=422,detail="Cycle identifier is required")
-    if request.projected_harvest_date and request.projected_harvest_date < date.today():
+    if request.projected_harvest_date and request.projected_harvest_date < datetime.now(ZoneInfo("America/Bogota")).date():
         raise HTTPException(status_code=422,detail="Projected harvest date cannot be in the past")
     values={
         "expected_harvest_kg":request.expected_harvest_kg.quantize(Decimal("0.001"),rounding=ROUND_HALF_UP),
