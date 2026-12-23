@@ -133,6 +133,19 @@ function AccountTemplatePage() {
 }
 
 
+type DashboardData = {
+  has_activity: boolean;
+  income: string;
+  production_cost: string;
+  operating_expenses: string;
+  operating_result: string;
+  cash_collections: string;
+  cash_disbursements: string;
+  net_cash_flow: string;
+  cash_accounts: { id: string; account_type: string; name: string; balance: string }[];
+  cycle_results: { cycle_external_id: string; income: string; production_cost: string; operating_expenses: string; operating_result: string }[];
+};
+
 type AuthSession = {
   access_token: string;
   token_type: "bearer";
@@ -528,6 +541,7 @@ function App() {
   const [apiStatus, setApiStatus] = useState<"loading" | "online" | "offline">("loading");
   const [token, setToken] = useState<string | null>(() => window.localStorage.getItem("aquaconta_token"));
   const [session, setSession] = useState<AuthSession | null>(null);
+  const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [databaseName, setDatabaseName] = useState<string>("");
 
   useEffect(() => {
@@ -573,6 +587,23 @@ function App() {
   if (!session) return <AuthPage onAuthenticated={handleAuthenticated} />;
 
   const periodLabel = new Intl.DateTimeFormat("es-CO", { month: "long", year: "numeric", timeZone: "America/Bogota" }).format(new Date());
+  const periodParts = new Intl.DateTimeFormat("en-US", { month: "2-digit", year: "numeric", timeZone: "America/Bogota" }).formatToParts(new Date());
+  const reportYear = Number(periodParts.find(part => part.type === "year")?.value);
+  const reportMonth = Number(periodParts.find(part => part.type === "month")?.value);
+  const formatCOP = (value: string | number) => new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 2 }).format(Number(value || 0));
+
+  useEffect(() => {
+    if (!token) return;
+    fetch(`${import.meta.env.VITE_API_URL}/api/v1/reports/dashboard?year=${reportYear}&month=${reportMonth}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then(async response => {
+        if (!response.ok) throw new Error("No fue posible cargar el resumen financiero.");
+        return response.json() as Promise<DashboardData>;
+      })
+      .then(setDashboard)
+      .catch(() => setDashboard(null));
+  }, [token, reportYear, reportMonth]);
 
   return (
     <div className="app-shell">
@@ -648,10 +679,10 @@ function App() {
 
           <div className="metrics-grid">
             {[
-              { title: "Ingresos del periodo", value: "—", hint: "Sin datos registrados", icon: ArrowDownLeft, kind: "mint" },
-              { title: "Egresos del periodo", value: "—", hint: "Sin datos registrados", icon: ArrowUpRight, kind: "rose" },
-              { title: "Flujo neto de caja", value: "—", hint: "Se calcula con movimientos reales", icon: Wallet, kind: "blue" },
-              { title: "Resultado del periodo", value: "—", hint: "Se calcula con causación contable", icon: BarChart3, kind: "gold" },
+              { title: "Ingresos del periodo", value: dashboard?.has_activity ? formatCOP(dashboard.income) : "—", hint: "Ingresos contabilizados", icon: ArrowDownLeft, kind: "mint" },
+              { title: "Egresos del periodo", value: dashboard?.has_activity ? formatCOP(Number(dashboard.production_cost) + Number(dashboard.operating_expenses)) : "—", hint: "Costos y gastos causados", icon: ArrowUpRight, kind: "rose" },
+              { title: "Flujo neto de caja", value: dashboard?.has_activity ? formatCOP(dashboard.net_cash_flow) : "—", hint: "Cobros menos pagos", icon: Wallet, kind: "blue" },
+              { title: "Resultado del periodo", value: dashboard?.has_activity ? formatCOP(dashboard.operating_result) : "—", hint: "Ingresos menos costos y gastos", icon: BarChart3, kind: "gold" },
             ].map(({ title, value, hint, icon: Icon, kind }) => (
               <article className="metric-card" key={title}>
                 <div className="metric-top"><span>{title}</span><div className={`metric-icon ${kind}`}><Icon size={18} /></div></div>
@@ -666,15 +697,15 @@ function App() {
               <div className="panel-heading"><div><h2>Movimiento de dinero</h2><p>Comportamiento mensual de ingresos y egresos</p></div><button className="muted-select">Este año <ChevronDown size={14} /></button></div>
               <div className="empty-chart">
                 <div className="chart-art"><BarChart3 size={27} /></div>
-                <strong>Aún no hay movimientos</strong>
-                <p>Cuando registres ingresos y egresos, aquí verás su evolución.</p>
+                <strong>{dashboard?.has_activity ? "Movimientos del periodo registrados" : "Aún no hay movimientos"}</strong>
+                <p>{dashboard?.has_activity ? "Los indicadores reflejan los comprobantes contabilizados y los pagos registrados." : "Cuando registres ingresos y egresos, aquí verás su evolución."}</p>
               </div>
             </section>
             <section className="panel balance-panel">
               <div className="panel-heading"><div><h2>Disponibilidad</h2><p>Saldos de efectivo y bancos</p></div><Wallet size={18} className="panel-icon" /></div>
-              <div className="balance-total"><span>Disponible</span><strong>— <small>COP</small></strong></div>
-              <div className="balance-row"><span><i className="balance-dot cash" />Caja</span><strong>—</strong></div>
-              <div className="balance-row"><span><i className="balance-dot bank" />Bancos</span><strong>—</strong></div>
+              <div className="balance-total"><span>Disponible</span><strong>{dashboard?.cash_accounts.length ? formatCOP(dashboard.cash_accounts.reduce((sum,account) => sum + Number(account.balance),0)) : "—"} <small>COP</small></strong></div>
+              <div className="balance-row"><span><i className="balance-dot cash" />Caja</span><strong>{dashboard?.cash_accounts.filter(a => a.account_type === "CASH").map(a => formatCOP(a.balance)).join(" · ") || "—"}</strong></div>
+              <div className="balance-row"><span><i className="balance-dot bank" />Bancos</span><strong>{dashboard?.cash_accounts.filter(a => a.account_type === "BANK").map(a => formatCOP(a.balance)).join(" · ") || "—"}</strong></div>
               <div className="balance-foot">Los saldos aparecerán al configurar tus cuentas financieras.</div>
             </section>
           </div>
