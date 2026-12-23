@@ -229,7 +229,7 @@ type VoucherRow = {
   id: string; voucher_number: number; voucher_type: string; voucher_date: string;
   description: string; status: string; total_amount: string; line_count: number;
 };
-type VoucherLineDraft = { account_id: string; debit: string; credit: string; description: string };
+type VoucherLineDraft = { account_id: string; debit: string; credit: string; description: string; cycle_external_id: string };
 
 function VouchersPage({ token }: { token: string }) {
   const [accounts, setAccounts] = useState<LedgerAccount[]>([]);
@@ -243,8 +243,8 @@ function VouchersPage({ token }: { token: string }) {
   const [description, setDescription] = useState("");
   const [voucherType, setVoucherType] = useState("GENERAL");
   const [lines, setLines] = useState<VoucherLineDraft[]>([
-    { account_id: "", debit: "", credit: "0", description: "" },
-    { account_id: "", debit: "0", credit: "", description: "" },
+    { account_id: "", debit: "", credit: "0", description: "", cycle_external_id: "" },
+    { account_id: "", debit: "0", credit: "", description: "", cycle_external_id: "" },
   ]);
 
   async function load() {
@@ -293,6 +293,7 @@ function VouchersPage({ token }: { token: string }) {
             debit: line.debit || "0",
             credit: line.credit || "0",
             description: line.description || null,
+            cycle_external_id: line.cycle_external_id || null,
           })),
         }),
       });
@@ -301,8 +302,8 @@ function VouchersPage({ token }: { token: string }) {
       setSuccess(`Comprobante No. ${data.voucher.voucher_number} contabilizado correctamente.`);
       setDescription("");
       setLines([
-        { account_id: "", debit: "", credit: "0", description: "" },
-        { account_id: "", debit: "0", credit: "", description: "" },
+        { account_id: "", debit: "", credit: "0", description: "", cycle_external_id: "" },
+        { account_id: "", debit: "0", credit: "", description: "", cycle_external_id: "" },
       ]);
       setShowForm(false);
       await load();
@@ -341,11 +342,12 @@ function VouchersPage({ token }: { token: string }) {
               <label>Débito<input inputMode="decimal" type="number" min="0" step="0.01" value={line.debit} onChange={e => updateLine(index,"debit",e.target.value)} /></label>
               <label>Crédito<input inputMode="decimal" type="number" min="0" step="0.01" value={line.credit} onChange={e => updateLine(index,"credit",e.target.value)} /></label>
               <label>Detalle<input value={line.description} onChange={e => updateLine(index,"description",e.target.value)} placeholder="Opcional" /></label>
+              <label>Ciclo Biofloc<input value={line.cycle_external_id} onChange={e => updateLine(index,"cycle_external_id",e.target.value)} placeholder="LT-0001" /></label>
               {lines.length > 2 && <button type="button" className="remove-line" onClick={() => setLines(current => current.filter((_,i) => i !== index))} aria-label="Quitar línea">×</button>}
             </div>)}
           </div>
           <div className="voucher-form-actions">
-            <button type="button" className="secondary-action" onClick={() => setLines(current => [...current,{account_id:"",debit:"0",credit:"",description:""}])}>+ Agregar línea</button>
+            <button type="button" className="secondary-action" onClick={() => setLines(current => [...current,{account_id:"",debit:"0",credit:"",description:"",cycle_external_id:""}])}>+ Agregar línea</button>
             <div className="voucher-totals"><span>Débitos <strong>{currency(totalDebit)}</strong></span><span>Créditos <strong>{currency(totalCredit)}</strong></span><span className={balanced ? "balanced" : "unbalanced"}>{balanced ? "Cuadrado" : "Sin cuadrar"}</span></div>
             <button className="primary-action" type="submit" disabled={saving || !balanced || lines.some(line => !line.account_id)}>{saving ? "Guardando…" : "Contabilizar comprobante"}</button>
           </div>
@@ -423,7 +425,7 @@ function FinancialDocumentsPage({token,type}:{token:string;type:"RECEIVABLE"|"PA
   const [showForm,setShowForm]=useState(false);
   const [party,setParty]=useState("");const [account,setAccount]=useState("");
   const [issueDate,setIssueDate]=useState(new Date().toLocaleDateString("en-CA",{timeZone:"America/Bogota"}));
-  const [dueDate,setDueDate]=useState("");const [number,setNumber]=useState("");const [description,setDescription]=useState("");const [amount,setAmount]=useState("");
+  const [dueDate,setDueDate]=useState("");const [number,setNumber]=useState("");const [description,setDescription]=useState("");const [amount,setAmount]=useState("");const [cycleCode,setCycleCode]=useState("");
   const [error,setError]=useState("");const [saving,setSaving]=useState(false);const [loading,setLoading]=useState(true);
   const title=type==="RECEIVABLE"?"Cuentas por cobrar":"Cuentas por pagar";
   const money=(value:string)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value||0));
@@ -468,7 +470,7 @@ function FinancialDocumentsPage({token,type}:{token:string;type:"RECEIVABLE"|"PA
           <label>Fecha de vencimiento<input type="date" value={dueDate} onChange={e=>setDueDate(e.target.value)}/></label>
           <label>Número de documento<input value={number} onChange={e=>setNumber(e.target.value)} placeholder="Opcional"/></label>
           <label>Valor (COP)<input type="number" min="0.01" step="0.01" value={amount} onChange={e=>setAmount(e.target.value)} required/></label>
-          <label className="document-description">Concepto<input value={description} onChange={e=>setDescription(e.target.value)} minLength={3} required placeholder="Describe la operación"/></label>
+          <label>Ciclo Biofloc<input value={cycleCode} onChange={e=>setCycleCode(e.target.value)} placeholder="Código del lote (opcional)"/></label><label className="document-description">Concepto<input value={description} onChange={e=>setDescription(e.target.value)} minLength={3} required placeholder="Describe la operación"/></label>
         </div>
         <div className="voucher-form-actions"><button className="primary-action" disabled={saving||!party||!account}>{saving?"Guardando…":"Guardar y contabilizar"}</button></div>
       </form>}
