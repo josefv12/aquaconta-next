@@ -17,7 +17,7 @@ import psycopg
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from app.domain.accounting import split_amount_equally
