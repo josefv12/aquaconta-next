@@ -2185,7 +2185,7 @@ def pay_loan_installment(
                 if not period or period["status"]!="OPEN":
                     raise HTTPException(status_code=409,detail="Payment date falls in a closed accounting period")
                 cursor.execute(
-                    "SELECT id,code FROM chart_accounts WHERE business_id=%s AND code IN ('2205','6120') AND is_active=TRUE AND allow_posting=TRUE",
+                    "SELECT id,code FROM chart_accounts WHERE business_id=%s AND code IN ('2205','6125') AND is_active=TRUE AND allow_posting=TRUE",
                     (identity["business_id"],),
                 )
                 ledger={row["code"]:row["id"] for row in cursor.fetchall()}
@@ -2206,7 +2206,7 @@ def pay_loan_installment(
                 if interest_portion>0:
                     cursor.execute(
                         "INSERT INTO journal_lines(voucher_id,line_number,account_id,third_party_id,description,debit,credit) VALUES (%s,%s,%s,%s,%s,%s,0)",
-                        (voucher_id,line_number,ledger["6120"],installment["third_party_id"],"Intereses de préstamo",interest_portion),
+                        (voucher_id,line_number,ledger["6125"],installment["third_party_id"],"Intereses de préstamo",interest_portion),
                     )
                     line_number+=1
                 if principal_portion>0:
