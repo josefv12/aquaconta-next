@@ -38,10 +38,6 @@ const navigation = [
     ],
   },
   {
-    label: "CONTABILIDAD",
-    items: [{ name: "Comprobantes", icon: BookOpen }, { name: "Plan de cuentas", icon: Command }, { name: "Periodos contables", icon: CalendarDays }],
-  },
-  {
     label: "ANÁLISIS",
     items: [{ name: "Informes financieros", icon: BarChart3 }, { name: "Presupuestos", icon: BadgeDollarSign }],
   },
@@ -1023,6 +1019,121 @@ function AccountingPeriodsPage({token}:{token:string}){
   </section>;
 }
 
+
+type SimpleCategory = { id: string; name: string; category_type: "INCOME" | "EXPENSE" };
+type SimpleTransaction = {
+  id: string; transaction_type: "INCOME" | "EXPENSE"; description: string; amount: string;
+  transaction_date: string; due_date: string | null; cycle_external_id: string | null;
+  third_party_name: string | null; status: string; paid_amount: string; pending_amount: string;
+  category_name: string; category_id: string;
+};
+type SimpleSummary = {
+  income_recognized: string; expenses_recognized: string; receivable: string; payable: string;
+};
+function SimpleFinancePage({ token }: { token: string }) {
+  const [categories,setCategories]=useState<SimpleCategory[]>([]);
+  const [transactions,setTransactions]=useState<SimpleTransaction[]>([]);
+  const [summary,setSummary]=useState<SimpleSummary>({income_recognized:"0",expenses_recognized:"0",receivable:"0",payable:"0"});
+  const [showForm,setShowForm]=useState(false);
+  const [type,setType]=useState<"INCOME"|"EXPENSE">("EXPENSE");
+  const [category,setCategory]=useState("");
+  const [description,setDescription]=useState("");
+  const [amount,setAmount]=useState("");
+  const [transactionDate,setTransactionDate]=useState(new Date().toISOString().slice(0,10));
+  const [dueDate,setDueDate]=useState("");
+  const [cycle,setCycle]=useState("");
+  const [thirdParty,setThirdParty]=useState("");
+  const [error,setError]=useState("");
+  const [notice,setNotice]=useState("");
+  const [loading,setLoading]=useState(true);
+  const [saving,setSaving]=useState(false);
+  const [settling,setSettling]=useState<SimpleTransaction|null>(null);
+  const [settlementAmount,setSettlementAmount]=useState("");
+  const [cashLocation,setCashLocation]=useState<"CASH"|"BANK">("BANK");
+  const [movementDate,setMovementDate]=useState(new Date().toISOString().slice(0,10));
+  const [month,setMonth]=useState("");
+  const api=import.meta.env.VITE_API_URL;
+  const headers={Authorization:"Bearer "+token,"Content-Type":"application/json"};
+  const cop=(value:string|number)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:0}).format(Number(value||0));
+  async function load(){
+    setLoading(true);setError("");
+    try{
+      const suffix=month?"?month="+month:"";
+      const [c,t,s]=await Promise.all([
+        fetch(api+"/api/v1/finance/categories",{headers}),
+        fetch(api+"/api/v1/finance/transactions"+suffix,{headers}),
+        fetch(api+"/api/v1/finance/summary"+suffix,{headers})
+      ]);
+      for(const response of [c,t,s])if(!response.ok)throw new Error("No fue posible cargar la información financiera.");
+      const cd=await c.json(),td=await t.json(),sd=await s.json();
+      setCategories(cd.categories);setTransactions(td.transactions);setSummary(sd.summary);
+      if(!category&&cd.categories.length)setCategory(cd.categories.find((x:SimpleCategory)=>x.category_type===type)?.id??cd.categories[0].id);
+    }catch(e){setError(e instanceof Error?e.message:"Error de conexión");}
+    finally{setLoading(false);}
+  }
+  useEffect(()=>{void load();},[token,month]);
+  useEffect(()=>{const match=categories.find(c=>c.category_type===type);if(match)setCategory(match.id);},[type,categories]);
+  async function save(e:FormEvent){
+    e.preventDefault();setSaving(true);setError("");setNotice("");
+    try{
+      const response=await fetch(api+"/api/v1/finance/transactions",{method:"POST",headers,body:JSON.stringify({
+        category_id:category,transaction_type:type,description,amount,transaction_date:transactionDate,
+        due_date:dueDate||null,cycle_external_id:cycle.trim()||null,third_party_name:thirdParty.trim()||null
+      })});
+      const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible guardar.");
+      setNotice("Movimiento guardado. Registra el cobro o pago cuando el dinero realmente entre o salga.");
+      setDescription("");setAmount("");setDueDate("");setCycle("");setThirdParty("");setShowForm(false);await load();
+    }catch(e){setError(e instanceof Error?e.message:"Error al guardar");}
+    finally{setSaving(false);}
+  }
+  async function settle(e:FormEvent){
+    e.preventDefault();if(!settling)return;setSaving(true);setError("");
+    try{
+      const response=await fetch(api+"/api/v1/finance/transactions/"+settling.id+"/settlements",{method:"POST",headers,body:JSON.stringify({
+        amount:settlementAmount,movement_date:movementDate,cash_location:cashLocation
+      })});
+      const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible registrar el movimiento de dinero.");
+      setNotice("Cobro o pago registrado correctamente.");setSettling(null);setSettlementAmount("");await load();
+    }catch(e){setError(e instanceof Error?e.message:"Error al registrar");}
+    finally{setSaving(false);}
+  }
+  const moneyCards=[
+    {label:"Ingresos registrados",value:cop(summary.income_recognized)},
+    {label:"Gastos registrados",value:cop(summary.expenses_recognized)},
+    {label:"Por cobrar",value:cop(summary.receivable)},
+    {label:"Por pagar",value:cop(summary.payable)}
+  ];
+  return <section className="vouchers-page">
+    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> FINANZAS</div><h1>Movimientos financieros</h1><p className="subtitle">Registra ingresos y gastos con palabras sencillas. Sin códigos contables.</p></div><button className="primary-action" onClick={()=>{setShowForm(v=>!v);setSettling(null);}}> {showForm?"Cancelar":"+ Registrar movimiento"}</button></div>
+    <div className="notice"><div className="notice-icon"><Wallet size={19}/></div><div><strong>Una cosa es registrar el ingreso o gasto y otra recibir o pagar el dinero.</strong><p>El registro muestra el resultado financiero. Cuando cobres o pagues, registra ese movimiento para actualizar caja o banco.</p></div><span className="notice-tag">GESTIÓN SIMPLE</span></div>
+    {error&&<div className="inline-error">{error}</div>}{notice&&<div className="notice"><div className="notice-icon"><Activity size={18}/></div><div><strong>{notice}</strong></div></div>}
+    <div className="metrics-grid">{moneyCards.map(card=><article className="metric-card" key={card.label}><div className="metric-top"><span>{card.label}</span></div><strong className="metric-value">{card.value}</strong><p>{month||"Todos los periodos"}</p></article>)}</div>
+    {showForm&&<section className="panel voucher-form-panel"><div className="panel-heading"><div><h2>Nuevo ingreso o gasto</h2><p>Los campos marcados son necesarios para guardar la operación.</p></div></div>
+      <form onSubmit={save} className="voucher-form">
+        <div className="form-grid">
+          <label>Tipo de movimiento<select value={type} onChange={e=>setType(e.target.value as "INCOME"|"EXPENSE")}><option value="EXPENSE">Gasto</option><option value="INCOME">Ingreso</option></select></label>
+          <label>Concepto<select value={category} onChange={e=>setCategory(e.target.value)} required>{categories.filter(c=>c.category_type===type).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+          <label className="document-description">Descripción<input value={description} onChange={e=>setDescription(e.target.value)} minLength={3} required placeholder="Ej. Compra de alimento del ciclo"/></label>
+          <label>Valor (COP)<input type="number" min="1" step="0.01" value={amount} onChange={e=>setAmount(e.target.value)} required/></label>
+          <label>Fecha<input type="date" value={transactionDate} onChange={e=>setTransactionDate(e.target.value)} required/></label>
+          <label>Vencimiento (opcional)<input type="date" value={dueDate} onChange={e=>setDueDate(e.target.value)}/></label>
+          <label>Persona o empresa (opcional)<input value={thirdParty} onChange={e=>setThirdParty(e.target.value)} placeholder="Proveedor o cliente"/></label>
+          <label>Ciclo productivo (opcional)<input value={cycle} onChange={e=>setCycle(e.target.value)} placeholder="Código del ciclo en Biofloc"/></label>
+        </div><div className="voucher-form-actions"><button className="primary-action" disabled={saving||!category}>{saving?"Guardando…":"Guardar movimiento"}</button></div>
+      </form></section>}
+    {settling&&<section className="panel voucher-form-panel"><div className="panel-heading"><div><h2>{settling.transaction_type==="INCOME"?"Registrar cobro":"Registrar pago"}</h2><p>Saldo pendiente: {cop(settling.pending_amount)}</p></div></div>
+      <form onSubmit={settle} className="voucher-form"><div className="form-grid">
+        <label>Valor recibido o pagado<input type="number" min="0.01" max={settling.pending_amount} step="0.01" value={settlementAmount} onChange={e=>setSettlementAmount(e.target.value)} required/></label>
+        <label>Fecha del movimiento<input type="date" value={movementDate} onChange={e=>setMovementDate(e.target.value)} required/></label>
+        <label>¿Dónde se movió el dinero?<select value={cashLocation} onChange={e=>setCashLocation(e.target.value as "CASH"|"BANK")}><option value="BANK">Banco</option><option value="CASH">Caja</option></select></label>
+      </div><div className="voucher-form-actions"><button className="primary-action" disabled={saving}>{saving?"Guardando…":"Confirmar cobro o pago"}</button><button type="button" className="secondary-action" onClick={()=>setSettling(null)}>Cancelar</button></div></form>
+    </section>}
+    <section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Historial de ingresos y gastos</h2><p>Consulta operaciones pendientes, parciales y pagadas.</p></div><label>Mes <input type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label></div>
+      {loading?<div className="table-empty">Cargando movimientos…</div>:transactions.length===0?<div className="table-empty"><strong>Aún no hay movimientos</strong><p>Registra tu primer ingreso o gasto para comenzar.</p></div>:<div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Fecha</th><th>Tipo / concepto</th><th>Descripción</th><th>Valor</th><th>Pagado / cobrado</th><th>Pendiente</th><th>Estado</th><th>Acción</th></tr></thead><tbody>{transactions.map(t=><tr key={t.id}><td>{t.transaction_date}</td><td><strong>{t.transaction_type==="INCOME"?"Ingreso":"Gasto"}</strong><small>{t.category_name}</small></td><td>{t.description}<small>{t.third_party_name||t.cycle_external_id||""}</small></td><td>{cop(t.amount)}</td><td>{cop(t.paid_amount)}</td><td>{cop(t.pending_amount)}</td><td>{t.status==="PAID"?"Pagado":t.status==="PARTIAL"?"Parcial":"Pendiente"}</td><td>{Number(t.pending_amount)>0&&<button className="secondary-action" onClick={()=>{setSettling(t);setSettlementAmount(t.pending_amount);setShowForm(false);}}> {t.transaction_type==="INCOME"?"Cobrar":"Pagar"} </button>}</td></tr>)}</tbody></table></div>}
+    </section>
+  </section>;
+}
+
 function App() {
   const [active, setActive] = useState("Resumen");
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -1140,7 +1251,7 @@ function App() {
         </header>
 
         <div className="content">
-          {active === "Plan de cuentas" ? <AccountTemplatePage /> : active === "Ciclos productivos" ? <BioflocCyclesPage token={token ?? ""} /> : (active === "Comprobantes" || active === "Movimientos") ? <VouchersPage token={token ?? ""} /> : active === "Terceros" ? <ThirdPartiesPage token={token ?? ""} /> : active === "Gastos compartidos" ? <SharedExpensesPage token={token ?? ""} /> : active === "Cuentas por cobrar" ? <FinancialDocumentsPage token={token ?? ""} type="RECEIVABLE" /> : active === "Cuentas por pagar" ? <FinancialDocumentsPage token={token ?? ""} type="PAYABLE" /> : active === "Caja y bancos" ? <PaymentsPage token={token ?? ""} /> : active === "Presupuestos" ? <BudgetsPage token={token ?? ""} /> : active === "Préstamos" ? <LoansPage token={token ?? ""} /> : active === "Informes financieros" ? <FinancialReportsPage token={token ?? ""} /> : active === "Periodos contables" ? <AccountingPeriodsPage token={token ?? ""} /> : active !== "Resumen" ? (
+          {active === "Ciclos productivos" ? <BioflocCyclesPage token={token ?? ""} /> : active === "Movimientos" ? <SimpleFinancePage token={token ?? ""} /> : active === "Comprobantes" ? <VouchersPage token={token ?? ""} /> : active === "Plan de cuentas" ? <AccountTemplatePage /> : active === "Terceros" ? <ThirdPartiesPage token={token ?? ""} /> : active === "Gastos compartidos" ? <SharedExpensesPage token={token ?? ""} /> : active === "Cuentas por cobrar" ? <FinancialDocumentsPage token={token ?? ""} type="RECEIVABLE" /> : active === "Cuentas por pagar" ? <FinancialDocumentsPage token={token ?? ""} type="PAYABLE" /> : active === "Caja y bancos" ? <PaymentsPage token={token ?? ""} /> : active === "Presupuestos" ? <BudgetsPage token={token ?? ""} /> : active === "Préstamos" ? <LoansPage token={token ?? ""} /> : active === "Informes financieros" ? <FinancialReportsPage token={token ?? ""} /> : active === "Periodos contables" ? <AccountingPeriodsPage token={token ?? ""} /> : active !== "Resumen" ? (
             <section className="module-placeholder">
               <div className="eyebrow"><span className="live-dot" /> AQUACONTA</div>
               <h1>{active}</h1>
