@@ -449,10 +449,10 @@ function FinancialDocumentsPage({token,type}:{token:string;type:"RECEIVABLE"|"PA
     try{
       const response=await fetch(`${import.meta.env.VITE_API_URL}/api/v1/financial-documents`,{
         method:"POST",headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json"},
-        body:JSON.stringify({document_type:type,third_party_id:party,counterpart_account_id:account,issue_date:issueDate,due_date:dueDate||null,document_number:number||null,description,amount})
+        body:JSON.stringify({document_type:type,third_party_id:party,counterpart_account_id:account,issue_date:issueDate,due_date:dueDate||null,document_number:number||null,description,amount,cycle_external_id:cycleCode||null})
       });
       const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible guardar el documento.");
-      setShowForm(false);setAmount("");setDescription("");setNumber("");setDueDate("");await load();
+      setShowForm(false);setAmount("");setDescription("");setNumber("");setDueDate("");setCycleCode("");await load();
     }catch(reason){setError(reason instanceof Error?reason.message:"Error al guardar.");}
     finally{setSaving(false);}
   }
@@ -470,7 +470,7 @@ function FinancialDocumentsPage({token,type}:{token:string;type:"RECEIVABLE"|"PA
           <label>Fecha de vencimiento<input type="date" value={dueDate} onChange={e=>setDueDate(e.target.value)}/></label>
           <label>Número de documento<input value={number} onChange={e=>setNumber(e.target.value)} placeholder="Opcional"/></label>
           <label>Valor (COP)<input type="number" min="0.01" step="0.01" value={amount} onChange={e=>setAmount(e.target.value)} required/></label>
-          <label>Ciclo Biofloc<input value={cycleCode} onChange={e=>setCycleCode(e.target.value)} placeholder="Código del lote (opcional)"/></label><label className="document-description">Concepto<input value={description} onChange={e=>setDescription(e.target.value)} minLength={3} required placeholder="Describe la operación"/></label>
+          <label>Ciclo Biofloc<input value={cycleCode} onChange={e=>setCycleCode(e.target.value)} placeholder="Código del lote (opcional)"/></label><label>Ciclo Biofloc<input value={cycleCode} onChange={e=>setCycleCode(e.target.value)} placeholder="Código del lote (opcional)"/></label><label className="document-description">Concepto<input value={description} onChange={e=>setDescription(e.target.value)} minLength={3} required placeholder="Describe la operación"/></label>
         </div>
         <div className="voucher-form-actions"><button className="primary-action" disabled={saving||!party||!account}>{saving?"Guardando…":"Guardar y contabilizar"}</button></div>
       </form>}
