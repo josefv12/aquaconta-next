@@ -758,6 +758,74 @@ function SharedExpensesPage({token}:{token:string}){
   </section>;
 }
 
+
+type BudgetRow={id:string;name:string;year:number;status:string;line_count:number;annual_budget:string};
+type BudgetDraftLine={account_id:string;month:string;amount:string;cycle_external_id:string};
+function BudgetsPage({token}:{token:string}){
+  const [budgets,setBudgets]=useState<BudgetRow[]>([]);const [accounts,setAccounts]=useState<LedgerAccount[]>([]);
+  const [showForm,setShowForm]=useState(false);const [name,setName]=useState("Presupuesto anual");const [year,setYear]=useState(String(new Date().getFullYear()));
+  const [lines,setLines]=useState<BudgetDraftLine[]>([{account_id:"",month:"1",amount:"",cycle_external_id:""}]);
+  const [loading,setLoading]=useState(true);const [saving,setSaving]=useState(false);const [error,setError]=useState("");const [notice,setNotice]=useState("");
+  const money=(value:string|number)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value||0));
+  async function load(){
+    try{
+      const headers={Authorization:"Bearer "+token};
+      const [b,a]=await Promise.all([
+        fetch(import.meta.env.VITE_API_URL+"/api/v1/budgets",{headers}),
+        fetch(import.meta.env.VITE_API_URL+"/api/v1/accounts",{headers})
+      ]);
+      if(!b.ok||!a.ok)throw new Error("No fue posible cargar presupuestos.");
+      const [bd,ad]=await Promise.all([b.json(),a.json()]);
+      setBudgets(bd.budgets);setAccounts(ad.accounts.filter((x:LedgerAccount)=>x.allow_posting));
+    }catch(reason){setError(reason instanceof Error?reason.message:"Error de conexión.");}
+    finally{setLoading(false);}
+  }
+  useEffect(()=>{void load();},[token]);
+  function updateLine(index:number,field:keyof BudgetDraftLine,value:string){setLines(current=>current.map((line,i)=>i===index?{...line,[field]:value}:line));}
+  async function save(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();setSaving(true);setError("");setNotice("");
+    try{
+      const response=await fetch(import.meta.env.VITE_API_URL+"/api/v1/budgets",{
+        method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},
+        body:JSON.stringify({name,year:Number(year),lines:lines.map(line=>({...line,month:Number(line.month)}))})
+      });
+      const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible guardar el presupuesto.");
+      setNotice("Presupuesto creado como borrador. Actívalo cuando termines de revisarlo.");
+      setShowForm(false);setLines([{account_id:"",month:"1",amount:"",cycle_external_id:""}]);await load();
+    }catch(reason){setError(reason instanceof Error?reason.message:"Error al guardar presupuesto.");}
+    finally{setSaving(false);}
+  }
+  async function activate(id:string){
+    setError("");setNotice("");
+    try{
+      const response=await fetch(import.meta.env.VITE_API_URL+"/api/v1/budgets/"+id+"/activate",{method:"POST",headers:{Authorization:"Bearer "+token}});
+      const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible activar el presupuesto.");
+      setNotice("Presupuesto activado.");await load();
+    }catch(reason){setError(reason instanceof Error?reason.message:"Error al activar.");}
+  }
+  const monthNames=["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
+  return <section className="vouchers-page">
+    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> PLANIFICACIÓN</div><h1>Presupuestos</h1><p className="subtitle">Planea ingresos, costos y gastos por mes y, cuando corresponda, por ciclo.</p></div><button className="primary-action" onClick={()=>setShowForm(!showForm)}>{showForm?"Cancelar":"+ Nuevo presupuesto"}</button></div>
+    {notice&&<div className="success-message">{notice}</div>}{error&&<div className="inline-error">{error}</div>}
+    {showForm&&<section className="panel voucher-form-panel"><div className="panel-heading"><div><h2>Crear presupuesto</h2><p>El borrador no afecta la contabilidad real.</p></div></div>
+      <form className="voucher-form" onSubmit={save}><div className="voucher-meta"><label>Nombre<input value={name} onChange={e=>setName(e.target.value)} required minLength={2}/></label><label>Año<input type="number" min="2000" max="2200" value={year} onChange={e=>setYear(e.target.value)} required/></label></div>
+        <div className="voucher-lines-heading"><strong>Asignaciones mensuales</strong><span>Valores presupuestados en COP</span></div>
+        <div className="budget-lines">{lines.map((line,index)=><div className="budget-line" key={index}>
+          <label>Cuenta<select value={line.account_id} onChange={e=>updateLine(index,"account_id",e.target.value)} required><option value="">Seleccionar cuenta</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}</select></label>
+          <label>Mes<select value={line.month} onChange={e=>updateLine(index,"month",e.target.value)}>{monthNames.map((m,i)=><option key={m} value={i+1}>{m}</option>)}</select></label>
+          <label>Valor<input type="number" min="0" step="0.01" value={line.amount} onChange={e=>updateLine(index,"amount",e.target.value)} required/></label>
+          <label>Ciclo (opcional)<input value={line.cycle_external_id} onChange={e=>updateLine(index,"cycle_external_id",e.target.value)} placeholder="LT-0001"/></label>
+          {lines.length>1&&<button type="button" className="remove-line" onClick={()=>setLines(current=>current.filter((_,i)=>i!==index))}>×</button>}
+        </div>)}</div>
+        <div className="voucher-form-actions"><button type="button" className="secondary-action" onClick={()=>setLines(current=>[...current,{account_id:"",month:"1",amount:"",cycle_external_id:""}])}>+ Agregar mes/cuenta</button><button className="primary-action" disabled={saving||lines.some(line=>!line.account_id||!line.amount)}>{saving?"Guardando…":"Guardar borrador"}</button></div>
+      </form>
+    </section>}
+    <section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Presupuestos registrados</h2><p>Planificación anual y mensual</p></div><span className="period-label">{budgets.length} REGISTROS</span></div>
+      {loading?<div className="table-empty">Cargando presupuestos…</div>:budgets.length===0?<div className="table-empty"><strong>No hay presupuestos creados</strong><p>Registra tu primer presupuesto para comenzar a comparar lo planeado con lo ejecutado.</p></div>:<div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Nombre</th><th>Año</th><th>Líneas</th><th>Valor presupuestado</th><th>Estado</th><th>Acción</th></tr></thead><tbody>{budgets.map(b=><tr key={b.id}><td>{b.name}</td><td>{b.year}</td><td>{b.line_count}</td><td>{money(b.annual_budget)}</td><td><span className={b.status==="ACTIVE"?"posted-tag":"nature-tag"}>{b.status==="ACTIVE"?"Activo":b.status==="DRAFT"?"Borrador":"Cerrado"}</span></td><td>{b.status==="DRAFT"&&<button className="secondary-action" onClick={()=>activate(b.id)}>Activar</button>}</td></tr>)}</tbody></table></div>}
+    </section>
+  </section>;
+}
+
 function App() {
   const [active, setActive] = useState("Resumen");
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -875,7 +943,7 @@ function App() {
         </header>
 
         <div className="content">
-          {active === "Plan de cuentas" ? <AccountTemplatePage /> : active === "Ciclos productivos" ? <BioflocCyclesPage token={token ?? ""} /> : (active === "Comprobantes" || active === "Movimientos") ? <VouchersPage token={token ?? ""} /> : active === "Terceros" ? <ThirdPartiesPage token={token ?? ""} /> : active === "Gastos compartidos" ? <SharedExpensesPage token={token ?? ""} /> : active === "Cuentas por cobrar" ? <FinancialDocumentsPage token={token ?? ""} type="RECEIVABLE" /> : active === "Cuentas por pagar" ? <FinancialDocumentsPage token={token ?? ""} type="PAYABLE" /> : active === "Caja y bancos" ? <PaymentsPage token={token ?? ""} /> : active !== "Resumen" ? (
+          {active === "Plan de cuentas" ? <AccountTemplatePage /> : active === "Ciclos productivos" ? <BioflocCyclesPage token={token ?? ""} /> : (active === "Comprobantes" || active === "Movimientos") ? <VouchersPage token={token ?? ""} /> : active === "Terceros" ? <ThirdPartiesPage token={token ?? ""} /> : active === "Gastos compartidos" ? <SharedExpensesPage token={token ?? ""} /> : active === "Cuentas por cobrar" ? <FinancialDocumentsPage token={token ?? ""} type="RECEIVABLE" /> : active === "Cuentas por pagar" ? <FinancialDocumentsPage token={token ?? ""} type="PAYABLE" /> : active === "Caja y bancos" ? <PaymentsPage token={token ?? ""} /> : active === "Presupuestos" ? <BudgetsPage token={token ?? ""} /> : active !== "Resumen" ? (
             <section className="module-placeholder">
               <div className="eyebrow"><span className="live-dot" /> AQUACONTA</div>
               <h1>{active}</h1>
