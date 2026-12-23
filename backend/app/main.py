@@ -1073,7 +1073,7 @@ def dashboard_report(
                 cursor.execute(
                     """
                     SELECT ca.id,ca.account_type,ca.name,
-                           COALESCE(SUM(jl.debit-jl.credit),0)::numeric(18,2) AS balance
+                           COALESCE(SUM(CASE WHEN v.status='POSTED' THEN jl.debit-jl.credit ELSE 0 END),0)::numeric(18,2) AS balance
                     FROM cash_accounts ca
                     LEFT JOIN journal_lines jl ON jl.account_id=ca.ledger_account_id
                     LEFT JOIN vouchers v ON v.id=jl.voucher_id AND v.status='POSTED'
