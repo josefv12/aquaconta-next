@@ -135,6 +135,14 @@ type DashboardData = {
   receivable: string;
   payable: string;
   cash_balances: { cash_location: string; balance: string }[];
+  has_activity?: boolean;
+  income?: string;
+  production_cost?: string;
+  operating_expenses?: string;
+  operating_result?: string;
+  cash_collections?: string;
+  cash_disbursements?: string;
+  net_cash_flow?: string;
 };
 
 type AuthSession = {
