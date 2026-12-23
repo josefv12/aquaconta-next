@@ -372,6 +372,19 @@ class PaymentApplicationRequest(BaseModel):
     applied_amount: Decimal
 
 
+
+class CycleProjectionRequest(BaseModel):
+    tank_external_id: str | None = Field(default=None,max_length=100)
+    projected_harvest_date: date | None = None
+    expected_harvest_kg: Decimal = Field(gt=0)
+    expected_sale_price_kg: Decimal = Field(ge=0)
+    remaining_feed_cost: Decimal = Field(default=Decimal("0"),ge=0)
+    remaining_biofloc_cost: Decimal = Field(default=Decimal("0"),ge=0)
+    remaining_labor_cost: Decimal = Field(default=Decimal("0"),ge=0)
+    remaining_other_cost: Decimal = Field(default=Decimal("0"),ge=0)
+    notes: str | None = Field(default=None,max_length=1000)
+
+
 class PaymentRequest(BaseModel):
     payment_type: Literal["COLLECTION", "DISBURSEMENT"]
     cash_account_id: UUID
@@ -1340,6 +1353,177 @@ def biofloc_cycles(identity: dict[str, str] = Depends(current_identity)) -> dict
         })
     result.sort(key=lambda item: item["lot"].get("fecha_siembra",""),reverse=True)
     return {"cycles":result,"count":len(result)}
+
+
+
+@app.get("/api/v1/cycles/financial-summary", tags=["reports"])
+def cycle_financial_summary(
+    year: int,
+    month: int,
+    identity: dict[str, str] = Depends(current_identity),
+) -> dict[str, Any]:
+    if not 2000 <= year <= 2200 or not 1 <= month <= 12:
+        raise HTTPException(status_code=422,detail="Invalid reporting period")
+    period_month=date(year,month,1)
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT source_external_id,payload
+                    FROM integration_source_records
+                    WHERE business_id=%s AND source_system='BIOFLOC_ERP' AND source_entity='lots'
+                    ORDER BY source_external_id
+                    """,
+                    (identity["business_id"],),
+                )
+                lots=cursor.fetchall()
+                cursor.execute(
+                    """
+                    SELECT cycle_external_id,period_month,income,production_cost,operating_expenses,operating_result
+                    FROM v_cycle_monthly_results
+                    WHERE business_id=%s AND period_month<=%s
+                    ORDER BY cycle_external_id,period_month
+                    """,
+                    (identity["business_id"],period_month),
+                )
+                financial_rows=cursor.fetchall()
+                cursor.execute(
+                    """
+                    SELECT cycle_external_id,tank_external_id,projected_harvest_date,expected_harvest_kg,
+                           expected_sale_price_kg,remaining_feed_cost,remaining_biofloc_cost,
+                           remaining_labor_cost,remaining_other_cost,notes
+                    FROM cycle_projections WHERE business_id=%s
+                    """,
+                    (identity["business_id"],),
+                )
+                projections={row["cycle_external_id"]:row for row in cursor.fetchall()}
+                cursor.execute(
+                    """
+                    SELECT source_external_id,payload
+                    FROM integration_source_records
+                    WHERE business_id=%s AND source_system='BIOFLOC_ERP' AND source_entity='cycle_costs'
+                    """,
+                    (identity["business_id"],),
+                )
+                cost_snapshots={row["source_external_id"]:row["payload"] for row in cursor.fetchall()}
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="Could not calculate cycle financial summaries") from exc
+
+    actual_by_cycle:dict[str,dict[str,Decimal]]={}
+    monthly_by_cycle:dict[str,dict[str,Decimal]]={}
+    for row in financial_rows:
+        code=row["cycle_external_id"]
+        values=actual_by_cycle.setdefault(code,{"income":Decimal("0.00"),"production_cost":Decimal("0.00"),"operating_expenses":Decimal("0.00"),"operating_result":Decimal("0.00")})
+        for key in values:
+            values[key]+=row[key]
+        if row["period_month"]==period_month:
+            monthly_by_cycle[code]={key:row[key] for key in values}
+
+    result=[]
+    for row in lots:
+        lot=row["payload"]
+        code=str(lot.get("codigo") or row["source_external_id"])
+        accumulated=actual_by_cycle.get(code,{"income":Decimal("0.00"),"production_cost":Decimal("0.00"),"operating_expenses":Decimal("0.00"),"operating_result":Decimal("0.00")})
+        monthly=monthly_by_cycle.get(code,{"income":Decimal("0.00"),"production_cost":Decimal("0.00"),"operating_expenses":Decimal("0.00"),"operating_result":Decimal("0.00")})
+        projection=projections.get(code)
+        direct_cost=cost_snapshots.get(row["source_external_id"],{})
+        projected=None
+        if projection:
+            expected_revenue=projection["expected_harvest_kg"]*projection["expected_sale_price_kg"]
+            remaining_cost=sum((projection[key] for key in ("remaining_feed_cost","remaining_biofloc_cost","remaining_labor_cost","remaining_other_cost")),Decimal("0.00"))
+            projected_result=accumulated["operating_result"]+expected_revenue-remaining_cost
+            projected={
+                "projected_harvest_date":projection["projected_harvest_date"],
+                "expected_harvest_kg":str(projection["expected_harvest_kg"]),
+                "expected_sale_price_kg":str(projection["expected_sale_price_kg"]),
+                "expected_revenue":str(expected_revenue),
+                "remaining_costs":str(remaining_cost),
+                "remaining_feed_cost":str(projection["remaining_feed_cost"]),
+                "remaining_biofloc_cost":str(projection["remaining_biofloc_cost"]),
+                "remaining_labor_cost":str(projection["remaining_labor_cost"]),
+                "remaining_other_cost":str(projection["remaining_other_cost"]),
+                "projected_operating_result":str(projected_result),
+                "notes":projection["notes"],
+            }
+        result.append({
+            "cycle_external_id":code,
+            "lot":lot,
+            "accumulated":{key:str(value) for key,value in accumulated.items()},
+            "monthly":{key:str(value) for key,value in monthly.items()},
+            "projected":projected,
+            "biofloc_direct_cost":str(direct_cost.get("costo_directo_lote","0")),
+            "biofloc_unallocated_tank_cost":str(direct_cost.get("costos_estanque_no_asignados","0")),
+        })
+    return {"period":{"year":year,"month":month},"cycles":result,"count":len(result)}
+
+
+@app.put("/api/v1/cycles/{cycle_external_id}/projection",tags=["reports"])
+def save_cycle_projection(
+    cycle_external_id: str,
+    request: CycleProjectionRequest,
+    identity: dict[str, str] = Depends(current_identity),
+) -> dict[str, Any]:
+    require_write_role(identity)
+    if not cycle_external_id.strip():
+        raise HTTPException(status_code=422,detail="Cycle identifier is required")
+    if request.projected_harvest_date and request.projected_harvest_date < date.today():
+        raise HTTPException(status_code=422,detail="Projected harvest date cannot be in the past")
+    values={
+        "expected_harvest_kg":request.expected_harvest_kg.quantize(Decimal("0.001"),rounding=ROUND_HALF_UP),
+        "expected_sale_price_kg":quantized_money(request.expected_sale_price_kg),
+        "remaining_feed_cost":quantized_money(request.remaining_feed_cost),
+        "remaining_biofloc_cost":quantized_money(request.remaining_biofloc_cost),
+        "remaining_labor_cost":quantized_money(request.remaining_labor_cost),
+        "remaining_other_cost":quantized_money(request.remaining_other_cost),
+    }
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(uuid4())))
+                cursor.execute(
+                    """
+                    SELECT payload FROM integration_source_records
+                    WHERE business_id=%s AND source_system='BIOFLOC_ERP'
+                      AND source_entity='lots' AND payload->>'codigo'=%s
+                    """,
+                    (identity["business_id"],cycle_external_id),
+                )
+                lot=cursor.fetchone()
+                if not lot:
+                    raise HTTPException(status_code=404,detail="Cycle not found in the latest Biofloc synchronization")
+                cursor.execute(
+                    """
+                    INSERT INTO cycle_projections(
+                      business_id,cycle_external_id,tank_external_id,projected_harvest_date,
+                      expected_harvest_kg,expected_sale_price_kg,remaining_feed_cost,
+                      remaining_biofloc_cost,remaining_labor_cost,remaining_other_cost,notes,created_by
+                    )
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                    ON CONFLICT (business_id,cycle_external_id)
+                    DO UPDATE SET tank_external_id=EXCLUDED.tank_external_id,
+                      projected_harvest_date=EXCLUDED.projected_harvest_date,
+                      expected_harvest_kg=EXCLUDED.expected_harvest_kg,
+                      expected_sale_price_kg=EXCLUDED.expected_sale_price_kg,
+                      remaining_feed_cost=EXCLUDED.remaining_feed_cost,
+                      remaining_biofloc_cost=EXCLUDED.remaining_biofloc_cost,
+                      remaining_labor_cost=EXCLUDED.remaining_labor_cost,
+                      remaining_other_cost=EXCLUDED.remaining_other_cost,
+                      notes=EXCLUDED.notes,updated_at=now()
+                    RETURNING id
+                    """,
+                    (
+                        identity["business_id"],cycle_external_id,request.tank_external_id,
+                        request.projected_harvest_date,values["expected_harvest_kg"],
+                        values["expected_sale_price_kg"],values["remaining_feed_cost"],
+                        values["remaining_biofloc_cost"],values["remaining_labor_cost"],
+                        values["remaining_other_cost"],request.notes,identity["user_id"],
+                    ),
+                )
+                projection_id=cursor.fetchone()["id"]
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="Could not save cycle projection") from exc
+    return {"id":str(projection_id),"cycle_external_id":cycle_external_id,"status":"SAVED"}
 
 
 @app.get("/api/v1/system", tags=["system"])
