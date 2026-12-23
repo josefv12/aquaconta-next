@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hmac
+import httpx
 import os
 import re
 from datetime import date, datetime, timedelta
@@ -17,6 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 
 app = FastAPI(
     title="AquaConta Next API",
@@ -1141,6 +1143,165 @@ def cycle_results_report(
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail="Could not load cycle financial results") from exc
     return {"cycle_results":rows}
+
+
+
+def biofloc_settings() -> tuple[str,str,str]:
+    base_url = os.getenv("BIOFLOC_API_URL", "").rstrip("/")
+    email = os.getenv("BIOFLOC_INTEGRATION_EMAIL", "")
+    password = os.getenv("BIOFLOC_INTEGRATION_PASSWORD", "")
+    if not base_url or not email or len(password) < 32:
+        raise HTTPException(status_code=503, detail="Biofloc read-only integration is not configured")
+    return base_url,email,password
+
+
+@app.get("/api/v1/integrations/biofloc/status", tags=["integrations"])
+def biofloc_integration_status(identity: dict[str, str] = Depends(current_identity)) -> dict[str, Any]:
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT id,source_system,started_at,finished_at,status,records_read,records_written,error_summary
+                    FROM integration_sync_runs
+                    WHERE business_id=%s AND source_system='BIOFLOC_ERP'
+                    ORDER BY started_at DESC LIMIT 10
+                    """,
+                    (identity["business_id"],),
+                )
+                runs=cursor.fetchall()
+                cursor.execute(
+                    """
+                    SELECT source_entity,COUNT(*)::integer AS records,MAX(synced_at) AS last_synced_at
+                    FROM integration_source_records
+                    WHERE business_id=%s AND source_system='BIOFLOC_ERP'
+                    GROUP BY source_entity ORDER BY source_entity
+                    """,
+                    (identity["business_id"],),
+                )
+                entities=cursor.fetchall()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="Could not load integration status") from exc
+    return {"runs":runs,"entities":entities}
+
+
+@app.post("/api/v1/integrations/biofloc/sync", tags=["integrations"])
+def sync_biofloc(identity: dict[str, str] = Depends(current_identity)) -> dict[str, Any]:
+    require_write_role(identity)
+    base_url,email,password=biofloc_settings()
+    run_id: UUID | None = None
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(uuid4())))
+                cursor.execute(
+                    """
+                    INSERT INTO integration_sync_runs(business_id,source_system,status)
+                    VALUES (%s,'BIOFLOC_ERP','RUNNING') RETURNING id
+                    """,
+                    (identity["business_id"],),
+                )
+                run_id=cursor.fetchone()["id"]
+
+        with httpx.Client(base_url=base_url,timeout=httpx.Timeout(45.0,connect=10.0)) as client:
+            auth_response=client.post(
+                "/api/v1/auth/login",
+                json={"correo":email,"password":password},
+            )
+            auth_response.raise_for_status()
+            access_token=auth_response.json()["access_token"]
+            headers={"Authorization":f"Bearer {access_token}"}
+
+            def get_collection(path: str) -> list[dict[str,Any]]:
+                response=client.get(path,headers=headers)
+                response.raise_for_status()
+                payload=response.json()
+                if not isinstance(payload,list):
+                    raise ValueError(f"Biofloc endpoint {path} did not return a list")
+                return payload
+
+            lots=get_collection("/api/v1/lotes/")
+            expenses=get_collection("/api/v1/gastos/")
+            purchases=get_collection("/api/v1/compras/")
+            sales=get_collection("/api/v1/ventas/")
+            cycle_costs=[]
+            for lot in lots:
+                lot_id=lot.get("id")
+                if lot_id is None:
+                    continue
+                response=client.get(f"/api/v1/lotes/{lot_id}/costos",headers=headers)
+                if response.status_code == 404:
+                    continue
+                response.raise_for_status()
+                cycle_costs.append(response.json())
+
+        source_sets=[
+            ("lots",lots),
+            ("expenses",expenses),
+            ("purchases",purchases),
+            ("sales",sales),
+            ("cycle_costs",cycle_costs),
+        ]
+        records_read=sum(len(items) for _,items in source_sets)
+        records_written=0
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(uuid4())))
+                for entity,items in source_sets:
+                    for payload in items:
+                        source_id=payload.get("id")
+                        if source_id is None:
+                            source_id=payload.get("lote_id")
+                        if source_id is None:
+                            raise ValueError(f"Biofloc {entity} record has no stable identifier")
+                        cursor.execute(
+                            """
+                            INSERT INTO integration_source_records(
+                              business_id,source_system,source_entity,source_external_id,payload,source_updated_at
+                            )
+                            VALUES (%s,'BIOFLOC_ERP',%s,%s,%s,%s)
+                            ON CONFLICT (business_id,source_system,source_entity,source_external_id)
+                            DO UPDATE SET payload=EXCLUDED.payload,
+                              source_updated_at=COALESCE(EXCLUDED.source_updated_at,integration_source_records.source_updated_at),
+                              synced_at=now()
+                            """,
+                            (
+                                identity["business_id"],entity,str(source_id),Jsonb(payload),
+                                payload.get("updated_at"),
+                            ),
+                        )
+                        records_written+=1
+                cursor.execute(
+                    """
+                    UPDATE integration_sync_runs
+                    SET status='SUCCEEDED',finished_at=now(),records_read=%s,records_written=%s,error_summary=NULL
+                    WHERE id=%s
+                    """,
+                    (records_read,records_written,run_id),
+                )
+    except (httpx.HTTPError,KeyError,ValueError,psycopg.Error) as exc:
+        if run_id:
+            try:
+                with psycopg.connect(database_url(),connect_timeout=8) as connection:
+                    with connection.cursor() as cursor:
+                        cursor.execute(
+                            """
+                            UPDATE integration_sync_runs
+                            SET status='FAILED',finished_at=now(),error_summary=%s
+                            WHERE id=%s
+                            """,
+                            (str(exc)[:1000],run_id),
+                        )
+            except psycopg.Error:
+                pass
+        raise HTTPException(status_code=502,detail="Biofloc synchronization failed; inspect the integration history") from exc
+
+    return {
+        "status":"SUCCEEDED",
+        "records_read":records_read,
+        "records_written":records_written,
+        "entities":{entity:len(items) for entity,items in source_sets},
+    }
 
 
 @app.get("/api/v1/system", tags=["system"])
