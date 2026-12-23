@@ -137,6 +137,7 @@ def test_loan_rejects_invalid_principal_and_interest_rate():
         principal_amount=Decimal("10000000"),
         annual_interest_rate=Decimal("18.5"),
         start_date=date(2026, 12, 1),
+        maturity_date=date(2027, 12, 1),
     )
 
     assert valid.annual_interest_rate == Decimal("18.5")
@@ -147,6 +148,7 @@ def test_loan_rejects_invalid_principal_and_interest_rate():
         description="Capital de trabajo",
         principal_amount=Decimal("5000000"),
         start_date=date(2026, 12, 1),
+        maturity_date=date(2027, 12, 1),
         cash_location="CASH",
     )
     assert cash_loan.cash_location == "CASH"
@@ -157,6 +159,7 @@ def test_loan_rejects_invalid_principal_and_interest_rate():
             description="Capital de trabajo",
             principal_amount=Decimal("0"),
             start_date=date(2026, 12, 1),
+            maturity_date=date(2027, 12, 1),
         )
 
     with pytest.raises(ValidationError):
