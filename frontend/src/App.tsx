@@ -584,8 +584,6 @@ function App() {
     setSession(null);
   }
 
-  if (!session) return <AuthPage onAuthenticated={handleAuthenticated} />;
-
   const periodLabel = new Intl.DateTimeFormat("es-CO", { month: "long", year: "numeric", timeZone: "America/Bogota" }).format(new Date());
   const periodParts = new Intl.DateTimeFormat("en-US", { month: "2-digit", year: "numeric", timeZone: "America/Bogota" }).formatToParts(new Date());
   const reportYear = Number(periodParts.find(part => part.type === "year")?.value);
@@ -604,6 +602,8 @@ function App() {
       .then(setDashboard)
       .catch(() => setDashboard(null));
   }, [token, reportYear, reportMonth]);
+
+  if (!session) return <AuthPage onAuthenticated={handleAuthenticated} />;
 
   return (
     <div className="app-shell">
