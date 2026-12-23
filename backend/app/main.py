@@ -2421,7 +2421,8 @@ def simple_finance_categories(identity: dict[str, str] = Depends(current_identit
         ("Insumos de biofloc", "EXPENSE"), ("Energía", "EXPENSE"),
         ("Mano de obra", "EXPENSE"), ("Sanidad y manejo", "EXPENSE"),
         ("Mantenimiento", "EXPENSE"), ("Transporte", "EXPENSE"),
-        ("Administración", "EXPENSE"), ("Otros gastos", "EXPENSE"),
+        ("Administración", "EXPENSE"), ("Intereses y financiación", "EXPENSE"),
+        ("Otros gastos", "EXPENSE"),
     ]
     try:
         with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
@@ -2695,7 +2696,8 @@ class SimpleLoanInput(BaseModel):
 
 
 class SimpleLoanPaymentInput(BaseModel):
-    amount: Decimal = Field(gt=0)
+    amount: Decimal = Field(gt=0, description="Abono a capital")
+    interest_amount: Decimal = Field(default=Decimal("0"), ge=0, description="Intereses pagados")
     payment_date: date
     cash_location: Literal["CASH","BANK"]
     description: str | None = Field(default=None,max_length=240)
@@ -2882,14 +2884,38 @@ def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict
                 cursor.execute("UPDATE simple_loans SET outstanding_balance=%s,status=%s WHERE id=%s",
                                (balance,"PAID" if balance==0 else "ACTIVE",loan_id))
                 cursor.execute(
-                    """INSERT INTO simple_loan_payments(loan_id,amount,payment_date,cash_location,description)
-                       VALUES (%s,%s,%s,%s,%s)""",
-                    (loan_id,amount,request.payment_date,request.cash_location,request.description or "Pago de préstamo"),
+                    """INSERT INTO simple_loan_payments(loan_id,amount,interest_amount,payment_date,cash_location,description)
+                       VALUES (%s,%s,%s,%s,%s,%s)""",
+                    (loan_id,amount,quantized_money(request.interest_amount),request.payment_date,request.cash_location,request.description or "Pago de préstamo"),
                 )
+                if request.interest_amount > 0:
+                    cursor.execute(
+                        """SELECT id FROM financial_categories
+                           WHERE business_id=%s AND name='Intereses y financiación' AND category_type='EXPENSE' AND is_active=TRUE
+                           LIMIT 1""",
+                        (identity["business_id"],),
+                    )
+                    interest_category = cursor.fetchone()
+                    if not interest_category:
+                        cursor.execute(
+                            """INSERT INTO financial_categories(business_id,name,category_type,is_default)
+                               VALUES (%s,'Intereses y financiación','EXPENSE',TRUE) RETURNING id""",
+                            (identity["business_id"],),
+                        )
+                        interest_category = cursor.fetchone()
+                    cursor.execute(
+                        """INSERT INTO financial_transactions(
+                             business_id,category_id,transaction_type,description,amount,transaction_date,
+                             status,paid_amount,third_party_name)
+                           VALUES (%s,%s,'EXPENSE',%s,%s,%s,'PAID',%s,%s)""",
+                        (identity["business_id"],interest_category["id"],"Intereses del préstamo: "+loan["description"],
+                         quantized_money(request.interest_amount),request.payment_date,quantized_money(request.interest_amount),None),
+                    )
+                total_cash_outflow = quantized_money(amount + request.interest_amount)
                 cursor.execute(
                     """INSERT INTO simple_cash_movements(business_id,movement_type,cash_location,amount,movement_date,description)
                        VALUES (%s,'EXPENSE',%s,%s,%s,%s)""",
-                    (identity["business_id"],request.cash_location,amount,request.payment_date,request.description or "Pago de préstamo"),
+                    (identity["business_id"],request.cash_location,total_cash_outflow,request.payment_date,request.description or "Pago de préstamo (capital e intereses)"),
                 )
     except HTTPException:
         raise
