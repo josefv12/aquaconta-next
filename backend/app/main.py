@@ -1242,6 +1242,7 @@ def sync_biofloc(identity: dict[str, str] = Depends(current_identity)) -> dict[s
 
             lots=get_collection("/api/v1/lotes/")
             expenses=get_collection("/api/v1/gastos/")
+            expense_categories=get_collection("/api/v1/categorias-gasto/")
             purchases=get_collection("/api/v1/compras/")
             sales=get_collection("/api/v1/ventas/")
             cycle_costs=[]
@@ -1258,6 +1259,7 @@ def sync_biofloc(identity: dict[str, str] = Depends(current_identity)) -> dict[s
         source_sets=[
             ("lots",lots),
             ("expenses",expenses),
+            ("expense_categories",expense_categories),
             ("purchases",purchases),
             ("sales",sales),
             ("cycle_costs",cycle_costs),
@@ -3010,8 +3012,8 @@ def simple_budget_performance(budget_id: UUID,identity: dict[str,str] = Depends(
                 cursor.execute(
                     """SELECT b.name,b.year,c.name AS category_name,bl.month,bl.cycle_external_id,
                               bl.amount AS budget_amount,
-                              COALESCE(SUM(t.amount),0)::numeric(18,2) AS actual_amount,
-                              (bl.amount-COALESCE(SUM(t.amount),0))::numeric(18,2) AS remaining_amount
+                              (COALESCE(SUM(t.amount),0)+COALESCE(shared.allocated_amount,0))::numeric(18,2) AS actual_amount,
+                              (bl.amount-(COALESCE(SUM(t.amount),0)+COALESCE(shared.allocated_amount,0)))::numeric(18,2) AS remaining_amount
                        FROM simple_budgets b JOIN simple_budget_lines bl ON bl.budget_id=b.id
                        JOIN financial_categories c ON c.id=bl.category_id
                        LEFT JOIN financial_transactions t ON t.business_id=b.business_id
@@ -3019,8 +3021,28 @@ def simple_budget_performance(budget_id: UUID,identity: dict[str,str] = Depends(
                          AND t.status<>'CANCELLED' AND EXTRACT(YEAR FROM t.transaction_date)=b.year
                          AND EXTRACT(MONTH FROM t.transaction_date)=bl.month
                          AND (bl.cycle_external_id IS NULL OR t.cycle_external_id=bl.cycle_external_id)
+                       LEFT JOIN LATERAL (
+                         SELECT COALESCE(SUM(a.amount),0)::numeric(18,2) AS allocated_amount
+                         FROM expense_allocations a
+                         JOIN expense_allocation_batches batch ON batch.id=a.batch_id
+                         JOIN integration_source_records expense ON expense.id=batch.source_record_id
+                         JOIN integration_source_records category_source
+                           ON category_source.business_id=batch.business_id
+                          AND category_source.source_system='BIOFLOC_ERP'
+                          AND category_source.source_entity='expense_categories'
+                          AND category_source.source_external_id=expense.payload->>'categoria_id'
+                         JOIN financial_categories mapped_category
+                           ON mapped_category.business_id=batch.business_id
+                          AND lower(mapped_category.name)=lower(category_source.payload->>'nombre')
+                         WHERE batch.business_id=b.business_id AND batch.status='POSTED'
+                           AND expense.source_system='BIOFLOC_ERP' AND expense.source_entity='expenses'
+                           AND mapped_category.id=bl.category_id
+                           AND EXTRACT(YEAR FROM (expense.payload->>'fecha')::date)=b.year
+                           AND EXTRACT(MONTH FROM (expense.payload->>'fecha')::date)=bl.month
+                           AND (bl.cycle_external_id IS NULL OR a.cycle_external_id=bl.cycle_external_id)
+                       ) shared ON TRUE
                        WHERE b.id=%s AND b.business_id=%s
-                       GROUP BY b.name,b.year,c.name,bl.month,bl.cycle_external_id,bl.amount
+                       GROUP BY b.name,b.year,c.name,bl.month,bl.cycle_external_id,bl.amount,shared.allocated_amount
                        ORDER BY bl.month,c.name""",
                     (budget_id,identity["business_id"]),
                 )
