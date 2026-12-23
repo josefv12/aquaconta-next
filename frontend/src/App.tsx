@@ -15,6 +15,7 @@ import {
   Search,
   Settings,
   Wallet,
+  Users,
 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 
@@ -29,6 +30,7 @@ const navigation = [
       { name: "Movimientos", icon: Activity },
       { name: "Cuentas por cobrar", icon: ArrowDownLeft },
       { name: "Cuentas por pagar", icon: ArrowUpRight },
+      { name: "Terceros", icon: Users },
       { name: "Caja y bancos", icon: Wallet },
       { name: "Préstamos", icon: CreditCard },
     ],
@@ -344,6 +346,182 @@ function VouchersPage({ token }: { token: string }) {
   );
 }
 
+
+type ThirdPartyRow = { id: string; party_type: string; legal_name: string; document_type: string | null; document_number: string | null; email: string | null; phone: string | null };
+type FinancialDocumentRow = { id: string; document_type: string; document_number: string | null; issue_date: string; due_date: string | null; description: string; original_amount: string; balance_amount: string; status: string; third_party_name: string };
+type CashAccountRow = { id: string; account_type: string; name: string; ledger_account_id: string };
+
+function ThirdPartiesPage({ token }: { token: string }) {
+  const [rows,setRows]=useState<ThirdPartyRow[]>([]);
+  const [showForm,setShowForm]=useState(false);
+  const [partyType,setPartyType]=useState("BOTH");
+  const [name,setName]=useState("");
+  const [documentType,setDocumentType]=useState("");
+  const [documentNumber,setDocumentNumber]=useState("");
+  const [email,setEmail]=useState("");
+  const [phone,setPhone]=useState("");
+  const [error,setError]=useState("");
+  const [saving,setSaving]=useState(false);
+  const [loading,setLoading]=useState(true);
+  async function load(){
+    try{
+      const response=await fetch(`${import.meta.env.VITE_API_URL}/api/v1/third-parties`,{headers:{Authorization:`Bearer ${token}`}});
+      if(!response.ok)throw new Error("No fue posible cargar los terceros.");
+      const data=await response.json();setRows(data.third_parties);
+    }catch(reason){setError(reason instanceof Error?reason.message:"Error de conexión.");}
+    finally{setLoading(false);}
+  }
+  useEffect(()=>{void load();},[token]);
+  async function save(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();setSaving(true);setError("");
+    try{
+      const response=await fetch(`${import.meta.env.VITE_API_URL}/api/v1/third-parties`,{
+        method:"POST",headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json"},
+        body:JSON.stringify({party_type:partyType,legal_name:name,document_type:documentType||null,document_number:documentNumber||null,email:email||null,phone:phone||null})
+      });
+      const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible guardar el tercero.");
+      setName("");setDocumentType("");setDocumentNumber("");setEmail("");setPhone("");setShowForm(false);await load();
+    }catch(reason){setError(reason instanceof Error?reason.message:"Error al guardar.");}
+    finally{setSaving(false);}
+  }
+  return <section className="vouchers-page">
+    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> DIRECTORIO</div><h1>Terceros</h1><p className="subtitle">Clientes, proveedores y contactos relacionados con las operaciones financieras.</p></div><button className="primary-action" onClick={()=>setShowForm(!showForm)}>{showForm?"Cancelar":"+ Nuevo tercero"}</button></div>
+    {error&&<div className="inline-error">{error}</div>}
+    {showForm&&<section className="panel voucher-form-panel"><div className="panel-heading"><div><h2>Registrar tercero</h2><p>La información queda asociada a tu empresa.</p></div></div><form className="voucher-form" onSubmit={save}>
+      <div className="voucher-meta third-party-meta">
+        <label>Tipo<select value={partyType} onChange={e=>setPartyType(e.target.value)}><option value="CUSTOMER">Cliente</option><option value="SUPPLIER">Proveedor</option><option value="BOTH">Cliente y proveedor</option><option value="OTHER">Otro</option></select></label>
+        <label>Nombre o razón social<input value={name} onChange={e=>setName(e.target.value)} minLength={2} required placeholder="Nombre completo"/></label>
+        <label>Tipo de documento<input value={documentType} onChange={e=>setDocumentType(e.target.value)} placeholder="CC, NIT, etc."/></label>
+        <label>Número de documento<input value={documentNumber} onChange={e=>setDocumentNumber(e.target.value)} placeholder="Opcional"/></label>
+        <label>Correo<input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="Opcional"/></label>
+        <label>Teléfono<input value={phone} onChange={e=>setPhone(e.target.value)} placeholder="Opcional"/></label>
+      </div><div className="voucher-form-actions"><button className="primary-action" disabled={saving}>{saving?"Guardando…":"Guardar tercero"}</button></div>
+    </form></section>}
+    <section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Directorio de terceros</h2><p>Personas y organizaciones registradas</p></div><span className="period-label">{rows.length} REGISTROS</span></div>
+      {loading?<div className="table-empty">Cargando directorio…</div>:rows.length===0?<div className="table-empty"><strong>Aún no hay terceros</strong><p>Registra clientes y proveedores para documentar tus operaciones.</p></div>:<div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Nombre</th><th>Tipo</th><th>Documento</th><th>Correo</th><th>Teléfono</th></tr></thead><tbody>{rows.map(row=><tr key={row.id}><td>{row.legal_name}</td><td>{row.party_type}</td><td>{[row.document_type,row.document_number].filter(Boolean).join(" ")||"—"}</td><td>{row.email||"—"}</td><td>{row.phone||"—"}</td></tr>)}</tbody></table></div>}
+    </section>
+  </section>;
+}
+
+function FinancialDocumentsPage({token,type}:{token:string;type:"RECEIVABLE"|"PAYABLE"}){
+  const [documents,setDocuments]=useState<FinancialDocumentRow[]>([]);
+  const [parties,setParties]=useState<ThirdPartyRow[]>([]);
+  const [accounts,setAccounts]=useState<LedgerAccount[]>([]);
+  const [showForm,setShowForm]=useState(false);
+  const [party,setParty]=useState("");const [account,setAccount]=useState("");
+  const [issueDate,setIssueDate]=useState(new Date().toLocaleDateString("en-CA",{timeZone:"America/Bogota"}));
+  const [dueDate,setDueDate]=useState("");const [number,setNumber]=useState("");const [description,setDescription]=useState("");const [amount,setAmount]=useState("");
+  const [error,setError]=useState("");const [saving,setSaving]=useState(false);const [loading,setLoading]=useState(true);
+  const title=type==="RECEIVABLE"?"Cuentas por cobrar":"Cuentas por pagar";
+  const money=(value:string)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value||0));
+  async function load(){
+    try{
+      const headers={Authorization:`Bearer ${token}`};
+      const [docsRes,partiesRes,accountsRes]=await Promise.all([
+        fetch(`${import.meta.env.VITE_API_URL}/api/v1/financial-documents?document_type=${type}`,{headers}),
+        fetch(`${import.meta.env.VITE_API_URL}/api/v1/third-parties`,{headers}),
+        fetch(`${import.meta.env.VITE_API_URL}/api/v1/accounts`,{headers})
+      ]);
+      if(!docsRes.ok||!partiesRes.ok||!accountsRes.ok)throw new Error("No fue posible cargar la cartera.");
+      const [docs,partyData,accountData]=await Promise.all([docsRes.json(),partiesRes.json(),accountsRes.json()]);
+      setDocuments(docs.documents);setParties(partyData.third_parties);setAccounts(accountData.accounts.filter((a:LedgerAccount)=>a.allow_posting&& (type==="RECEIVABLE"?a.nature==="INCOME":["COST","EXPENSE","ASSET"].includes(a.nature))));
+    }catch(reason){setError(reason instanceof Error?reason.message:"Error de conexión.");}
+    finally{setLoading(false);}
+  }
+  useEffect(()=>{void load();},[token,type]);
+  async function save(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();setSaving(true);setError("");
+    try{
+      const response=await fetch(`${import.meta.env.VITE_API_URL}/api/v1/financial-documents`,{
+        method:"POST",headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json"},
+        body:JSON.stringify({document_type:type,third_party_id:party,counterpart_account_id:account,issue_date:issueDate,due_date:dueDate||null,document_number:number||null,description,amount})
+      });
+      const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible guardar el documento.");
+      setShowForm(false);setAmount("");setDescription("");setNumber("");setDueDate("");await load();
+    }catch(reason){setError(reason instanceof Error?reason.message:"Error al guardar.");}
+    finally{setSaving(false);}
+  }
+  const openBalance=documents.filter(d=>d.status==="OPEN"||d.status==="PARTIAL").reduce((sum,d)=>sum+Number(d.balance_amount),0);
+  return <section className="vouchers-page">
+    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> CARTERA</div><h1>{title}</h1><p className="subtitle">{type==="RECEIVABLE"?"Ventas y valores pendientes de recaudo.":"Obligaciones con proveedores y otros acreedores."}</p></div><button className="primary-action" onClick={()=>setShowForm(!showForm)}>{showForm?"Cancelar":type==="RECEIVABLE"?"+ Registrar venta":" + Registrar obligación"}</button></div>
+    <div className="metrics-grid single-metric"><article className="metric-card"><div className="metric-top"><span>Saldo pendiente</span><div className="metric-icon blue"><Wallet size={18}/></div></div><strong className="metric-value">{money(String(openBalance))}</strong><p>{documents.filter(d=>d.status==="OPEN"||d.status==="PARTIAL").length} documentos abiertos</p></article></div>
+    {error&&<div className="inline-error">{error}</div>}
+    {showForm&&<section className="panel voucher-form-panel"><div className="panel-heading"><div><h2>{type==="RECEIVABLE"?"Registrar ingreso por cobrar":"Registrar cuenta por pagar"}</h2><p>Se crea el documento y su comprobante contable de causación.</p></div></div>
+      {parties.length===0?<div className="table-empty">Primero registra un cliente o proveedor en el módulo Terceros.</div>:<form className="voucher-form" onSubmit={save}>
+        <div className="voucher-meta document-meta">
+          <label>Tercero<select value={party} onChange={e=>setParty(e.target.value)} required><option value="">Seleccionar tercero</option>{parties.map(p=><option key={p.id} value={p.id}>{p.legal_name}</option>)}</select></label>
+          <label>Cuenta de contrapartida<select value={account} onChange={e=>setAccount(e.target.value)} required><option value="">Seleccionar cuenta</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}</select></label>
+          <label>Fecha de emisión<input type="date" value={issueDate} onChange={e=>setIssueDate(e.target.value)} required/></label>
+          <label>Fecha de vencimiento<input type="date" value={dueDate} onChange={e=>setDueDate(e.target.value)}/></label>
+          <label>Número de documento<input value={number} onChange={e=>setNumber(e.target.value)} placeholder="Opcional"/></label>
+          <label>Valor (COP)<input type="number" min="0.01" step="0.01" value={amount} onChange={e=>setAmount(e.target.value)} required/></label>
+          <label className="document-description">Concepto<input value={description} onChange={e=>setDescription(e.target.value)} minLength={3} required placeholder="Describe la operación"/></label>
+        </div>
+        <div className="voucher-form-actions"><button className="primary-action" disabled={saving||!party||!account}>{saving?"Guardando…":"Guardar y contabilizar"}</button></div>
+      </form>}
+    </section>}
+    <section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Documentos</h2><p>Estado de la cartera por tercero</p></div><span className="period-label">{documents.length} REGISTROS</span></div>
+      {loading?<div className="table-empty">Cargando documentos…</div>:documents.length===0?<div className="table-empty"><strong>No hay documentos registrados</strong><p>Los documentos nuevos aparecerán aquí.</p></div>:<div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Documento</th><th>Tercero</th><th>Emisión</th><th>Vencimiento</th><th>Valor original</th><th>Saldo</th><th>Estado</th></tr></thead><tbody>{documents.map(d=><tr key={d.id}><td>{d.document_number||d.description}</td><td>{d.third_party_name}</td><td>{new Date(`${d.issue_date}T12:00:00`).toLocaleDateString("es-CO")}</td><td>{d.due_date?new Date(`${d.due_date}T12:00:00`).toLocaleDateString("es-CO"):"—"}</td><td>{money(d.original_amount)}</td><td>{money(d.balance_amount)}</td><td><span className={d.status==="PAID"?"posted-tag":"nature-tag"}>{d.status==="PAID"?"Pagado":d.status==="PARTIAL"?"Parcial":d.status==="VOID"?"Anulado":"Pendiente"}</span></td></tr>)}</tbody></table></div>}
+    </section>
+  </section>;
+}
+
+function PaymentsPage({token}:{token:string}){
+  const [payments,setPayments]=useState<any[]>([]);const [cash,setCash]=useState<CashAccountRow[]>([]);const [docs,setDocs]=useState<FinancialDocumentRow[]>([]);
+  const [type,setType]=useState<"COLLECTION"|"DISBURSEMENT">("COLLECTION");const [cashId,setCashId]=useState("");const [docId,setDocId]=useState("");const [amount,setAmount]=useState("");const [date,setDate]=useState(new Date().toLocaleDateString("en-CA",{timeZone:"America/Bogota"}));const [reference,setReference]=useState("");const [description,setDescription]=useState("");
+  const [showForm,setShowForm]=useState(false);const [error,setError]=useState("");const [saving,setSaving]=useState(false);const [loading,setLoading]=useState(true);
+  const money=(value:string|number)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value||0));
+  async function load(){
+    try{
+      const headers={Authorization:`Bearer ${token}`};
+      const [p,c,d]=await Promise.all([
+        fetch(`${import.meta.env.VITE_API_URL}/api/v1/payments`,{headers}),
+        fetch(`${import.meta.env.VITE_API_URL}/api/v1/cash-accounts`,{headers}),
+        fetch(`${import.meta.env.VITE_API_URL}/api/v1/financial-documents`,{headers})
+      ]);
+      if(!p.ok||!c.ok||!d.ok)throw new Error("No fue posible cargar tesorería.");
+      const [pd,cd,dd]=await Promise.all([p.json(),c.json(),d.json()]);
+      setPayments(pd.payments);setCash(cd.cash_accounts);setDocs(dd.documents);
+    }catch(reason){setError(reason instanceof Error?reason.message:"Error de conexión.");}
+    finally{setLoading(false);}
+  }
+  useEffect(()=>{void load();},[token]);
+  const eligibleDocs=docs.filter(d=>d.document_type===(type==="COLLECTION"?"RECEIVABLE":"PAYABLE")&&(d.status==="OPEN"||d.status==="PARTIAL"));
+  const selectedDoc=eligibleDocs.find(d=>d.id===docId);
+  async function save(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();setSaving(true);setError("");
+    try{
+      const response=await fetch(`${import.meta.env.VITE_API_URL}/api/v1/payments`,{
+        method:"POST",headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json"},
+        body:JSON.stringify({payment_type:type,cash_account_id:cashId,payment_date:date,amount,reference:reference||null,description:description||null,applications:[{financial_document_id:docId,applied_amount:amount}]})
+      });
+      const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible registrar el movimiento.");
+      setShowForm(false);setAmount("");setReference("");setDescription("");setDocId("");await load();
+    }catch(reason){setError(reason instanceof Error?reason.message:"Error al guardar.");}
+    finally{setSaving(false);}
+  }
+  return <section className="vouchers-page">
+    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> TESORERÍA</div><h1>Caja y bancos</h1><p className="subtitle">Registra recaudos y pagos, separados de la causación contable.</p></div><button className="primary-action" onClick={()=>setShowForm(!showForm)}>{showForm?"Cancelar":"+ Registrar movimiento"}</button></div>
+    {error&&<div className="inline-error">{error}</div>}
+    {showForm&&<section className="panel voucher-form-panel"><div className="panel-heading"><div><h2>Nuevo movimiento de tesorería</h2><p>El pago se aplica a un documento abierto y genera su comprobante.</p></div></div>
+      <form className="voucher-form" onSubmit={save}><div className="voucher-meta document-meta">
+        <label>Movimiento<select value={type} onChange={e=>{setType(e.target.value as "COLLECTION"|"DISBURSEMENT");setDocId("");setAmount("");}}><option value="COLLECTION">Recaudo de cliente</option><option value="DISBURSEMENT">Pago a proveedor</option></select></label>
+        <label>Caja o banco<select value={cashId} onChange={e=>setCashId(e.target.value)} required><option value="">Seleccionar cuenta</option>{cash.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+        <label>Documento<select value={docId} onChange={e=>{setDocId(e.target.value);const found=eligibleDocs.find(d=>d.id===e.target.value);setAmount(found?.balance_amount??"");}} required><option value="">Seleccionar documento</option>{eligibleDocs.map(d=><option key={d.id} value={d.id}>{d.third_party_name} · {d.description} · saldo {money(d.balance_amount)}</option>)}</select></label>
+        <label>Fecha<input type="date" value={date} onChange={e=>setDate(e.target.value)} required/></label>
+        <label>Valor aplicado<input type="number" min="0.01" step="0.01" max={selectedDoc?.balance_amount} value={amount} onChange={e=>setAmount(e.target.value)} required/></label>
+        <label>Referencia<input value={reference} onChange={e=>setReference(e.target.value)} placeholder="Comprobante o transferencia"/></label>
+        <label className="document-description">Descripción<input value={description} onChange={e=>setDescription(e.target.value)} placeholder="Opcional"/></label>
+      </div>
+      {selectedDoc&&<p className="payment-balance-note">Saldo pendiente del documento: <strong>{money(selectedDoc.balance_amount)}</strong></p>}
+      <div className="voucher-form-actions"><button className="primary-action" disabled={saving||!cashId||!docId||Number(amount)<=0||Number(amount)>Number(selectedDoc?.balance_amount??0)}>{saving?"Guardando…":"Registrar movimiento"}</button></div></form>
+    </section>}
+    <section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Movimientos registrados</h2><p>Recaudos y desembolsos aplicados</p></div><span className="period-label">{payments.length} REGISTROS</span></div>
+      {loading?<div className="table-empty">Cargando tesorería…</div>:payments.length===0?<div className="table-empty"><strong>No hay movimientos de tesorería</strong><p>Los cobros y pagos aparecerán aquí cuando se registren.</p></div>:<div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Fecha</th><th>Tipo</th><th>Tercero</th><th>Cuenta</th><th>Referencia</th><th>Valor</th><th>Comprobante</th></tr></thead><tbody>{payments.map(p=><tr key={p.id}><td>{new Date(`${p.payment_date}T12:00:00`).toLocaleDateString("es-CO")}</td><td>{p.payment_type==="COLLECTION"?"Recaudo":"Pago"}</td><td>{p.third_party_name||"—"}</td><td>{p.cash_account_name}</td><td>{p.reference||"—"}</td><td>{money(p.amount)}</td><td>#{p.voucher_number}</td></tr>)}</tbody></table></div>}
+    </section>
+  </section>;
+}
+
 function App() {
   const [active, setActive] = useState("Resumen");
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -443,7 +621,7 @@ function App() {
         </header>
 
         <div className="content">
-          {active === "Plan de cuentas" ? <AccountTemplatePage /> : (active === "Comprobantes" || active === "Movimientos") ? <VouchersPage token={token ?? ""} /> : active !== "Resumen" ? (
+          {active === "Plan de cuentas" ? <AccountTemplatePage /> : (active === "Comprobantes" || active === "Movimientos") ? <VouchersPage token={token ?? ""} /> : active === "Terceros" ? <ThirdPartiesPage token={token ?? ""} /> : active === "Cuentas por cobrar" ? <FinancialDocumentsPage token={token ?? ""} type="RECEIVABLE" /> : active === "Cuentas por pagar" ? <FinancialDocumentsPage token={token ?? ""} type="PAYABLE" /> : active === "Caja y bancos" ? <PaymentsPage token={token ?? ""} /> : active !== "Resumen" ? (
             <section className="module-placeholder">
               <div className="eyebrow"><span className="live-dot" /> AQUACONTA</div>
               <h1>{active}</h1>
