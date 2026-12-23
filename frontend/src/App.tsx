@@ -773,12 +773,16 @@ function SharedExpensesPage({token}:{token:string}){
 
 type BudgetRow={id:string;name:string;year:number;status:string;line_count:number;annual_budget:string};
 type BudgetDraftLine={account_id:string;month:string;amount:string;cycle_external_id:string};
+
+type BudgetPerformanceLine={id:string;month:number;account_code:string;account_name:string;nature:string;cycle_external_id:string|null;budget_amount:string;actual_amount:string;variance:string};
 function BudgetsPage({token}:{token:string}){
   const [budgets,setBudgets]=useState<BudgetRow[]>([]);const [accounts,setAccounts]=useState<LedgerAccount[]>([]);
   const [showForm,setShowForm]=useState(false);const [name,setName]=useState("Presupuesto anual");const [year,setYear]=useState(String(new Date().getFullYear()));
   const [lines,setLines]=useState<BudgetDraftLine[]>([{account_id:"",month:"1",amount:"",cycle_external_id:""}]);
+  const [selectedBudget,setSelectedBudget]=useState("");const [performance,setPerformance]=useState<BudgetPerformanceLine[]>([]);const [performanceName,setPerformanceName]=useState("");
   const [loading,setLoading]=useState(true);const [saving,setSaving]=useState(false);const [error,setError]=useState("");const [notice,setNotice]=useState("");
   const money=(value:string|number)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value||0));
+  const monthNames=["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
   async function load(){
     try{
       const headers={Authorization:"Bearer "+token};
@@ -815,7 +819,14 @@ function BudgetsPage({token}:{token:string}){
       setNotice("Presupuesto activado.");await load();
     }catch(reason){setError(reason instanceof Error?reason.message:"Error al activar.");}
   }
-  const monthNames=["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
+  async function openPerformance(budget:BudgetRow){
+    setError("");setSelectedBudget(budget.id);setPerformanceName(budget.name);
+    try{
+      const response=await fetch(import.meta.env.VITE_API_URL+"/api/v1/budgets/"+budget.id+"/performance",{headers:{Authorization:"Bearer "+token}});
+      const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible calcular la ejecución.");
+      setPerformance(data.lines);
+    }catch(reason){setError(reason instanceof Error?reason.message:"Error al calcular ejecución.");}
+  }
   return <section className="vouchers-page">
     <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> PLANIFICACIÓN</div><h1>Presupuestos</h1><p className="subtitle">Planea ingresos, costos y gastos por mes y, cuando corresponda, por ciclo.</p></div><button className="primary-action" onClick={()=>setShowForm(!showForm)}>{showForm?"Cancelar":"+ Nuevo presupuesto"}</button></div>
     {notice&&<div className="success-message">{notice}</div>}{error&&<div className="inline-error">{error}</div>}
@@ -833,8 +844,11 @@ function BudgetsPage({token}:{token:string}){
       </form>
     </section>}
     <section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Presupuestos registrados</h2><p>Planificación anual y mensual</p></div><span className="period-label">{budgets.length} REGISTROS</span></div>
-      {loading?<div className="table-empty">Cargando presupuestos…</div>:budgets.length===0?<div className="table-empty"><strong>No hay presupuestos creados</strong><p>Registra tu primer presupuesto para comenzar a comparar lo planeado con lo ejecutado.</p></div>:<div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Nombre</th><th>Año</th><th>Líneas</th><th>Valor presupuestado</th><th>Estado</th><th>Acción</th></tr></thead><tbody>{budgets.map(b=><tr key={b.id}><td>{b.name}</td><td>{b.year}</td><td>{b.line_count}</td><td>{money(b.annual_budget)}</td><td><span className={b.status==="ACTIVE"?"posted-tag":"nature-tag"}>{b.status==="ACTIVE"?"Activo":b.status==="DRAFT"?"Borrador":"Cerrado"}</span></td><td>{b.status==="DRAFT"&&<button className="secondary-action" onClick={()=>activate(b.id)}>Activar</button>}</td></tr>)}</tbody></table></div>}
+      {loading?<div className="table-empty">Cargando presupuestos…</div>:budgets.length===0?<div className="table-empty"><strong>No hay presupuestos creados</strong><p>Registra tu primer presupuesto para comenzar a comparar lo planeado con lo ejecutado.</p></div>:<div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Nombre</th><th>Año</th><th>Líneas</th><th>Valor presupuestado</th><th>Estado</th><th>Acción</th></tr></thead><tbody>{budgets.map(b=><tr key={b.id}><td>{b.name}</td><td>{b.year}</td><td>{b.line_count}</td><td>{money(b.annual_budget)}</td><td><span className={b.status==="ACTIVE"?"posted-tag":"nature-tag"}>{b.status==="ACTIVE"?"Activo":b.status==="DRAFT"?"Borrador":"Cerrado"}</span></td><td><button className="secondary-action" onClick={()=>openPerformance(b)}>Ejecución</button> {b.status==="DRAFT"&&<button className="secondary-action" onClick={()=>activate(b.id)}>Activar</button>}</td></tr>)}</tbody></table></div>}
     </section>
+    {selectedBudget&&<section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Ejecución · {performanceName}</h2><p>Presupuesto frente a valores contabilizados</p></div><button className="secondary-action" onClick={()=>setSelectedBudget("")}>Cerrar</button></div>
+      {performance.length===0?<div className="table-empty">No hay líneas presupuestadas.</div>:<div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Mes</th><th>Cuenta</th><th>Ciclo</th><th>Presupuesto</th><th>Real contabilizado</th><th>Variación</th></tr></thead><tbody>{performance.map(line=><tr key={line.id}><td>{monthNames[line.month-1]}</td><td>{line.account_code} · {line.account_name}</td><td>{line.cycle_external_id??"General"}</td><td>{money(line.budget_amount)}</td><td>{money(line.actual_amount)}</td><td className={Number(line.variance)<0?"unbalanced":"balanced"}>{money(line.variance)}</td></tr>)}</tbody></table></div>}
+    </section>}
   </section>;
 }
 
