@@ -1024,6 +1024,125 @@ def list_payments(
     return {"payments": rows}
 
 
+
+@app.get("/api/v1/reports/dashboard", tags=["reports"])
+def dashboard_report(
+    year: int,
+    month: int,
+    identity: dict[str, str] = Depends(current_identity),
+) -> dict[str, Any]:
+    if not 2000 <= year <= 2200 or not 1 <= month <= 12:
+        raise HTTPException(status_code=422, detail="Invalid reporting period")
+    period_month = date(year,month,1)
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT account_nature,
+                           COALESCE(SUM(CASE WHEN account_nature='INCOME' THEN total_credit-total_debit ELSE 0 END),0)::numeric(18,2) AS income,
+                           COALESCE(SUM(CASE WHEN account_nature='COST' THEN total_debit-total_credit ELSE 0 END),0)::numeric(18,2) AS production_cost,
+                           COALESCE(SUM(CASE WHEN account_nature='EXPENSE' THEN total_debit-total_credit ELSE 0 END),0)::numeric(18,2) AS operating_expenses
+                    FROM v_monthly_account_balances
+                    WHERE business_id=%s AND period_month=%s
+                    GROUP BY account_nature
+                    """,
+                    (identity["business_id"],period_month),
+                )
+                nature_rows = cursor.fetchall()
+                totals = {"income":Decimal("0.00"),"production_cost":Decimal("0.00"),"operating_expenses":Decimal("0.00")}
+                for row in nature_rows:
+                    totals["income"] += row["income"]
+                    totals["production_cost"] += row["production_cost"]
+                    totals["operating_expenses"] += row["operating_expenses"]
+                cursor.execute(
+                    """
+                    SELECT COALESCE(cash_collections,0)::numeric(18,2) AS cash_collections,
+                           COALESCE(cash_disbursements,0)::numeric(18,2) AS cash_disbursements,
+                           COALESCE(net_cash_flow,0)::numeric(18,2) AS net_cash_flow
+                    FROM v_monthly_cash_flow
+                    WHERE business_id=%s AND period_month=%s
+                    """,
+                    (identity["business_id"],period_month),
+                )
+                cash_flow = cursor.fetchone() or {
+                    "cash_collections":Decimal("0.00"),
+                    "cash_disbursements":Decimal("0.00"),
+                    "net_cash_flow":Decimal("0.00"),
+                }
+                cursor.execute(
+                    """
+                    SELECT ca.id,ca.account_type,ca.name,
+                           COALESCE(SUM(jl.debit-jl.credit),0)::numeric(18,2) AS balance
+                    FROM cash_accounts ca
+                    LEFT JOIN journal_lines jl ON jl.account_id=ca.ledger_account_id
+                    LEFT JOIN vouchers v ON v.id=jl.voucher_id AND v.status='POSTED'
+                    WHERE ca.business_id=%s AND ca.is_active=TRUE
+                    GROUP BY ca.id,ca.account_type,ca.name
+                    ORDER BY ca.account_type,ca.name
+                    """,
+                    (identity["business_id"],),
+                )
+                cash_accounts = cursor.fetchall()
+                cursor.execute(
+                    """
+                    SELECT cycle_external_id,period_month,income,production_cost,
+                           operating_expenses,operating_result
+                    FROM v_cycle_monthly_results
+                    WHERE business_id=%s AND period_month=%s
+                    ORDER BY cycle_external_id
+                    """,
+                    (identity["business_id"],period_month),
+                )
+                cycle_results = cursor.fetchall()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Could not calculate financial dashboard") from exc
+
+    operating_result = totals["income"]-totals["production_cost"]-totals["operating_expenses"]
+    has_activity = bool(nature_rows) or bool(cash_accounts and any(row["balance"] for row in cash_accounts))
+    return {
+        "period": {"year":year,"month":month,"date":period_month.isoformat()},
+        "has_activity":has_activity,
+        "income":str(totals["income"]),
+        "production_cost":str(totals["production_cost"]),
+        "operating_expenses":str(totals["operating_expenses"]),
+        "operating_result":str(operating_result),
+        "cash_collections":str(cash_flow["cash_collections"]),
+        "cash_disbursements":str(cash_flow["cash_disbursements"]),
+        "net_cash_flow":str(cash_flow["net_cash_flow"]),
+        "cash_accounts":[{**row,"balance":str(row["balance"])} for row in cash_accounts],
+        "cycle_results":[{**row,"income":str(row["income"]),"production_cost":str(row["production_cost"]),"operating_expenses":str(row["operating_expenses"]),"operating_result":str(row["operating_result"])} for row in cycle_results],
+    }
+
+
+@app.get("/api/v1/reports/cycles", tags=["reports"])
+def cycle_results_report(
+    year: int | None = None,
+    month: int | None = None,
+    identity: dict[str, str] = Depends(current_identity),
+) -> dict[str, Any]:
+    if month is not None and not 1 <= month <= 12:
+        raise HTTPException(status_code=422, detail="Month must be between 1 and 12")
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT cycle_external_id,period_month,income,production_cost,operating_expenses,operating_result
+                    FROM v_cycle_monthly_results
+                    WHERE business_id=%s
+                      AND (%s IS NULL OR EXTRACT(YEAR FROM period_month)=%s)
+                      AND (%s IS NULL OR EXTRACT(MONTH FROM period_month)=%s)
+                    ORDER BY period_month DESC,cycle_external_id
+                    """,
+                    (identity["business_id"],year,year,month,month),
+                )
+                rows=cursor.fetchall()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Could not load cycle financial results") from exc
+    return {"cycle_results":rows}
+
+
 @app.get("/api/v1/system", tags=["system"])
 def system_info() -> dict[str, str]:
     return {
