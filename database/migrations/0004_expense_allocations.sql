@@ -68,5 +68,35 @@ END;
 $$ LANGUAGE plpgsql;
 DROP TRIGGER IF EXISTS trg_expense_allocation_immutable ON expense_allocations;
 CREATE TRIGGER trg_expense_allocation_immutable
- BEFORE UPDATE OR DELETE ON expense_allocations
+ BEFORE INSERT OR UPDATE OR DELETE ON expense_allocations
  FOR EACH ROW EXECUTE FUNCTION prevent_posted_allocation_mutation();
+
+CREATE OR REPLACE FUNCTION prevent_posted_allocation_batch_mutation() RETURNS trigger AS $$
+BEGIN
+ IF OLD.status = 'POSTED' THEN
+   IF TG_OP = 'DELETE' THEN
+     RAISE EXCEPTION 'Posted expense allocation batches cannot be deleted';
+   END IF;
+   IF NEW.status = 'REPLACED'
+      AND NEW.id = OLD.id
+      AND NEW.business_id = OLD.business_id
+      AND NEW.source_record_id = OLD.source_record_id
+      AND NEW.total_amount = OLD.total_amount
+      AND NEW.method = OLD.method
+      AND NEW.cycle_count = OLD.cycle_count
+      AND NEW.supersedes_batch_id IS NOT DISTINCT FROM OLD.supersedes_batch_id
+      AND NEW.created_by IS NOT DISTINCT FROM OLD.created_by
+      AND NEW.created_at = OLD.created_at
+      AND NEW.posted_at = OLD.posted_at THEN
+     RETURN NEW;
+   END IF;
+   RAISE EXCEPTION 'Posted expense allocation batches are immutable';
+ END IF;
+ IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+ RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS trg_expense_allocation_batch_immutable ON expense_allocation_batches;
+CREATE TRIGGER trg_expense_allocation_batch_immutable
+ BEFORE UPDATE OR DELETE ON expense_allocation_batches
+ FOR EACH ROW EXECUTE FUNCTION prevent_posted_allocation_batch_mutation();
