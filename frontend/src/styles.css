@@ -110,3 +110,16 @@ h1,h2,p{margin-top:0}h1{font:700 27px Manrope,sans-serif;letter-spacing:-.8px;ma
 .sync-entities strong{color:#a4d7b2;font-size:10px}
 .cycle-table{min-width:1050px}
 @media(max-width:760px){.sync-summary{grid-template-columns:1fr}.sync-summary strong{font-size:10px}}
+
+.cycle-detail-panel{margin-top:16px;min-height:0}
+.cycle-finance-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:17px}
+.cycle-finance-card{padding:14px;border:1px solid #2a4031;background:#0d1912;border-radius:9px;min-width:0}
+.cycle-finance-card>strong{display:block;font:700 11px Manrope,sans-serif;color:#cce0d1;margin-bottom:14px}
+.cycle-finance-card>div{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid #203228}
+.cycle-finance-card>div span{font-size:9px;color:#7f9687}.cycle-finance-card>div b{font-size:9px;color:#c4d7c9;text-align:right}
+.cycle-finance-card .cycle-result{border:0;border-top:1px solid #34513d;margin-top:4px;padding-top:12px}
+.cycle-finance-card .cycle-result span,.cycle-finance-card .cycle-result b{color:#9cdaad;font-weight:700}
+.cycle-finance-card p{font-size:10px;line-height:1.6;color:#82998b}
+.projection-card{background:linear-gradient(150deg,#14281d,#101d17);border-color:#355541}
+.cycle-table{min-width:1180px}
+@media(max-width:950px){.cycle-finance-grid{grid-template-columns:1fr}.cycle-finance-card{padding:13px}}
