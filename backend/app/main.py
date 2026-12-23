@@ -2754,7 +2754,7 @@ class SimpleLoanInput(BaseModel):
     principal_amount: Decimal = Field(gt=0)
     annual_interest_rate: Decimal = Field(default=Decimal("0"),ge=0,le=100)
     start_date: date
-    maturity_date: date | None = None
+    maturity_date: date
     cash_location: Literal["CASH","BANK"] = "BANK"
 
 
@@ -2984,7 +2984,7 @@ def get_simple_loan_detail(loan_id: UUID,identity: dict[str,str] = Depends(curre
         maturity=loan["maturity_date"]
         # Re-amortize the current capital over the remaining monthly due dates.
         next_month=(today.year*12+today.month) - (start.year*12+start.month)
-        next_month=max(1,next_month+1)
+        next_month=max(1,next_month if today.day<=start.day else next_month+1)
         total_months=(maturity.year-start.year)*12+(maturity.month-start.month)
         periods=max(0,total_months-next_month+1)
         if periods:
