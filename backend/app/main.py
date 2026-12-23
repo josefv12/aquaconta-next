@@ -2505,6 +2505,7 @@ def simple_finance_categories(identity: dict[str, str] = Depends(current_identit
 
 @app.post("/api/v1/finance/categories", tags=["simple-finance"], status_code=201)
 def create_simple_finance_category(request: SimpleCategoryRequest, identity: dict[str, str] = Depends(current_identity)) -> dict[str, Any]:
+    require_write_role(identity)
     try:
         with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
@@ -2551,6 +2552,7 @@ def list_simple_finance_transactions(
 
 @app.post("/api/v1/finance/transactions", tags=["simple-finance"], status_code=201)
 def create_simple_finance_transaction(request: SimpleTransactionRequest, identity: dict[str, str] = Depends(current_identity)) -> dict[str, Any]:
+    require_write_role(identity)
     if request.due_date and request.due_date < request.transaction_date:
         raise HTTPException(status_code=422, detail="La fecha de vencimiento no puede ser anterior a la operación")
     amount = quantized_money(request.amount)
@@ -2589,6 +2591,7 @@ def settle_simple_finance_transaction(
     request: SimpleSettlementRequest,
     identity: dict[str, str] = Depends(current_identity),
 ) -> dict[str, Any]:
+    require_write_role(identity)
     amount = quantized_money(request.amount)
     try:
         with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
@@ -2797,6 +2800,7 @@ def update_simple_cash_account(
     request: SimpleCashAccountRequest,
     identity: dict[str,str] = Depends(current_identity),
 ) -> dict[str,Any]:
+    require_write_role(identity)
     try:
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
@@ -2854,6 +2858,7 @@ def list_simple_budgets(identity: dict[str,str] = Depends(current_identity)) -> 
 
 @app.post("/api/v1/finance/budgets", tags=["simple-finance"],status_code=201)
 def create_simple_budget(request: SimpleBudgetInput,identity: dict[str,str] = Depends(current_identity)) -> dict[str,Any]:
+    require_write_role(identity)
     try:
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
@@ -2914,6 +2919,7 @@ def list_simple_loans(identity: dict[str,str] = Depends(current_identity)) -> di
 
 @app.post("/api/v1/finance/loans",tags=["simple-finance"],status_code=201)
 def create_simple_loan(request: SimpleLoanInput,identity: dict[str,str] = Depends(current_identity)) -> dict[str,Any]:
+    require_write_role(identity)
     if request.maturity_date and request.maturity_date < request.start_date:
         raise HTTPException(status_code=422,detail="El vencimiento no puede ser anterior al inicio")
     try:
@@ -2948,6 +2954,7 @@ def create_simple_loan(request: SimpleLoanInput,identity: dict[str,str] = Depend
 
 @app.post("/api/v1/finance/loans/{loan_id}/payments",tags=["simple-finance"],status_code=201)
 def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict[str,str] = Depends(current_identity)) -> dict[str,Any]:
+    require_write_role(identity)
     principal_amount=quantized_money(request.principal_amount)
     interest_amount=quantized_money(request.interest_amount)
     total_amount=quantized_money(principal_amount + interest_amount)
