@@ -2636,10 +2636,20 @@ def simple_finance_summary(
                 )
                 totals = cursor.fetchone()
                 cursor.execute(
-                    """SELECT cash_location,
-                         COALESCE(SUM(CASE WHEN movement_type='INCOME' THEN amount ELSE -amount END),0) AS balance
-                       FROM simple_cash_movements WHERE business_id=%s
-                       GROUP BY cash_location ORDER BY cash_location""",
+                    """INSERT INTO simple_cash_accounts(business_id,account_type,name)
+                       VALUES (%s,'CASH','Caja principal'),(%s,'BANK','Cuenta bancaria principal')
+                       ON CONFLICT (business_id,account_type) DO NOTHING""",
+                    (identity["business_id"], identity["business_id"]),
+                )
+                cursor.execute(
+                    """SELECT a.account_type AS cash_location,
+                         (a.opening_balance + COALESCE(SUM(CASE WHEN m.movement_type='INCOME' THEN m.amount
+                                                               WHEN m.movement_type='EXPENSE' THEN -m.amount ELSE 0 END),0))::numeric(18,2) AS balance
+                       FROM simple_cash_accounts a
+                       LEFT JOIN simple_cash_movements m ON m.business_id=a.business_id
+                         AND m.cash_location=a.account_type AND m.movement_date>=a.opening_date
+                       WHERE a.business_id=%s AND a.is_active=TRUE
+                       GROUP BY a.id,a.account_type,a.opening_balance ORDER BY a.account_type""",
                     (identity["business_id"],),
                 )
                 cash = cursor.fetchall()
@@ -2676,3 +2686,204 @@ def list_simple_cash_movements(
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail="No fue posible consultar caja y bancos") from exc
     return {"movements": rows}
+
+
+class SimpleCashAccountRequest(BaseModel):
+    opening_balance: Decimal = Field(ge=0)
+    opening_date: date
+    name: str = Field(min_length=2,max_length=100)
+
+
+class SimpleBudgetLineInput(BaseModel):
+    category_id: UUID
+    month: int = Field(ge=1,le=12)
+    amount: Decimal = Field(ge=0)
+    cycle_external_id: str | None = Field(default=None,max_length=100)
+
+
+class SimpleBudgetInput(BaseModel):
+    name: str = Field(min_length=2,max_length=160)
+    year: int = Field(ge=2000,le=2200)
+    lines: list[SimpleBudgetLineInput] = Field(min_length=1,max_length=500)
+
+
+class SimpleLoanInput(BaseModel):
+    lender_name: str = Field(min_length=2,max_length=180)
+    description: str = Field(min_length=3,max_length=240)
+    principal_amount: Decimal = Field(gt=0)
+    annual_interest_rate: Decimal = Field(default=Decimal("0"),ge=0,le=100)
+    start_date: date
+    maturity_date: date | None = None
+
+
+class SimpleLoanPaymentInput(BaseModel):
+    amount: Decimal = Field(gt=0)
+    payment_date: date
+    cash_location: Literal["CASH","BANK"]
+    description: str | None = Field(default=None,max_length=240)
+
+
+@app.get("/api/v1/finance/cash-accounts", tags=["simple-finance"])
+def get_simple_cash_accounts(identity: dict[str,str] = Depends(current_identity)) -> dict[str,Any]:
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """INSERT INTO simple_cash_accounts(business_id,account_type,name)
+                       VALUES (%s,'CASH','Caja principal'),(%s,'BANK','Cuenta bancaria principal')
+                       ON CONFLICT (business_id,account_type) DO NOTHING""",
+                    (identity["business_id"],identity["business_id"]),
+                )
+                cursor.execute(
+                    """SELECT id,account_type,name,opening_balance,opening_date
+                       FROM simple_cash_accounts WHERE business_id=%s AND is_active=TRUE ORDER BY account_type""",
+                    (identity["business_id"],),
+                )
+                rows=cursor.fetchall()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="No fue posible cargar las cuentas de dinero") from exc
+    return {"accounts":rows}
+
+
+@app.put("/api/v1/finance/cash-accounts/{account_type}", tags=["simple-finance"])
+def update_simple_cash_account(
+    account_type: Literal["CASH","BANK"],
+    request: SimpleCashAccountRequest,
+    identity: dict[str,str] = Depends(current_identity),
+) -> dict[str,Any]:
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """INSERT INTO simple_cash_accounts(business_id,account_type,name,opening_balance,opening_date)
+                       VALUES (%s,%s,%s,%s,%s)
+                       ON CONFLICT (business_id,account_type) DO UPDATE
+                       SET name=EXCLUDED.name,opening_balance=EXCLUDED.opening_balance,opening_date=EXCLUDED.opening_date
+                       RETURNING id,account_type,name,opening_balance,opening_date""",
+                    (identity["business_id"],account_type,request.name.strip(),quantized_money(request.opening_balance),request.opening_date),
+                )
+                row=cursor.fetchone()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="No fue posible guardar el saldo inicial") from exc
+    return {"account":row}
+
+
+@app.get("/api/v1/finance/budgets", tags=["simple-finance"])
+def list_simple_budgets(identity: dict[str,str] = Depends(current_identity)) -> dict[str,Any]:
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """SELECT b.id,b.name,b.year,
+                         COALESCE(jsonb_agg(jsonb_build_object('id',l.id,'category_id',l.category_id,
+                           'category_name',c.name,'month',l.month,'amount',l.amount,'cycle_external_id',l.cycle_external_id))
+                           FILTER (WHERE l.id IS NOT NULL),'[]'::jsonb) AS lines
+                       FROM simple_budgets b LEFT JOIN simple_budget_lines l ON l.budget_id=b.id
+                       LEFT JOIN financial_categories c ON c.id=l.category_id
+                       WHERE b.business_id=%s GROUP BY b.id ORDER BY b.year DESC,b.name""",
+                    (identity["business_id"],),
+                )
+                rows=cursor.fetchall()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="No fue posible consultar los presupuestos") from exc
+    return {"budgets":rows}
+
+
+@app.post("/api/v1/finance/budgets", tags=["simple-finance"],status_code=201)
+def create_simple_budget(request: SimpleBudgetInput,identity: dict[str,str] = Depends(current_identity)) -> dict[str,Any]:
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("INSERT INTO simple_budgets(business_id,name,year) VALUES (%s,%s,%s) RETURNING id,name,year",
+                               (identity["business_id"],request.name.strip(),request.year))
+                budget=cursor.fetchone()
+                for line in request.lines:
+                    cursor.execute(
+                        """SELECT id FROM financial_categories WHERE id=%s AND business_id=%s AND category_type='EXPENSE' AND is_active=TRUE""",
+                        (line.category_id,identity["business_id"]),
+                    )
+                    if not cursor.fetchone():
+                        raise HTTPException(status_code=422,detail="El presupuesto solo puede usar categorías de gastos de esta empresa")
+                    cursor.execute(
+                        """INSERT INTO simple_budget_lines(budget_id,category_id,month,amount,cycle_external_id)
+                           VALUES (%s,%s,%s,%s,%s)""",
+                        (budget["id"],line.category_id,line.month,quantized_money(line.amount),line.cycle_external_id),
+                    )
+    except HTTPException:
+        raise
+    except psycopg.errors.UniqueViolation as exc:
+        raise HTTPException(status_code=409,detail="Ya existe un presupuesto con ese nombre y año") from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="No fue posible guardar el presupuesto") from exc
+    return {"budget":budget}
+
+
+@app.get("/api/v1/finance/loans", tags=["simple-finance"])
+def list_simple_loans(identity: dict[str,str] = Depends(current_identity)) -> dict[str,Any]:
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """SELECT id,lender_name,description,principal_amount,annual_interest_rate,start_date,maturity_date,
+                              outstanding_balance,status
+                       FROM simple_loans WHERE business_id=%s ORDER BY start_date DESC""",
+                    (identity["business_id"],),
+                )
+                rows=cursor.fetchall()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="No fue posible consultar los préstamos") from exc
+    return {"loans":rows}
+
+
+@app.post("/api/v1/finance/loans",tags=["simple-finance"],status_code=201)
+def create_simple_loan(request: SimpleLoanInput,identity: dict[str,str] = Depends(current_identity)) -> dict[str,Any]:
+    if request.maturity_date and request.maturity_date < request.start_date:
+        raise HTTPException(status_code=422,detail="El vencimiento no puede ser anterior al inicio")
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """INSERT INTO simple_loans(business_id,lender_name,description,principal_amount,annual_interest_rate,
+                           start_date,maturity_date,outstanding_balance)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
+                       RETURNING id,lender_name,description,principal_amount,annual_interest_rate,start_date,maturity_date,outstanding_balance,status""",
+                    (identity["business_id"],request.lender_name.strip(),request.description.strip(),
+                     quantized_money(request.principal_amount),request.annual_interest_rate,request.start_date,
+                     request.maturity_date,quantized_money(request.principal_amount)),
+                )
+                row=cursor.fetchone()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="No fue posible guardar el préstamo") from exc
+    return {"loan":row}
+
+
+@app.post("/api/v1/finance/loans/{loan_id}/payments",tags=["simple-finance"],status_code=201)
+def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict[str,str] = Depends(current_identity)) -> dict[str,Any]:
+    amount=quantized_money(request.amount)
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT id,outstanding_balance,status,description FROM simple_loans WHERE id=%s AND business_id=%s FOR UPDATE",
+                               (loan_id,identity["business_id"]))
+                loan=cursor.fetchone()
+                if not loan: raise HTTPException(status_code=404,detail="Préstamo no encontrado")
+                if loan["status"]=="PAID" or amount>loan["outstanding_balance"]:
+                    raise HTTPException(status_code=422,detail="El pago supera el saldo pendiente o el préstamo ya está pagado")
+                balance=quantized_money(loan["outstanding_balance"]-amount)
+                cursor.execute("UPDATE simple_loans SET outstanding_balance=%s,status=%s WHERE id=%s",
+                               (balance,"PAID" if balance==0 else "ACTIVE",loan_id))
+                cursor.execute(
+                    """INSERT INTO simple_loan_payments(loan_id,amount,payment_date,cash_location,description)
+                       VALUES (%s,%s,%s,%s,%s)""",
+                    (loan_id,amount,request.payment_date,request.cash_location,request.description or "Pago de préstamo"),
+                )
+                cursor.execute(
+                    """INSERT INTO simple_cash_movements(business_id,movement_type,cash_location,amount,movement_date,description)
+                       VALUES (%s,'EXPENSE',%s,%s,%s,%s)""",
+                    (identity["business_id"],request.cash_location,amount,request.payment_date,request.description or "Pago de préstamo"),
+                )
+    except HTTPException:
+        raise
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="No fue posible registrar el pago del préstamo") from exc
+    return {"outstanding_balance":str(balance),"status":"PAID" if balance==0 else "ACTIVE"}
