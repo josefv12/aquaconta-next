@@ -6,7 +6,7 @@ import re
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 import bcrypt
@@ -189,6 +189,7 @@ def setup_owner(request: SetupRequest) -> dict[str, Any]:
                     (f"local:{email}", email, full_name, password_hash),
                 )
                 user_id = cursor.fetchone()["id"]
+                cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)", (str(user_id),str(uuid4())))
 
                 cursor.execute(
                     "INSERT INTO businesses(name,currency,timezone) VALUES (%s,'COP','America/Bogota') RETURNING id",
@@ -425,6 +426,7 @@ def create_third_party(
     try:
         with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
+                cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)", (identity["user_id"],str(uuid4())))
                 cursor.execute(
                     """
                     INSERT INTO third_parties(
@@ -517,6 +519,7 @@ def create_voucher(
     try:
         with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
+                cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)", (identity["user_id"],str(uuid4())))
                 cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (identity["business_id"],))
                 cursor.execute(
                     """
