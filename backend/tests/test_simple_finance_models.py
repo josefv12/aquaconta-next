@@ -157,12 +157,37 @@ def test_loan_rejects_invalid_principal_and_interest_rate():
 
 def test_loan_payment_requires_positive_amount_and_cash_or_bank():
     payment = SimpleLoanPaymentInput(
-        amount=Decimal("250000"),
+        principal_amount=Decimal("250000"),
+        interest_amount=Decimal("15000"),
+        payment_date=date(2026, 12, 22),
+        cash_location="CASH",
+    )
+    interest_only = SimpleLoanPaymentInput(
+        principal_amount=Decimal("0"),
+        interest_amount=Decimal("15000"),
         payment_date=date(2026, 12, 22),
         cash_location="CASH",
     )
 
     assert payment.cash_location == "CASH"
+    assert payment.interest_amount == Decimal("15000")
+    assert interest_only.principal_amount == Decimal("0")
+
+    with pytest.raises(ValidationError):
+        SimpleLoanPaymentInput(
+            principal_amount=Decimal("250000"),
+            interest_amount=Decimal("-1"),
+            payment_date=date(2026, 12, 22),
+            cash_location="CASH",
+        )
+
+    with pytest.raises(ValidationError):
+        SimpleLoanPaymentInput(
+            principal_amount=Decimal("0"),
+            interest_amount=Decimal("0"),
+            payment_date=date(2026, 12, 22),
+            cash_location="CASH",
+        )
 
     with pytest.raises(ValidationError):
         SimpleLoanPaymentInput(
