@@ -228,7 +228,7 @@ function AuthPage({ onAuthenticated }: { onAuthenticated: (session: AuthSession)
 type LedgerAccount = { id: string; code: string; name: string; nature: string; allow_posting: boolean };
 type VoucherRow = {
   id: string; voucher_number: number; voucher_type: string; voucher_date: string;
-  description: string; status: string; total_amount: string; line_count: number;
+  description: string; status: string; total_amount: string; line_count: number; is_reversed?: boolean;
 };
 type VoucherLineDraft = { account_id: string; debit: string; credit: string; description: string; cycle_external_id: string };
 
@@ -274,6 +274,17 @@ function VouchersPage({ token }: { token: string }) {
 
   function updateLine(index: number, field: keyof VoucherLineDraft, value: string) {
     setLines(current => current.map((line, i) => i === index ? { ...line, [field]: value } : line));
+  }
+
+  async function reverseVoucher(id:string){
+    if(!window.confirm("¿Deseas crear un comprobante de reversión? El original permanecerá intacto."))return;
+    setError("");setSuccess("");
+    try{
+      const response=await fetch(import.meta.env.VITE_API_URL+"/api/v1/vouchers/"+id+"/reverse",{method:"POST",headers:{Authorization:"Bearer "+token}});
+      const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible revertir el comprobante.");
+      setSuccess("Se creó el comprobante de reversión No. "+data.voucher_number+".");
+      await load();
+    }catch(reason){setError(reason instanceof Error?reason.message:"Error al revertir.");}
   }
 
   async function saveVoucher(event: FormEvent<HTMLFormElement>) {
@@ -356,7 +367,7 @@ function VouchersPage({ token }: { token: string }) {
       </section>}
       <section className="panel vouchers-list-panel">
         <div className="panel-heading"><div><h2>Historial de comprobantes</h2><p>Movimientos contabilizados en tu empresa</p></div><span className="period-label">{vouchers.length} REGISTROS</span></div>
-        {loading ? <div className="table-empty">Cargando comprobantes…</div> : vouchers.length === 0 ? <div className="table-empty"><BookOpen size={24}/><strong>No hay comprobantes registrados</strong><p>Al registrar tu primera operación aparecerá aquí.</p></div> : <div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Número</th><th>Fecha</th><th>Tipo</th><th>Concepto</th><th>Líneas</th><th>Valor</th><th>Estado</th></tr></thead><tbody>{vouchers.map(voucher => <tr key={voucher.id}><td className="account-code">#{voucher.voucher_number}</td><td>{new Date(`${voucher.voucher_date}T12:00:00`).toLocaleDateString("es-CO")}</td><td>{voucher.voucher_type}</td><td>{voucher.description}</td><td>{voucher.line_count}</td><td>{currency(voucher.total_amount)}</td><td><span className="posted-tag">Contabilizado</span></td></tr>)}</tbody></table></div>}
+        {loading ? <div className="table-empty">Cargando comprobantes…</div> : vouchers.length === 0 ? <div className="table-empty"><BookOpen size={24}/><strong>No hay comprobantes registrados</strong><p>Al registrar tu primera operación aparecerá aquí.</p></div> : <div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Número</th><th>Fecha</th><th>Tipo</th><th>Concepto</th><th>Líneas</th><th>Valor</th><th>Estado</th><th>Acción</th></tr></thead><tbody>{vouchers.map(voucher => <tr key={voucher.id}><td className="account-code">#{voucher.voucher_number}</td><td>{new Date(`${voucher.voucher_date}T12:00:00`).toLocaleDateString("es-CO")}</td><td>{voucher.voucher_type}</td><td>{voucher.description}</td><td>{voucher.line_count}</td><td>{currency(voucher.total_amount)}</td><td><span className="posted-tag">{voucher.is_reversed?"Revertido":"Contabilizado"}</span></td><td>{voucher.voucher_type!=="REVERSAL"&&!voucher.is_reversed&&<button className="secondary-action" onClick={()=>reverseVoucher(voucher.id)}>Revertir</button>}</td></tr>)}</tbody></table></div>}
       </section>
     </section>
   );
