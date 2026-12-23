@@ -138,6 +138,16 @@ def test_loan_rejects_invalid_principal_and_interest_rate():
     )
 
     assert valid.annual_interest_rate == Decimal("18.5")
+    assert valid.cash_location == "BANK"
+
+    cash_loan = SimpleLoanInput(
+        lender_name="Cooperativa",
+        description="Capital de trabajo",
+        principal_amount=Decimal("5000000"),
+        start_date=date(2026, 12, 1),
+        cash_location="CASH",
+    )
+    assert cash_loan.cash_location == "CASH"
 
     with pytest.raises(ValidationError):
         SimpleLoanInput(
@@ -310,3 +320,15 @@ def test_direct_cycle_expense_is_not_allocated_as_shared():
     ]
 
     assert cycles_active_for_expense(expense, lots) == []
+
+
+
+def test_loan_rejects_unknown_disbursement_location():
+    with pytest.raises(ValidationError):
+        SimpleLoanInput(
+            lender_name="Banco",
+            description="Capital de trabajo",
+            principal_amount=Decimal("1000000"),
+            start_date=date(2026, 12, 1),
+            cash_location="CARD",
+        )
