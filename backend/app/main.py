@@ -1411,11 +1411,34 @@ def cycle_financial_summary(
                     (identity["business_id"],),
                 )
                 cost_snapshots={row["source_external_id"]:row["payload"] for row in cursor.fetchall()}
+                cursor.execute(
+                    """
+                    SELECT a.cycle_external_id,
+                           date_trunc('month',(r.payload->>'fecha')::date)::date AS period_month,
+                           SUM(a.amount)::numeric(18,2) AS allocated_amount
+                    FROM expense_allocations a
+                    JOIN expense_allocation_batches b ON b.id=a.batch_id
+                    JOIN integration_source_records r ON r.id=b.source_record_id
+                    WHERE b.business_id=%s AND b.status='POSTED'
+                      AND r.source_system='BIOFLOC_ERP' AND r.source_entity='expenses'
+                      AND (r.payload->>'fecha')::date<=%s
+                    GROUP BY a.cycle_external_id,date_trunc('month',(r.payload->>'fecha')::date)::date
+                    """,
+                    (identity["business_id"],period_month),
+                )
+                allocation_rows=cursor.fetchall()
     except psycopg.Error as exc:
         raise HTTPException(status_code=503,detail="Could not calculate cycle financial summaries") from exc
 
     actual_by_cycle:dict[str,dict[str,Decimal]]={}
     monthly_by_cycle:dict[str,dict[str,Decimal]]={}
+    allocated_by_cycle:dict[str,Decimal]={}
+    monthly_allocated_by_cycle:dict[str,Decimal]={}
+    for allocation in allocation_rows:
+        code=allocation["cycle_external_id"]
+        allocated_by_cycle[code]=allocated_by_cycle.get(code,Decimal("0.00"))+allocation["allocated_amount"]
+        if allocation["period_month"]==period_month:
+            monthly_allocated_by_cycle[code]=monthly_allocated_by_cycle.get(code,Decimal("0.00"))+allocation["allocated_amount"]
     for row in financial_rows:
         code=row["cycle_external_id"]
         values=actual_by_cycle.setdefault(code,{"income":Decimal("0.00"),"production_cost":Decimal("0.00"),"operating_expenses":Decimal("0.00"),"operating_result":Decimal("0.00")})
@@ -1430,13 +1453,15 @@ def cycle_financial_summary(
         code=str(lot.get("codigo") or row["source_external_id"])
         accumulated=actual_by_cycle.get(code,{"income":Decimal("0.00"),"production_cost":Decimal("0.00"),"operating_expenses":Decimal("0.00"),"operating_result":Decimal("0.00")})
         monthly=monthly_by_cycle.get(code,{"income":Decimal("0.00"),"production_cost":Decimal("0.00"),"operating_expenses":Decimal("0.00"),"operating_result":Decimal("0.00")})
+        accumulated_allocated=allocated_by_cycle.get(code,Decimal("0.00"))
+        monthly_allocated=monthly_allocated_by_cycle.get(code,Decimal("0.00"))
         projection=projections.get(code)
         direct_cost=cost_snapshots.get(row["source_external_id"],{})
         projected=None
         if projection:
             expected_revenue=projection["expected_harvest_kg"]*projection["expected_sale_price_kg"]
             remaining_cost=sum((projection[key] for key in ("remaining_feed_cost","remaining_biofloc_cost","remaining_labor_cost","remaining_other_cost")),Decimal("0.00"))
-            projected_result=accumulated["operating_result"]+expected_revenue-remaining_cost
+            projected_result=accumulated["operating_result"]-accumulated_allocated+expected_revenue-remaining_cost
             projected={
                 "projected_harvest_date":projection["projected_harvest_date"],
                 "expected_harvest_kg":str(projection["expected_harvest_kg"]),
@@ -1453,8 +1478,8 @@ def cycle_financial_summary(
         result.append({
             "cycle_external_id":code,
             "lot":lot,
-            "accumulated":{key:str(value) for key,value in accumulated.items()},
-            "monthly":{key:str(value) for key,value in monthly.items()},
+            "accumulated":{**{key:str(value) for key,value in accumulated.items()},"allocated_shared_expenses":str(accumulated_allocated),"result_after_shared_allocations":str(accumulated["operating_result"]-accumulated_allocated)},
+            "monthly":{**{key:str(value) for key,value in monthly.items()},"allocated_shared_expenses":str(monthly_allocated),"result_after_shared_allocations":str(monthly["operating_result"]-monthly_allocated)},
             "projected":projected,
             "biofloc_direct_cost":str(direct_cost.get("costo_directo_lote","0")),
             "biofloc_unallocated_tank_cost":str(direct_cost.get("costos_estanque_no_asignados","0")),
