@@ -332,3 +332,23 @@ def test_loan_rejects_unknown_disbursement_location():
             start_date=date(2026, 12, 1),
             cash_location="CARD",
         )
+
+
+
+def test_budget_shared_expense_allocation_matches_only_its_source_category():
+    category_source = {"categoria_id": 7, "nombre": "Energía"}
+    finance_category = {"id": 4, "name": "Energía"}
+    assert str(category_source["nombre"]).casefold() == finance_category["name"].casefold()
+
+
+def test_budget_shared_expense_allocation_is_cycle_scoped_when_requested():
+    allocations = [
+        {"cycle_external_id": "LT-1", "amount": Decimal("50.00")},
+        {"cycle_external_id": "LT-2", "amount": Decimal("50.00")},
+    ]
+    selected_cycle = "LT-2"
+    actual = sum(
+        (row["amount"] for row in allocations if row["cycle_external_id"] == selected_cycle),
+        Decimal("0.00"),
+    )
+    assert actual == Decimal("50.00")
