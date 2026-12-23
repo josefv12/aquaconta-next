@@ -2360,6 +2360,52 @@ def close_accounting_period(year:int,month:int,identity:dict[str,str]=Depends(cu
     return {"status":"CLOSED","year":str(year),"month":str(month)}
 
 
+
+@app.get("/api/v1/budgets/{budget_id}/performance",tags=["reports"])
+def budget_performance(budget_id:UUID,identity:dict[str,str]=Depends(current_identity))->dict[str,Any]:
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT id,name,year,status FROM budgets WHERE id=%s AND business_id=%s",(budget_id,identity["business_id"]))
+                budget=cursor.fetchone()
+                if not budget:
+                    raise HTTPException(status_code=404,detail="Budget not found")
+                cursor.execute(
+                    """
+                    SELECT bl.id,bl.month,bl.amount,bl.cycle_external_id,
+                           ca.code AS account_code,ca.name AS account_name,ca.nature,
+                           COALESCE(SUM(CASE
+                             WHEN ca.nature IN ('ASSET','COST','EXPENSE') THEN fl.debit-fl.credit
+                             ELSE fl.credit-fl.debit
+                           END),0)::numeric(18,2) AS actual_amount
+                    FROM budget_lines bl
+                    JOIN chart_accounts ca ON ca.id=bl.account_id
+                    LEFT JOIN v_financial_ledger fl
+                      ON fl.business_id=%s AND fl.account_id=bl.account_id
+                     AND fl.period_month=make_date(%s,bl.month,1)
+                     AND (bl.cycle_external_id IS NULL OR fl.cycle_external_id=bl.cycle_external_id)
+                    WHERE bl.budget_id=%s
+                    GROUP BY bl.id,ca.code,ca.name,ca.nature
+                    ORDER BY bl.month,ca.code
+                    """,
+                    (identity["business_id"],budget["year"],budget_id),
+                )
+                rows=cursor.fetchall()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="Could not calculate budget performance") from exc
+    lines=[]
+    for row in rows:
+        budget_amount=row["amount"]
+        actual_amount=row["actual_amount"]
+        lines.append({
+            **row,
+            "budget_amount":str(budget_amount),
+            "actual_amount":str(actual_amount),
+            "variance":str(budget_amount-actual_amount),
+        })
+    return {"budget":budget,"lines":lines}
+
+
 @app.get("/api/v1/system", tags=["system"])
 def system_info() -> dict[str, str]:
     return {
