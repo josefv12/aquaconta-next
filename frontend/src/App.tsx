@@ -1033,7 +1033,7 @@ function SimpleFinancePage({ token, filter }: { token: string; filter?: "INCOME"
   const [transactions,setTransactions]=useState<SimpleTransaction[]>([]);
   const [summary,setSummary]=useState<SimpleSummary>({income_recognized:"0",expenses_recognized:"0",receivable:"0",payable:"0"});
   const [showForm,setShowForm]=useState(false);
-  const [type,setType]=useState<"INCOME"|"EXPENSE">("EXPENSE");
+  const [type,setType]=useState<"INCOME"|"EXPENSE">(filter??"EXPENSE");
   const [category,setCategory]=useState("");
   const [description,setDescription]=useState("");
   const [amount,setAmount]=useState("");
@@ -1109,7 +1109,7 @@ function SimpleFinancePage({ token, filter }: { token: string; filter?: "INCOME"
     {showForm&&<section className="panel voucher-form-panel"><div className="panel-heading"><div><h2>Nuevo ingreso o gasto</h2><p>Los campos marcados son necesarios para guardar la operación.</p></div></div>
       <form onSubmit={save} className="voucher-form">
         <div className="form-grid">
-          <label>Tipo de movimiento<select value={type} onChange={e=>setType(e.target.value as "INCOME"|"EXPENSE")}><option value="EXPENSE">Gasto</option><option value="INCOME">Ingreso</option></select></label>
+          <label>Tipo de movimiento<select value={type} disabled={!!filter} onChange={e=>setType(e.target.value as "INCOME"|"EXPENSE")}><option value="EXPENSE">Gasto</option><option value="INCOME">Ingreso</option></select></label>
           <label>Concepto<select value={category} onChange={e=>setCategory(e.target.value)} required>{categories.filter(c=>c.category_type===type).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
           <label className="document-description">Descripción<input value={description} onChange={e=>setDescription(e.target.value)} minLength={3} required placeholder="Ej. Compra de alimento del ciclo"/></label>
           <label>Valor (COP)<input type="number" min="1" step="0.01" value={amount} onChange={e=>setAmount(e.target.value)} required/></label>
