@@ -1136,7 +1136,6 @@ function SimpleFinancePage({ token, filter }: { token: string; filter?: "INCOME"
 function SimpleCashPage({token}:{token:string}){
   const [summary,setSummary]=useState<{income_recognized:string;expenses_recognized:string;receivable:string;payable:string}>({income_recognized:"0",expenses_recognized:"0",receivable:"0",payable:"0"});
   const [balances,setBalances]=useState<{cash_location:string;balance:string}[]>([]);
-  const [accounts,setAccounts]=useState<{account_type:"CASH"|"BANK";name:string;opening_balance:string;opening_date:string}[]>([]);
   const [movements,setMovements]=useState<{id:string;movement_type:string;cash_location:string;amount:string;movement_date:string;description:string}[]>([]);
   const [loading,setLoading]=useState(true);const [error,setError]=useState("");const [notice,setNotice]=useState("");
   const [month,setMonth]=useState("");const [saving,setSaving]=useState(false);
@@ -1146,7 +1145,7 @@ function SimpleCashPage({token}:{token:string}){
   async function load(){setLoading(true);try{const suffix=month?"?month="+month:"";
     const [s,m,a]=await Promise.all([fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/summary",{headers}),fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/cash-movements"+suffix,{headers}),fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/cash-accounts",{headers})]);
     for(const x of [s,m,a])if(!x.ok)throw new Error("No fue posible cargar caja y bancos.");
-    const sd=await s.json(),md=await m.json(),ad=await a.json();setSummary(sd.summary);setBalances(sd.cash_balances);setMovements(md.movements);setAccounts(ad.accounts);
+    const sd=await s.json(),md=await m.json(),ad=await a.json();setSummary(sd.summary);setBalances(sd.cash_balances);setMovements(md.movements);
     setOpening(Object.fromEntries(ad.accounts.map((x:{account_type:"CASH"|"BANK";name:string;opening_balance:string;opening_date:string})=>[x.account_type,{name:x.name,opening_balance:x.opening_balance,opening_date:String(x.opening_date).slice(0,10)}])));
   }catch(e){setError(e instanceof Error?e.message:"Error de conexión");}finally{setLoading(false);}}
   useEffect(()=>{void load();},[token,month]);
@@ -1211,6 +1210,9 @@ void VouchersPage;
 void FinancialDocumentsPage;
 void PaymentsPage;
 void AccountingPeriodsPage;
+void BudgetsPage;
+void LoansPage;
+void FinancialReportsPage;
 
 function App() {
   const [active, setActive] = useState("Resumen");
