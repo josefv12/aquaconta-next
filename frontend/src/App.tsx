@@ -203,7 +203,7 @@ function AuthPage({ onAuthenticated }: { onAuthenticated: (session: AuthSession)
           {mode === "setup" && <>
             <label>Nombre de la empresa<input value={businessName} onChange={e => setBusinessName(e.target.value)} placeholder="Nombre de tu empresa piscícola" minLength={2} maxLength={160} required /></label>
             <label>Nombre del propietario<input value={fullName} onChange={e => setFullName(e.target.value)} placeholder="Nombre completo" minLength={2} maxLength={120} required /></label>
-            <label>Código de configuración<input value={bootstrapToken} onChange={e => setBootstrapToken(e.target.value)} placeholder="Código inicial de un solo uso" minLength={20} required /></label>
+            <label>Clave inicial de configuración<input value={bootstrapToken} onChange={e => setBootstrapToken(e.target.value)} placeholder="Clave de configuración de un solo uso" minLength={20} required /></label>
           </>}
           <label>Correo electrónico<input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="correo@empresa.com" autoComplete="email" required /></label>
           <label>Contraseña<input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder={mode === "setup" ? "Mínimo 12 caracteres" : "Tu contraseña"} minLength={mode === "setup" ? 12 : 1} maxLength={72} autoComplete={mode === "setup" ? "new-password" : "current-password"} required /></label>
