@@ -1,6 +1,5 @@
 import {
   Activity,
-  CalendarDays,
   ArrowDownLeft,
   ArrowUpRight,
   BadgeDollarSign,
@@ -8,7 +7,6 @@ import {
   BookOpen,
   ChevronDown,
   CircleHelp,
-  Command,
   CreditCard,
   Fish,
   LayoutDashboard,
@@ -36,10 +34,6 @@ const navigation = [
       { name: "Caja y bancos", icon: Wallet },
       { name: "Préstamos", icon: CreditCard },
     ],
-  },
-  {
-    label: "CONTABILIDAD",
-    items: [{ name: "Comprobantes", icon: BookOpen }, { name: "Plan de cuentas", icon: Command }, { name: "Periodos contables", icon: CalendarDays }],
   },
   {
     label: "ANÁLISIS",
@@ -136,16 +130,19 @@ function AccountTemplatePage() {
 
 
 type DashboardData = {
-  has_activity: boolean;
-  income: string;
-  production_cost: string;
-  operating_expenses: string;
-  operating_result: string;
-  cash_collections: string;
-  cash_disbursements: string;
-  net_cash_flow: string;
-  cash_accounts: { id: string; account_type: string; name: string; balance: string }[];
-  cycle_results: { cycle_external_id: string; income: string; production_cost: string; operating_expenses: string; operating_result: string }[];
+  income_recognized: string;
+  expenses_recognized: string;
+  receivable: string;
+  payable: string;
+  cash_balances: { cash_location: string; balance: string }[];
+  has_activity?: boolean;
+  income?: string;
+  production_cost?: string;
+  operating_expenses?: string;
+  operating_result?: string;
+  cash_collections?: string;
+  cash_disbursements?: string;
+  net_cash_flow?: string;
 };
 
 type AuthSession = {
@@ -209,7 +206,7 @@ function AuthPage({ onAuthenticated }: { onAuthenticated: (session: AuthSession)
           {mode === "setup" && <>
             <label>Nombre de la empresa<input value={businessName} onChange={e => setBusinessName(e.target.value)} placeholder="Nombre de tu empresa piscícola" minLength={2} maxLength={160} required /></label>
             <label>Nombre del propietario<input value={fullName} onChange={e => setFullName(e.target.value)} placeholder="Nombre completo" minLength={2} maxLength={120} required /></label>
-            <label>Código de configuración<input value={bootstrapToken} onChange={e => setBootstrapToken(e.target.value)} placeholder="Código inicial de un solo uso" minLength={20} required /></label>
+            <label>Clave inicial de configuración<input value={bootstrapToken} onChange={e => setBootstrapToken(e.target.value)} placeholder="Clave de configuración de un solo uso" minLength={20} required /></label>
           </>}
           <label>Correo electrónico<input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="correo@empresa.com" autoComplete="email" required /></label>
           <label>Contraseña<input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder={mode === "setup" ? "Mínimo 12 caracteres" : "Tu contraseña"} minLength={mode === "setup" ? 12 : 1} maxLength={72} autoComplete={mode === "setup" ? "new-password" : "current-password"} required /></label>
@@ -498,7 +495,7 @@ function PaymentsPage({token}:{token:string}){
   const [payments,setPayments]=useState<any[]>([]);const [cash,setCash]=useState<CashAccountRow[]>([]);const [docs,setDocs]=useState<FinancialDocumentRow[]>([]);
   const [type,setType]=useState<"COLLECTION"|"DISBURSEMENT">("COLLECTION");const [cashId,setCashId]=useState("");const [docId,setDocId]=useState("");const [amount,setAmount]=useState("");const [date,setDate]=useState(new Date().toLocaleDateString("en-CA",{timeZone:"America/Bogota"}));const [reference,setReference]=useState("");const [description,setDescription]=useState("");
   const [showForm,setShowForm]=useState(false);const [error,setError]=useState("");const [saving,setSaving]=useState(false);const [loading,setLoading]=useState(true);
-  const money=(value:string|number)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value||0));
+  const money=(value:string|number|undefined)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value||0));
   async function load(){
     try{
       const headers={Authorization:`Bearer ${token}`};
@@ -693,7 +690,7 @@ function BioflocCyclesPage({token}:{token:string}){
         <label className="document-description">Notas de la proyección<input value={projectionNotes} onChange={e=>setProjectionNotes(e.target.value)} placeholder="Supuestos o aclaraciones"/></label>
       </div><div className="voucher-form-actions"><button className="primary-action" disabled={savingProjection||!harvestKg||!salePrice}>{savingProjection?"Guardando…":"Guardar proyección"}</button></div></form>
     </section>}
-    <p className="template-footnote">Las cifras acumuladas y mensuales provienen de comprobantes contabilizados. Los datos proyectados son supuestos editables y permanecen separados de los resultados reales.</p>
+    <p className="template-footnote">Las cifras acumuladas y mensuales se calculan con ingresos y gastos registrados en AquaConta. Las proyecciones son supuestos editables y permanecen separadas de los valores reales.</p>
   </section>;
 }
 
@@ -712,7 +709,7 @@ function SharedExpensesPage({token}:{token:string}){
   const [loading,setLoading]=useState(true);const [allocating,setAllocating]=useState("");
   const [editingId,setEditingId]=useState("");const [manualRows,setManualRows]=useState<AllocationDraft[]>([]);
   const [error,setError]=useState("");const [notice,setNotice]=useState("");
-  const money=(value:string|number)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value||0));
+  const money=(value:string|number|undefined)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value||0));
   async function load(){
     try{
       const headers={Authorization:"Bearer "+token};
@@ -760,7 +757,7 @@ function SharedExpensesPage({token}:{token:string}){
     <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> COSTOS INDIRECTOS</div><h1>Gastos compartidos</h1><p className="subtitle">Distribuye gastos generales y de estanque entre ciclos de Biofloc.</p></div></div>
     {notice&&<div className="success-message">{notice}</div>}{error&&<div className="inline-error">{error}</div>}
     <div className="notice"><div className="notice-icon"><Wallet size={18}/></div><div><strong>Distribución igual y trazable</strong><p>Los gastos generales se reparten entre ciclos activos. Los gastos de estanque se limitan a ciclos del mismo estanque. Los centavos se concilian exactamente. Los ajustes manuales conservan las versiones anteriores.</p></div></div>
-    <section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Gastos sincronizados</h2><p>Origen: Biofloc ERP · La asignación no crea pagos ni asientos contables.</p></div><span className="period-label">{expenses.length} REGISTROS</span></div>
+    <section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Gastos sincronizados</h2><p>Origen: Biofloc ERP · La distribución reparte el gasto entre ciclos; no registra un pago.</p></div><span className="period-label">{expenses.length} REGISTROS</span></div>
       {loading?<div className="table-empty">Cargando gastos…</div>:expenses.length===0?<div className="table-empty"><strong>No hay gastos sincronizados</strong><p>Sincroniza Biofloc desde Ciclos productivos para cargar los gastos.</p></div>:<div className="shared-expense-list">{expenses.map(expense=><article className="shared-expense-row" key={expense.source_external_id}>
         <div className="shared-expense-main"><div><strong>{expense.payload.descripcion}</strong><span>{new Date(expense.payload.fecha+"T12:00:00").toLocaleDateString("es-CO")} · {expense.payload.proveedor||"Sin proveedor"} · {expense.payload.estanque_id?"Estanque "+expense.payload.estanque_id:expense.payload.lote_id?"Costo directo de lote":"Gasto general"}</span></div><b>{money(expense.payload.valor)}</b></div>
         {expense.payload.lote_id?<div className="expense-allocation-note">Costo asociado directamente al lote; no requiere distribución.</div>:expense.allocation_status==="POSTED"?<div className="expense-allocation-detail"><span className="posted-tag">{expense.allocation_method==="MANUAL"?"Distribución manual":"Distribuido por partes iguales"}</span><span>Total asignado {money(expense.allocated_total??"0")}</span><div>{expense.allocations.map(a=><span key={a.cycle_external_id}>{a.cycle_external_id}: <b>{money(a.amount)}</b> ({Number(a.percentage).toFixed(2)}%)</span>)}</div><button className="secondary-action" onClick={()=>startManual(expense)}>Ajustar distribución</button></div>:<div className="expense-allocation-actions"><span>Sin distribuir</span><div><button className="secondary-action" onClick={()=>allocate(expense.source_external_id)} disabled={allocating===expense.source_external_id}>{allocating===expense.source_external_id?"Distribuyendo…":"Distribuir por partes iguales"}</button><button className="secondary-action" onClick={()=>startManual(expense)}>Distribución manual</button></div></div>}
@@ -781,7 +778,7 @@ function BudgetsPage({token}:{token:string}){
   const [lines,setLines]=useState<BudgetDraftLine[]>([{account_id:"",month:"1",amount:"",cycle_external_id:""}]);
   const [selectedBudget,setSelectedBudget]=useState("");const [performance,setPerformance]=useState<BudgetPerformanceLine[]>([]);const [performanceName,setPerformanceName]=useState("");
   const [loading,setLoading]=useState(true);const [saving,setSaving]=useState(false);const [error,setError]=useState("");const [notice,setNotice]=useState("");
-  const money=(value:string|number)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value||0));
+  const money=(value:string|number|undefined)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value||0));
   const monthNames=["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
   async function load(){
     try{
@@ -862,7 +859,7 @@ function LoansPage({token}:{token:string}){
   const [selectedId,setSelectedId]=useState("");const [detail,setDetail]=useState<LoanDetail|null>(null);const [installments,setInstallments]=useState<LoanInstallment[]>([]);
   const [paying,setPaying]=useState<number|null>(null);const [paymentAmount,setPaymentAmount]=useState("");const [paymentCash,setPaymentCash]=useState("");const [paymentDate,setPaymentDate]=useState(new Date().toLocaleDateString("en-CA",{timeZone:"America/Bogota"}));const [paymentReference,setPaymentReference]=useState("");
   const [loading,setLoading]=useState(true);const [saving,setSaving]=useState(false);const [error,setError]=useState("");const [notice,setNotice]=useState("");
-  const money=(value:string|number)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value||0));
+  const money=(value:string|number|undefined)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value||0));
   async function load(){
     try{
       const headers={Authorization:"Bearer "+token};
@@ -920,7 +917,7 @@ function LoansPage({token}:{token:string}){
         <label>Entidad prestamista<input value={lender} onChange={e=>setLender(e.target.value)} required minLength={2}/></label>
         <label>Tercero registrado<select value={partyId} onChange={e=>setPartyId(e.target.value)}><option value="">Sin vincular</option>{parties.map(p=><option key={p.id} value={p.id}>{p.legal_name}</option>)}</select></label>
         <label>Capital recibido (COP)<input type="number" min="0.01" step="0.01" value={principal} onChange={e=>setPrincipal(e.target.value)} required/></label>
-        <label>Interés anual (%)<input type="number" min="0" max="100" step="0.00001" value={rate} onChange={e=>setRate(e.target.value)} required/></label>
+        <label>Tasa anual pactada (%)<input type="number" min="0" max="100" step="0.00001" value={rate} onChange={e=>setRate(e.target.value)} required/></label>
         <label>Fecha de desembolso<input type="date" value={startDate} onChange={e=>setStartDate(e.target.value)} required/></label>
         <label>Plazo (meses)<input type="number" min="1" max="360" value={term} onChange={e=>setTerm(e.target.value)} required/></label>
         <label>Cuenta donde ingresó<select value={cashId} onChange={e=>setCashId(e.target.value)} required><option value="">Seleccionar caja o banco</option>{cash.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
@@ -946,7 +943,7 @@ function FinancialReportsPage({token}:{token:string}){
   const [cycles,setCycles]=useState<CycleFinancialView[]>([]);
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState("");
-  const money=(value:string|number)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value||0));
+  const money=(value:string|number|undefined)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value||0));
   async function load(){
     setLoading(true);setError("");
     try{
@@ -981,10 +978,10 @@ function FinancialReportsPage({token}:{token:string}){
         <article><span>Desembolsos</span><strong>{money(data.cash_disbursements)}</strong></article>
         <article className="report-result"><span>Flujo neto</span><strong>{money(data.net_cash_flow)}</strong></article>
       </div>
-      <section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Resultado por ciclo</h2><p>Importes contabilizados y gastos compartidos asignados</p></div><span className="period-label">{cycles.length} CICLOS</span></div>
-        {cycles.length===0?<div className="table-empty"><strong>No hay resultados por ciclo</strong><p>Sincroniza Biofloc y asocia los comprobantes a sus códigos de lote.</p></div>:<div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Ciclo</th><th>Ingresos</th><th>Costos</th><th>Gastos</th><th>Compartidos</th><th>Resultado ajustado</th></tr></thead><tbody>{cycles.map(c=><tr key={c.cycle_external_id}><td className="account-code">{c.cycle_external_id}</td><td>{money(c.monthly.income)}</td><td>{money(c.monthly.production_cost)}</td><td>{money(c.monthly.operating_expenses)}</td><td>{money(c.monthly.allocated_shared_expenses)}</td><td>{money(c.monthly.result_after_shared_allocations)}</td></tr>)}</tbody></table></div>}
+      <section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Resultado por ciclo</h2><p>Ingresos, costos y gastos registrados, incluidos los gastos compartidos asignados</p></div><span className="period-label">{cycles.length} CICLOS</span></div>
+        {cycles.length===0?<div className="table-empty"><strong>No hay resultados por ciclo</strong><p>Sincroniza Biofloc y asocia tus ingresos y gastos a cada ciclo productivo.</p></div>:<div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Ciclo</th><th>Ingresos</th><th>Costos</th><th>Gastos</th><th>Compartidos</th><th>Resultado ajustado</th></tr></thead><tbody>{cycles.map(c=><tr key={c.cycle_external_id}><td className="account-code">{c.cycle_external_id}</td><td>{money(c.monthly.income)}</td><td>{money(c.monthly.production_cost)}</td><td>{money(c.monthly.operating_expenses)}</td><td>{money(c.monthly.allocated_shared_expenses)}</td><td>{money(c.monthly.result_after_shared_allocations)}</td></tr>)}</tbody></table></div>}
       </section>
-      <p className="template-footnote">El estado de resultados se calcula con comprobantes contabilizados. El flujo de efectivo usa recaudos y desembolsos. Las proyecciones no se mezclan con cifras reales.</p>
+      <p className="template-footnote">El resultado se calcula con ingresos y gastos registrados. La disponibilidad se calcula con cobros y pagos reales. Las proyecciones no se mezclan con cifras reales.</p>
     </>}
   </section>;
 }
@@ -1022,6 +1019,207 @@ function AccountingPeriodsPage({token}:{token:string}){
     </section>
   </section>;
 }
+
+
+type SimpleCategory = { id: string; name: string; category_type: "INCOME" | "EXPENSE" };
+type SimpleTransaction = {
+  id: string; transaction_type: "INCOME" | "EXPENSE"; description: string; amount: string;
+  transaction_date: string; due_date: string | null; cycle_external_id: string | null;
+  third_party_name: string | null; status: string; paid_amount: string; pending_amount: string;
+  category_name: string; category_id: string;
+};
+type SimpleSummary = {
+  income_recognized: string; expenses_recognized: string; receivable: string; payable: string; shared_expenses?: string;
+};
+function SimpleFinancePage({ token, filter }: { token: string; filter?: "INCOME" | "EXPENSE" }) {
+  const [categories,setCategories]=useState<SimpleCategory[]>([]);
+  const [transactions,setTransactions]=useState<SimpleTransaction[]>([]);
+  const [summary,setSummary]=useState<SimpleSummary>({income_recognized:"0",expenses_recognized:"0",receivable:"0",payable:"0"});
+  const [showForm,setShowForm]=useState(false);
+  const [type,setType]=useState<"INCOME"|"EXPENSE">(filter??"EXPENSE");
+  const [category,setCategory]=useState("");
+  const [description,setDescription]=useState("");
+  const [amount,setAmount]=useState("");
+  const [transactionDate,setTransactionDate]=useState(new Date().toISOString().slice(0,10));
+  const [dueDate,setDueDate]=useState("");
+  const [cycle,setCycle]=useState("");
+  const [thirdParty,setThirdParty]=useState("");
+  const [error,setError]=useState("");
+  const [notice,setNotice]=useState("");
+  const [loading,setLoading]=useState(true);
+  const [saving,setSaving]=useState(false);
+  const [settling,setSettling]=useState<SimpleTransaction|null>(null);
+  const [settlementAmount,setSettlementAmount]=useState("");
+  const [cashLocation,setCashLocation]=useState<"CASH"|"BANK">("BANK");
+  const [movementDate,setMovementDate]=useState(new Date().toISOString().slice(0,10));
+  const [month,setMonth]=useState("");
+  const api=import.meta.env.VITE_API_URL;
+  const headers={Authorization:"Bearer "+token,"Content-Type":"application/json"};
+  const cop=(value:string|number)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:0}).format(Number(value||0));
+  async function load(){
+    setLoading(true);setError("");
+    try{
+      const suffix=month?"?month="+month:"";
+      const [c,t,s]=await Promise.all([
+        fetch(api+"/api/v1/finance/categories",{headers}),
+        fetch(api+"/api/v1/finance/transactions"+suffix,{headers}),
+        fetch(api+"/api/v1/finance/summary"+suffix,{headers})
+      ]);
+      for(const response of [c,t,s])if(!response.ok)throw new Error("No fue posible cargar la información financiera.");
+      const cd=await c.json(),td=await t.json(),sd=await s.json();
+      setCategories(cd.categories);setTransactions(td.transactions);setSummary(sd.summary);
+      if(!category&&cd.categories.length)setCategory(cd.categories.find((x:SimpleCategory)=>x.category_type===type)?.id??cd.categories[0].id);
+    }catch(e){setError(e instanceof Error?e.message:"Error de conexión");}
+    finally{setLoading(false);}
+  }
+  useEffect(()=>{void load();},[token,month]);
+  useEffect(()=>{const match=categories.find(c=>c.category_type===type);if(match)setCategory(match.id);},[type,categories]);
+  async function save(e:FormEvent){
+    e.preventDefault();setSaving(true);setError("");setNotice("");
+    try{
+      const response=await fetch(api+"/api/v1/finance/transactions",{method:"POST",headers,body:JSON.stringify({
+        category_id:category,transaction_type:type,description,amount,transaction_date:transactionDate,
+        due_date:dueDate||null,cycle_external_id:cycle.trim()||null,third_party_name:thirdParty.trim()||null
+      })});
+      const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible guardar.");
+      setNotice("Movimiento guardado. Registra el cobro o pago cuando el dinero realmente entre o salga.");
+      setDescription("");setAmount("");setDueDate("");setCycle("");setThirdParty("");setShowForm(false);await load();
+    }catch(e){setError(e instanceof Error?e.message:"Error al guardar");}
+    finally{setSaving(false);}
+  }
+  async function settle(e:FormEvent){
+    e.preventDefault();if(!settling)return;setSaving(true);setError("");
+    try{
+      const response=await fetch(api+"/api/v1/finance/transactions/"+settling.id+"/settlements",{method:"POST",headers,body:JSON.stringify({
+        amount:settlementAmount,movement_date:movementDate,cash_location:cashLocation
+      })});
+      const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible registrar el movimiento de dinero.");
+      setNotice("Cobro o pago registrado correctamente.");setSettling(null);setSettlementAmount("");await load();
+    }catch(e){setError(e instanceof Error?e.message:"Error al registrar");}
+    finally{setSaving(false);}
+  }
+  const moneyCards=[
+    {label:"Ingresos registrados",value:cop(summary.income_recognized)},
+    {label:"Gastos registrados",value:cop(summary.expenses_recognized)},
+    {label:"Por cobrar",value:cop(summary.receivable)},
+    {label:"Por pagar",value:cop(summary.payable)}
+  ];
+  return <section className="vouchers-page">
+    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> FINANZAS</div><h1>{filter==="INCOME"?"Cuentas por cobrar":filter==="EXPENSE"?"Cuentas por pagar":"Movimientos financieros"}</h1><p className="subtitle">Registra operaciones y consulta los saldos pendientes, sin códigos contables.</p></div><button className="primary-action" onClick={()=>{setShowForm(v=>!v);setSettling(null);}}> {showForm?"Cancelar":"+ Registrar movimiento"}</button></div>
+    <div className="notice"><div className="notice-icon"><Wallet size={19}/></div><div><strong>Una cosa es registrar el ingreso o gasto y otra recibir o pagar el dinero.</strong><p>El registro muestra el resultado financiero. Cuando cobres o pagues, registra ese movimiento para actualizar caja o banco.</p></div><span className="notice-tag">GESTIÓN SIMPLE</span></div>
+    {error&&<div className="inline-error">{error}</div>}{notice&&<div className="notice"><div className="notice-icon"><Activity size={18}/></div><div><strong>{notice}</strong></div></div>}
+    <div className="metrics-grid">{moneyCards.map(card=><article className="metric-card" key={card.label}><div className="metric-top"><span>{card.label}</span></div><strong className="metric-value">{card.value}</strong><p>{month||"Todos los periodos"}</p></article>)}</div>
+    {showForm&&<section className="panel voucher-form-panel"><div className="panel-heading"><div><h2>Nuevo ingreso o gasto</h2><p>Los campos marcados son necesarios para guardar la operación.</p></div></div>
+      <form onSubmit={save} className="voucher-form">
+        <div className="form-grid">
+          <label>Tipo de movimiento<select value={type} disabled={!!filter} onChange={e=>setType(e.target.value as "INCOME"|"EXPENSE")}><option value="EXPENSE">Gasto</option><option value="INCOME">Ingreso</option></select></label>
+          <label>Concepto<select value={category} onChange={e=>setCategory(e.target.value)} required>{categories.filter(c=>c.category_type===type).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+          <label className="document-description">Descripción<input value={description} onChange={e=>setDescription(e.target.value)} minLength={3} required placeholder="Ej. Compra de alimento del ciclo"/></label>
+          <label>Valor (COP)<input type="number" min="1" step="0.01" value={amount} onChange={e=>setAmount(e.target.value)} required/></label>
+          <label>Fecha<input type="date" value={transactionDate} onChange={e=>setTransactionDate(e.target.value)} required/></label>
+          <label>Vencimiento (opcional)<input type="date" value={dueDate} onChange={e=>setDueDate(e.target.value)}/></label>
+          <label>Persona o empresa (opcional)<input value={thirdParty} onChange={e=>setThirdParty(e.target.value)} placeholder="Proveedor o cliente"/></label>
+          <label>Ciclo productivo (opcional)<input value={cycle} onChange={e=>setCycle(e.target.value)} placeholder="Código del ciclo en Biofloc"/></label>
+        </div><div className="voucher-form-actions"><button className="primary-action" disabled={saving||!category}>{saving?"Guardando…":"Guardar movimiento"}</button></div>
+      </form></section>}
+    {settling&&<section className="panel voucher-form-panel"><div className="panel-heading"><div><h2>{settling.transaction_type==="INCOME"?"Registrar cobro":"Registrar pago"}</h2><p>Saldo pendiente: {cop(settling.pending_amount)}</p></div></div>
+      <form onSubmit={settle} className="voucher-form"><div className="form-grid">
+        <label>Valor recibido o pagado<input type="number" min="0.01" max={settling.pending_amount} step="0.01" value={settlementAmount} onChange={e=>setSettlementAmount(e.target.value)} required/></label>
+        <label>Fecha del movimiento<input type="date" value={movementDate} onChange={e=>setMovementDate(e.target.value)} required/></label>
+        <label>¿Dónde se movió el dinero?<select value={cashLocation} onChange={e=>setCashLocation(e.target.value as "CASH"|"BANK")}><option value="BANK">Banco</option><option value="CASH">Caja</option></select></label>
+      </div><div className="voucher-form-actions"><button className="primary-action" disabled={saving}>{saving?"Guardando…":"Confirmar cobro o pago"}</button><button type="button" className="secondary-action" onClick={()=>setSettling(null)}>Cancelar</button></div></form>
+    </section>}
+    <section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Historial de ingresos y gastos</h2><p>Consulta operaciones pendientes, parciales y pagadas.</p></div><label>Mes <input type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label></div>
+      {loading?<div className="table-empty">Cargando movimientos…</div>:transactions.filter(t=>!filter||t.transaction_type===filter).length===0?<div className="table-empty"><strong>Aún no hay movimientos</strong><p>Registra tu primer ingreso o gasto para comenzar.</p></div>:<div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Fecha</th><th>Tipo / concepto</th><th>Descripción</th><th>Valor</th><th>Pagado / cobrado</th><th>Pendiente</th><th>Estado</th><th>Acción</th></tr></thead><tbody>{transactions.filter(t=>!filter||t.transaction_type===filter).map(t=><tr key={t.id}><td>{t.transaction_date}</td><td><strong>{t.transaction_type==="INCOME"?"Ingreso":"Gasto"}</strong><small>{t.category_name}</small></td><td>{t.description}<small>{t.third_party_name||t.cycle_external_id||""}</small></td><td>{cop(t.amount)}</td><td>{cop(t.paid_amount)}</td><td>{cop(t.pending_amount)}</td><td>{t.status==="PAID"?"Pagado":t.status==="PARTIAL"?"Parcial":"Pendiente"}</td><td>{Number(t.pending_amount)>0&&<button className="secondary-action" onClick={()=>{setSettling(t);setSettlementAmount(t.pending_amount);setShowForm(false);}}> {t.transaction_type==="INCOME"?"Cobrar":"Pagar"} </button>}</td></tr>)}</tbody></table></div>}
+    </section>
+  </section>;
+}
+
+
+function SimpleCashPage({token}:{token:string}){
+  const [summary,setSummary]=useState<{income_recognized:string;expenses_recognized:string;receivable:string;payable:string}>({income_recognized:"0",expenses_recognized:"0",receivable:"0",payable:"0"});
+  const [balances,setBalances]=useState<{cash_location:string;balance:string}[]>([]);
+  const [movements,setMovements]=useState<{id:string;movement_type:string;cash_location:string;amount:string;movement_date:string;description:string}[]>([]);
+  const [loading,setLoading]=useState(true);const [error,setError]=useState("");const [notice,setNotice]=useState("");
+  const [month,setMonth]=useState("");const [saving,setSaving]=useState(false);
+  const [opening,setOpening]=useState<Record<string,{name:string;opening_balance:string;opening_date:string}>>({});
+  const headers={Authorization:"Bearer "+token,"Content-Type":"application/json"};
+  const cop=(v:string|number)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:0}).format(Number(v||0));
+  async function load(){setLoading(true);try{const suffix=month?"?month="+month:"";
+    const [s,m,a]=await Promise.all([fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/summary",{headers}),fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/cash-movements"+suffix,{headers}),fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/cash-accounts",{headers})]);
+    for(const x of [s,m,a])if(!x.ok)throw new Error("No fue posible cargar caja y bancos.");
+    const sd=await s.json(),md=await m.json(),ad=await a.json();setSummary(sd.summary);setBalances(sd.cash_balances);setMovements(md.movements);
+    setOpening(Object.fromEntries(ad.accounts.map((x:{account_type:"CASH"|"BANK";name:string;opening_balance:string;opening_date:string})=>[x.account_type,{name:x.name,opening_balance:x.opening_balance,opening_date:String(x.opening_date).slice(0,10)}])));
+  }catch(e){setError(e instanceof Error?e.message:"Error de conexión");}finally{setLoading(false);}}
+  useEffect(()=>{void load();},[token,month]);
+  async function saveOpening(type:"CASH"|"BANK"){setSaving(true);setError("");try{const value=opening[type];const response=await fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/cash-accounts/"+type,{method:"PUT",headers,body:JSON.stringify(value)});const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible guardar.");setNotice("Saldo inicial de "+(type==="CASH"?"caja":"banco")+" actualizado.");await load();}catch(e){setError(e instanceof Error?e.message:"Error al guardar");}finally{setSaving(false);}}
+  const cash=Number(balances.find(x=>x.cash_location==="CASH")?.balance||0),bank=Number(balances.find(x=>x.cash_location==="BANK")?.balance||0);
+  return <section className="vouchers-page"><div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> TESORERÍA</div><h1>Caja y bancos</h1><p className="subtitle">Consulta el dinero real y configura el saldo con el que comenzaste.</p></div></div>
+    <div className="notice"><div className="notice-icon"><Wallet size={19}/></div><div><strong>El saldo disponible parte de tu saldo inicial más las entradas y salidas registradas.</strong><p>No se inventan saldos. Ingresa el efectivo y saldo bancario real para iniciar.</p></div></div>
+    {error&&<div className="inline-error">{error}</div>}{notice&&<div className="notice"><div className="notice-icon"><Activity size={18}/></div><div><strong>{notice}</strong></div></div>}
+    <div className="metrics-grid">{[{label:"Total disponible",value:cash+bank},{label:"Caja",value:cash},{label:"Banco",value:bank},{label:"Por cobrar",value:Number(summary.receivable)}].map(x=><article className="metric-card" key={x.label}><div className="metric-top"><span>{x.label}</span></div><strong className="metric-value">{cop(x.value)}</strong><p>Saldo registrado</p></article>)}</div>
+    <section className="panel voucher-form-panel"><div className="panel-heading"><div><h2>Saldos iniciales</h2><p>Configura cuánto dinero había al comenzar a usar AquaConta.</p></div></div>
+      <div className="form-grid">{(["CASH","BANK"] as const).map(type=><div key={type}><label>{type==="CASH"?"Caja":"Banco"} · Nombre<input value={opening[type]?.name??""} onChange={e=>setOpening(v=>({...v,[type]:{...v[type],name:e.target.value}}))}/></label><label>Saldo inicial (COP)<input type="number" min="0" step="0.01" value={opening[type]?.opening_balance??"0"} onChange={e=>setOpening(v=>({...v,[type]:{...v[type],opening_balance:e.target.value}}))}/></label><label>Fecha de inicio<input type="date" value={opening[type]?.opening_date??""} onChange={e=>setOpening(v=>({...v,[type]:{...v[type],opening_date:e.target.value}}))}/></label><button className="secondary-action" disabled={saving||!opening[type]?.name} onClick={()=>void saveOpening(type)}>Guardar {type==="CASH"?"caja":"banco"}</button></div>)}</div>
+    </section>
+    <section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Movimientos de dinero</h2><p>Entradas y salidas registradas en caja o banco.</p></div><label>Mes <input type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label></div>
+    {loading?<div className="table-empty">Cargando…</div>:movements.length===0?<div className="table-empty"><strong>No hay entradas ni salidas registradas</strong><p>Cuando cobres o pagues una operación, aparecerá aquí.</p></div>:<div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Fecha</th><th>Movimiento</th><th>Descripción</th><th>Ubicación</th><th>Valor</th></tr></thead><tbody>{movements.map(m=><tr key={m.id}><td>{m.movement_date}</td><td>{m.movement_type==="INCOME"?"Entrada":"Salida"}</td><td>{m.description}</td><td>{m.cash_location==="CASH"?"Caja":"Banco"}</td><td>{cop(m.amount)}</td></tr>)}</tbody></table></div>}</section>
+  </section>;
+}
+
+
+function SimpleLoansPage({token}:{token:string}){
+  const [loans,setLoans]=useState<{id:string;lender_name:string;description:string;principal_amount:string;annual_interest_rate:string;start_date:string;maturity_date:string|null;outstanding_balance:string;status:string}[]>([]);
+  const [show,setShow]=useState(false);const [lender,setLender]=useState("");const [description,setDescription]=useState("");const [principal,setPrincipal]=useState("");const [rate,setRate]=useState("0");const [start,setStart]=useState(new Date().toISOString().slice(0,10));const [maturity,setMaturity]=useState("");
+  const [selected,setSelected]=useState<string|null>(null);const [payment,setPayment]=useState("");const [location,setLocation]=useState<"CASH"|"BANK">("BANK");const [date,setDate]=useState(new Date().toISOString().slice(0,10));
+  const [error,setError]=useState("");const [loading,setLoading]=useState(true);const [saving,setSaving]=useState(false);
+  const headers={Authorization:"Bearer "+token,"Content-Type":"application/json"};const cop=(v:string)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:0}).format(Number(v||0));
+  async function load(){setLoading(true);try{const r=await fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/loans",{headers});if(!r.ok)throw new Error("No fue posible cargar los préstamos.");const d=await r.json();setLoans(d.loans);}catch(e){setError(e instanceof Error?e.message:"Error");}finally{setLoading(false);}}
+  useEffect(()=>{void load();},[token]);
+  async function create(e:FormEvent){e.preventDefault();setSaving(true);setError("");try{const r=await fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/loans",{method:"POST",headers,body:JSON.stringify({lender_name:lender,description,principal_amount:principal,annual_interest_rate:rate,start_date:start,maturity_date:maturity||null})});const d=await r.json();if(!r.ok)throw new Error(d.detail??"No fue posible guardar.");setShow(false);setLender("");setDescription("");setPrincipal("");await load();}catch(e){setError(e instanceof Error?e.message:"Error");}finally{setSaving(false);}}
+  async function pay(e:FormEvent){e.preventDefault();if(!selected)return;setSaving(true);try{const r=await fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/loans/"+selected+"/payments",{method:"POST",headers,body:JSON.stringify({amount:payment,payment_date:date,cash_location:location})});const d=await r.json();if(!r.ok)throw new Error(d.detail??"No fue posible registrar el pago.");setSelected(null);setPayment("");await load();}catch(e){setError(e instanceof Error?e.message:"Error");}finally{setSaving(false);}}
+  return <section className="vouchers-page"><div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> FINANCIACIÓN</div><h1>Préstamos</h1><p className="subtitle">Controla cuánto te prestaron, cuánto has pagado y cuánto debes.</p></div><button className="primary-action" onClick={()=>setShow(v=>!v)}>{show?"Cancelar":"+ Registrar préstamo"}</button></div>
+    {error&&<div className="inline-error">{error}</div>}
+    {show&&<section className="panel voucher-form-panel"><form className="voucher-form" onSubmit={create}><div className="form-grid"><label>Entidad o persona<input value={lender} onChange={e=>setLender(e.target.value)} required/></label><label>Concepto<input value={description} onChange={e=>setDescription(e.target.value)} required/></label><label>Valor prestado<input type="number" min="0.01" step="0.01" value={principal} onChange={e=>setPrincipal(e.target.value)} required/></label><label>Interés anual (%)<input type="number" min="0" step="0.001" value={rate} onChange={e=>setRate(e.target.value)}/></label><label>Fecha del préstamo<input type="date" value={start} onChange={e=>setStart(e.target.value)}/></label><label>Vencimiento<input type="date" value={maturity} onChange={e=>setMaturity(e.target.value)}/></label></div><button className="primary-action" disabled={saving}>{saving?"Guardando…":"Guardar préstamo"}</button></form></section>}
+    {selected&&<section className="panel voucher-form-panel"><form className="voucher-form" onSubmit={pay}><h2>Registrar abono a capital</h2><div className="form-grid"><label>Valor pagado<input type="number" min="0.01" step="0.01" value={payment} onChange={e=>setPayment(e.target.value)} required/></label><label>Fecha<input type="date" value={date} onChange={e=>setDate(e.target.value)}/></label><label>Sale de<select value={location} onChange={e=>setLocation(e.target.value as "CASH"|"BANK")}><option value="BANK">Banco</option><option value="CASH">Caja</option></select></label></div><button className="primary-action" disabled={saving}>Confirmar pago</button></form></section>}
+    <section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Obligaciones</h2><p>Saldo de capital pendiente. Registra los intereses pagados como un gasto aparte.</p></div></div>{loading?<div className="table-empty">Cargando…</div>:loans.length===0?<div className="table-empty">No hay préstamos registrados.</div>:<div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Entidad</th><th>Concepto</th><th>Valor inicial</th><th>Interés anual</th><th>Saldo pendiente</th><th>Estado</th><th></th></tr></thead><tbody>{loans.map(l=><tr key={l.id}><td>{l.lender_name}</td><td>{l.description}</td><td>{cop(l.principal_amount)}</td><td>{l.annual_interest_rate}%</td><td>{cop(l.outstanding_balance)}</td><td>{l.status==="PAID"?"Pagado":"Activo"}</td><td>{l.status==="ACTIVE"&&<button className="secondary-action" onClick={()=>{setSelected(l.id);setPayment(l.outstanding_balance);}}>Registrar pago</button>}</td></tr>)}</tbody></table></div>}</section>
+  </section>;
+}
+function SimpleBudgetsPage({token}:{token:string}){
+  const [categories,setCategories]=useState<{id:string;name:string}[]>([]);
+  const [budgets,setBudgets]=useState<{id:string;name:string;year:number;lines:{category_name:string;month:number;amount:string;cycle_external_id:string|null}[]}[]>([]);
+  const [name,setName]=useState("Presupuesto anual");const [year,setYear]=useState(String(new Date().getFullYear()));const [category,setCategory]=useState("");const [month,setMonth]=useState("1");const [amount,setAmount]=useState("");const [cycle,setCycle]=useState("");
+  const [selected,setSelected]=useState("");const [performance,setPerformance]=useState<{category_name:string;month:number;cycle_external_id:string|null;budget_amount:string;actual_amount:string;remaining_amount:string}[]>([]);
+  const [error,setError]=useState("");const [loading,setLoading]=useState(true);const [saving,setSaving]=useState(false);
+  const headers={Authorization:"Bearer "+token,"Content-Type":"application/json"};const cop=(v:string)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:0}).format(Number(v||0));
+  async function load(){setLoading(true);try{const [c,b]=await Promise.all([fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/categories",{headers}),fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/budgets",{headers})]);if(!c.ok||!b.ok)throw new Error("No fue posible cargar presupuestos.");const cd=await c.json(),bd=await b.json();setCategories(cd.categories.filter((x:{category_type:string})=>x.category_type==="EXPENSE"));setBudgets(bd.budgets);if(!category)setCategory(cd.categories.find((x:{category_type:string})=>x.category_type==="EXPENSE")?.id??"");}catch(e){setError(e instanceof Error?e.message:"Error");}finally{setLoading(false);}}
+  useEffect(()=>{void load();},[token]);
+  async function create(e:FormEvent){e.preventDefault();setSaving(true);setError("");try{const r=await fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/budgets",{method:"POST",headers,body:JSON.stringify({name,year:Number(year),lines:[{category_id:category,month:Number(month),amount,cycle_external_id:cycle||null}]})});const d=await r.json();if(!r.ok)throw new Error(d.detail??"No fue posible guardar.");setSelected(d.budget.id);setAmount("");setCycle("");await load();await showPerformance(d.budget.id);}catch(e){setError(e instanceof Error?e.message:"Error");}finally{setSaving(false);}}
+  async function showPerformance(id:string){setSelected(id);setError("");try{const r=await fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/budgets/"+id+"/performance",{headers});const d=await r.json();if(!r.ok)throw new Error(d.detail??"No fue posible consultar la ejecución.");setPerformance(d.performance);}catch(e){setError(e instanceof Error?e.message:"Error");}}
+  return <section className="vouchers-page"><div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> PLANIFICACIÓN</div><h1>Presupuestos</h1><p className="subtitle">Planea cuánto gastar por concepto, mes y ciclo. Puedes agregar varias líneas al mismo presupuesto.</p></div></div>{error&&<div className="inline-error">{error}</div>}
+    <section className="panel voucher-form-panel"><div className="panel-heading"><div><h2>Agregar valor al presupuesto</h2><p>Usa el mismo nombre y año para completar el presupuesto con más conceptos y meses.</p></div></div><form className="voucher-form" onSubmit={create}><div className="form-grid"><label>Nombre<input value={name} onChange={e=>setName(e.target.value)} required/></label><label>Año<input type="number" min="2000" max="2200" value={year} onChange={e=>setYear(e.target.value)}/></label><label>Concepto<select value={category} onChange={e=>setCategory(e.target.value)}>{categories.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label><label>Mes<select value={month} onChange={e=>setMonth(e.target.value)}>{Array.from({length:12},(_,i)=><option key={i+1} value={i+1}>{new Date(2026,i,1).toLocaleString("es-CO",{month:"long"})}</option>)}</select></label><label>Valor previsto<input type="number" min="0" step="0.01" value={amount} onChange={e=>setAmount(e.target.value)} required/></label><label>Ciclo (opcional)<input value={cycle} onChange={e=>setCycle(e.target.value)}/></label></div><button className="primary-action" disabled={saving||!category}>{saving?"Guardando…":"Guardar línea de presupuesto"}</button></form></section>
+    <section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Presupuestos guardados</h2><p>Selecciona uno para ver cuánto llevas gastado frente a lo planeado.</p></div></div>{loading?<div className="table-empty">Cargando…</div>:budgets.length===0?<div className="table-empty">Aún no hay presupuestos.</div>:budgets.map(b=><div key={b.id} className="budget-simple-row"><strong>{b.name} · {b.year}</strong><span>{b.lines.length} líneas</span><button className="secondary-action" onClick={()=>void showPerformance(b.id)}>Ver ejecución</button></div>)}</section>
+    {selected&&<section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Ejecución del presupuesto</h2><p>Gasto registrado frente al valor planeado.</p></div></div>{performance.length===0?<div className="table-empty">No hay líneas para mostrar.</div>:<div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Mes</th><th>Concepto</th><th>Ciclo</th><th>Presupuestado</th><th>Gastado</th><th>Disponible</th></tr></thead><tbody>{performance.map((p,i)=><tr key={i}><td>{new Date(2026,p.month-1,1).toLocaleString("es-CO",{month:"long"})}</td><td>{p.category_name}</td><td>{p.cycle_external_id||"General"}</td><td>{cop(p.budget_amount)}</td><td>{cop(p.actual_amount)}</td><td>{cop(p.remaining_amount)}</td></tr>)}</tbody></table></div>}</section>}
+  </section>;
+}
+function SimpleReportsPage({token}:{token:string}){
+  const [month,setMonth]=useState(new Date().toISOString().slice(0,7));const [data,setData]=useState<{income_recognized:string;expenses_recognized:string;receivable:string;payable:string;shared_expenses?:string}|null>(null);const [cash,setCash]=useState<{cash_location:string;balance:string}[]>([]);const [error,setError]=useState("");
+  useEffect(()=>{fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/summary?month="+month,{headers:{Authorization:"Bearer "+token}}).then(async r=>{if(!r.ok)throw new Error("No fue posible cargar el informe.");const d=await r.json();setData(d.summary);setCash(d.cash_balances);}).catch(e=>setError(e instanceof Error?e.message:"Error"));},[token,month]);
+  const cop=(v:string|number)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:0}).format(Number(v||0));
+  const income=Number(data?.income_recognized||0),expense=Number(data?.expenses_recognized||0);
+  return <section className="vouchers-page"><div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> ANÁLISIS</div><h1>Informes financieros</h1><p className="subtitle">Entiende cuánto ingresó, cuánto gastaste y cuánto te deben o debes.</p></div><label>Mes <input type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label></div>{error&&<div className="inline-error">{error}</div>}
+    <div className="metrics-grid">{[{label:"Ingresos",value:income},{label:"Costos y gastos",value:expense},{label:"Gastos compartidos",value:Number(data?.shared_expenses||0)},{label:"Resultado del mes",value:income-expense},{label:"Por cobrar",value:Number(data?.receivable||0)},{label:"Por pagar",value:Number(data?.payable||0)},{label:"Dinero disponible",value:cash.reduce((s,x)=>s+Number(x.balance),0)}].map(x=><article className="metric-card" key={x.label}><div className="metric-top"><span>{x.label}</span></div><strong className="metric-value">{cop(x.value)}</strong><p>{month}</p></article>)}</div>
+    <div className="notice"><div className="notice-icon"><CircleHelp size={18}/></div><div><strong>Cómo leer el informe</strong><p>Ingresos y gastos corresponden a operaciones registradas. Dinero disponible corresponde a saldos iniciales más cobros y pagos reales. El resultado del mes no es necesariamente el efectivo que tienes.</p></div></div>
+  </section>;
+}
+
+void AccountTemplatePage;
+void VouchersPage;
+void FinancialDocumentsPage;
+void PaymentsPage;
+void AccountingPeriodsPage;
+void BudgetsPage;
+void LoansPage;
+void FinancialReportsPage;
 
 function App() {
   const [active, setActive] = useState("Resumen");
@@ -1080,14 +1278,14 @@ function App() {
 
   useEffect(() => {
     if (!token) return;
-    fetch(`${import.meta.env.VITE_API_URL}/api/v1/reports/dashboard?year=${reportYear}&month=${reportMonth}`, {
+    fetch(`${import.meta.env.VITE_API_URL}/api/v1/finance/summary?month=${reportYear}-${String(reportMonth).padStart(2,"0")}`, {
       headers: { Authorization: `Bearer ${token}` },
     })
       .then(async response => {
         if (!response.ok) throw new Error("No fue posible cargar el resumen financiero.");
-        return response.json() as Promise<DashboardData>;
+        return response.json() as Promise<{summary: Omit<DashboardData,"cash_balances">; cash_balances: DashboardData["cash_balances"]}>;
       })
-      .then(setDashboard)
+      .then(data => setDashboard({...data.summary,cash_balances:data.cash_balances}))
       .catch(() => setDashboard(null));
   }, [token, reportYear, reportMonth]);
 
@@ -1140,7 +1338,7 @@ function App() {
         </header>
 
         <div className="content">
-          {active === "Plan de cuentas" ? <AccountTemplatePage /> : active === "Ciclos productivos" ? <BioflocCyclesPage token={token ?? ""} /> : (active === "Comprobantes" || active === "Movimientos") ? <VouchersPage token={token ?? ""} /> : active === "Terceros" ? <ThirdPartiesPage token={token ?? ""} /> : active === "Gastos compartidos" ? <SharedExpensesPage token={token ?? ""} /> : active === "Cuentas por cobrar" ? <FinancialDocumentsPage token={token ?? ""} type="RECEIVABLE" /> : active === "Cuentas por pagar" ? <FinancialDocumentsPage token={token ?? ""} type="PAYABLE" /> : active === "Caja y bancos" ? <PaymentsPage token={token ?? ""} /> : active === "Presupuestos" ? <BudgetsPage token={token ?? ""} /> : active === "Préstamos" ? <LoansPage token={token ?? ""} /> : active === "Informes financieros" ? <FinancialReportsPage token={token ?? ""} /> : active === "Periodos contables" ? <AccountingPeriodsPage token={token ?? ""} /> : active !== "Resumen" ? (
+          {active === "Ciclos productivos" ? <BioflocCyclesPage token={token ?? ""} /> : active === "Movimientos" ? <SimpleFinancePage token={token ?? ""} /> : active === "Cuentas por cobrar" ? <SimpleFinancePage token={token ?? ""} filter="INCOME" /> : active === "Cuentas por pagar" ? <SimpleFinancePage token={token ?? ""} filter="EXPENSE" /> : active === "Caja y bancos" ? <SimpleCashPage token={token ?? ""} /> : active === "Gastos compartidos" ? <SharedExpensesPage token={token ?? ""} /> : active === "Terceros" ? <ThirdPartiesPage token={token ?? ""} /> : active === "Presupuestos" ? <SimpleBudgetsPage token={token ?? ""} /> : active === "Préstamos" ? <SimpleLoansPage token={token ?? ""} /> : active === "Informes financieros" ? <SimpleReportsPage token={token ?? ""} /> : active !== "Resumen" ? (
             <section className="module-placeholder">
               <div className="eyebrow"><span className="live-dot" /> AQUACONTA</div>
               <h1>{active}</h1>
@@ -1167,10 +1365,10 @@ function App() {
 
           <div className="metrics-grid">
             {[
-              { title: "Ingresos del periodo", value: dashboard?.has_activity ? formatCOP(dashboard.income) : "—", hint: "Ingresos contabilizados", icon: ArrowDownLeft, kind: "mint" },
-              { title: "Egresos del periodo", value: dashboard?.has_activity ? formatCOP(Number(dashboard.production_cost) + Number(dashboard.operating_expenses)) : "—", hint: "Costos y gastos causados", icon: ArrowUpRight, kind: "rose" },
-              { title: "Flujo neto de caja", value: dashboard?.has_activity ? formatCOP(dashboard.net_cash_flow) : "—", hint: "Cobros menos pagos", icon: Wallet, kind: "blue" },
-              { title: "Resultado del periodo", value: dashboard?.has_activity ? formatCOP(dashboard.operating_result) : "—", hint: "Ingresos menos costos y gastos", icon: BarChart3, kind: "gold" },
+              { title: "Ingresos del periodo", value: dashboard ? formatCOP(dashboard.income_recognized) : "—", hint: "Ingresos registrados", icon: ArrowDownLeft, kind: "mint" },
+              { title: "Egresos del periodo", value: dashboard ? formatCOP(dashboard.expenses_recognized) : "—", hint: "Costos y gastos registrados", icon: ArrowUpRight, kind: "rose" },
+              { title: "Dinero disponible", value: dashboard ? formatCOP(dashboard.cash_balances.reduce((sum,account) => sum + Number(account.balance),0)) : "—", hint: "Saldo real de caja y banco", icon: Wallet, kind: "blue" },
+              { title: "Resultado del periodo", value: dashboard ? formatCOP(Number(dashboard.income_recognized)-Number(dashboard.expenses_recognized)) : "—", hint: "Ingresos menos costos y gastos", icon: BarChart3, kind: "gold" },
             ].map(({ title, value, hint, icon: Icon, kind }) => (
               <article className="metric-card" key={title}>
                 <div className="metric-top"><span>{title}</span><div className={`metric-icon ${kind}`}><Icon size={18} /></div></div>
@@ -1185,16 +1383,16 @@ function App() {
               <div className="panel-heading"><div><h2>Movimiento de dinero</h2><p>Comportamiento mensual de ingresos y egresos</p></div><button className="muted-select">Este año <ChevronDown size={14} /></button></div>
               <div className="empty-chart">
                 <div className="chart-art"><BarChart3 size={27} /></div>
-                <strong>{dashboard?.has_activity ? "Movimientos del periodo registrados" : "Aún no hay movimientos"}</strong>
-                <p>{dashboard?.has_activity ? "Los indicadores reflejan los comprobantes contabilizados y los pagos registrados." : "Cuando registres ingresos y egresos, aquí verás su evolución."}</p>
+                <strong>{dashboard && (Number(dashboard.income_recognized)>0||Number(dashboard.expenses_recognized)>0) ? "Movimientos del periodo registrados" : "Aún no hay movimientos"}</strong>
+                <p>{dashboard && (Number(dashboard.income_recognized)>0||Number(dashboard.expenses_recognized)>0) ? "Los indicadores reflejan ingresos y gastos registrados, separados de los cobros y pagos." : "Cuando registres ingresos y egresos, aquí verás su evolución."}</p>
               </div>
             </section>
             <section className="panel balance-panel">
               <div className="panel-heading"><div><h2>Disponibilidad</h2><p>Saldos de efectivo y bancos</p></div><Wallet size={18} className="panel-icon" /></div>
-              <div className="balance-total"><span>Disponible</span><strong>{dashboard?.cash_accounts.length ? formatCOP(dashboard.cash_accounts.reduce((sum,account) => sum + Number(account.balance),0)) : "—"} <small>COP</small></strong></div>
-              <div className="balance-row"><span><i className="balance-dot cash" />Caja</span><strong>{dashboard?.cash_accounts.filter(a => a.account_type === "CASH").map(a => formatCOP(a.balance)).join(" · ") || "—"}</strong></div>
-              <div className="balance-row"><span><i className="balance-dot bank" />Bancos</span><strong>{dashboard?.cash_accounts.filter(a => a.account_type === "BANK").map(a => formatCOP(a.balance)).join(" · ") || "—"}</strong></div>
-              <div className="balance-foot">Los saldos aparecerán al configurar tus cuentas financieras.</div>
+              <div className="balance-total"><span>Disponible</span><strong>{dashboard?.cash_balances.length ? formatCOP(dashboard.cash_balances.reduce((sum,account) => sum + Number(account.balance),0)) : formatCOP(0)} <small>COP</small></strong></div>
+              <div className="balance-row"><span><i className="balance-dot cash" />Caja</span><strong>{dashboard?.cash_balances.filter(a => a.cash_location === "CASH").map(a => formatCOP(a.balance)).join(" · ") || formatCOP(0)}</strong></div>
+              <div className="balance-row"><span><i className="balance-dot bank" />Bancos</span><strong>{dashboard?.cash_balances.filter(a => a.cash_location === "BANK").map(a => formatCOP(a.balance)).join(" · ") || formatCOP(0)}</strong></div>
+              <div className="balance-foot">Saldos iniciales más movimientos reales registrados.</div>
             </section>
           </div>
 

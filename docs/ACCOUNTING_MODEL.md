@@ -1,45 +1,30 @@
-# Modelo contable y financiero
+# Modelo financiero simple de AquaConta
 
-## Bases
+AquaConta es una herramienta para entender y controlar las finanzas de una piscícola. No requiere conocimientos de contabilidad.
 
-AquaConta Next mantiene separadas tres dimensiones:
+## Conceptos visibles
 
-1. **Causación:** reconoce ingresos, costos, gastos, activos y obligaciones cuando se generan.
-2. **Tesorería:** registra cobros y pagos cuando el dinero entra o sale de caja/bancos.
-3. **Producción:** recibe referencias de ciclos y estanques desde Biofloc ERP, que sigue siendo el dueño de esos datos.
+- **Ingresos:** ventas de pescado y otros ingresos.
+- **Gastos y costos:** alimento, alevinos, insumos de biofloc, energía, mano de obra, sanidad, mantenimiento, transporte, administración y otros.
+- **Por cobrar:** ingresos registrados que todavía no se han recibido total o parcialmente.
+- **Por pagar:** gastos registrados que todavía no se han pagado total o parcialmente.
+- **Caja y banco:** lugares donde está el dinero disponible.
+- **Préstamos:** valor recibido, saldo de capital y abonos.
+- **Presupuestos:** cuánto se planea gastar por categoría, mes y ciclo.
 
-## Comprobantes
+## Reglas
 
-- Cada comprobante pertenece a una empresa y a un periodo contable abierto.
-- Los débitos y créditos deben ser iguales.
-- Cada línea afecta una cuenta contable y puede relacionarse con un tercero, ciclo y estanque.
-- Un comprobante contabilizado es inmutable.
-- Las correcciones se hacen mediante un nuevo comprobante de reversión; no se altera el original.
+- Registrar un ingreso o gasto no cambia automáticamente el saldo de caja o banco.
+- Al recibir o pagar dinero se registra un movimiento real.
+- El saldo pendiente es el valor original menos lo cobrado o pagado.
+- Los pagos parciales conservan el saldo restante.
+- Los abonos a préstamos reducen el capital pendiente. Los intereses pagados se registran como gasto independiente.
+- Las compras de inventario sincronizadas desde Biofloc no se convierten automáticamente en gastos: el costo se reconoce cuando el insumo se consume.
+- Los gastos generales se asignan por partes iguales a los ciclos activos en la fecha de distribución.
+- Los gastos compartidos se incluyen en los informes y en el resultado de los ciclos.
+- Los informes separan el resultado financiero del dinero disponible.
+- Las proyecciones se mantienen separadas de los valores reales.
 
-## Cartera
+## No incluido
 
-Una venta a crédito reconoce el ingreso y crea una cuenta por cobrar. No aumenta caja ni bancos hasta registrar el recaudo. El recaudo se aplica a uno o varios documentos y afecta la disponibilidad.
-
-## Proveedores e inventario
-
-Una compra puede originar una cuenta por pagar y aumentar inventario. La compra no se trata automáticamente como costo de producción: el costo se reconoce cuando el insumo se consume y Biofloc informa esa aplicación.
-
-## Costos piscícolas
-
-- Costos directos: se asocian al ciclo correspondiente.
-- Gastos generales: se distribuyen por partes iguales entre los ciclos activos en la fecha de asignación.
-- Gastos de estanque: se distribuyen solamente entre ciclos activos del mismo estanque.
-- Los centavos se asignan de forma determinista para que el total distribuido coincida exactamente con el documento original.
-- Las distribuciones contabilizadas se conservan como historial; no se recalculan por cambios posteriores en los ciclos activos.
-
-## Reportes
-
-- Mayor contable: detalle de comprobantes y líneas contabilizadas.
-- Balance mensual por cuenta: saldo normal según naturaleza de la cuenta.
-- Flujo de caja: cobros y desembolsos, no ingresos y gastos por causación.
-- Resultado por ciclo y mes: ingresos, costos de producción, gastos operativos y resultado.
-- Proyección: supuestos futuros separados de valores reales; nunca se mezclan con la contabilidad contabilizada.
-
-## Auditoría
-
-Los cambios en terceros, cuentas, caja/bancos, comprobantes, documentos financieros, pagos, préstamos, presupuestos y distribuciones generan eventos de auditoría append-only.
+No hay códigos contables, planes de cuentas, débitos, créditos, libros mayores, comprobantes contables ni obligaciones tributarias.

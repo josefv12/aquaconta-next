@@ -1,8 +1,8 @@
 # Arquitectura de AquaConta Next
 
-## Contexto
+## Propósito
 
-AquaConta Next es un producto nuevo. Su repositorio y base de datos no comparten código ni esquema con la implementación previa de AquaConta.
+AquaConta Next es una herramienta de gestión financiera sencilla para una piscícola. El usuario no necesita conocimientos contables y no trabaja con códigos de cuentas, débitos, créditos ni comprobantes contables.
 
 ## Límites de dominio
 
@@ -10,31 +10,35 @@ AquaConta Next es un producto nuevo. Su repositorio y base de datos no comparten
 Es propietario de estanques, lotes/ciclos productivos, alimentación, biometrías, mortalidad, inventario, cosechas y ventas operativas.
 
 ### AquaConta Next
-Es propietario de comprobantes, cuentas contables, terceros financieros, cuentas por cobrar y pagar, pagos, caja, bancos, préstamos, presupuestos, asignaciones y reportes financieros.
+Es propietario de ingresos, gastos, categorías financieras, terceros, cuentas por cobrar y pagar, cobros, pagos, caja, bancos, préstamos, presupuestos, distribuciones y reportes financieros.
 
 ## Integración
 
 - Sentido único: Biofloc ERP → AquaConta Next.
 - Identidades externas estables y trazabilidad de sincronización.
-- Las credenciales de AquaConta en Biofloc tendrán permisos de lectura.
+- Las credenciales de AquaConta en Biofloc tienen permisos de lectura.
 - Ninguna operación de AquaConta escribe en endpoints de Biofloc.
-- La sincronización no convierte automáticamente cada evento operativo en efectivo.
+- La sincronización no convierte automáticamente cada evento operativo en efectivo ni duplica compras de inventario.
+- Los costos de inventario se reconocen al consumirse, según los datos operativos que Biofloc informa.
 
-## Principios contables
+## Reglas financieras
 
-- Partida doble.
-- Contabilidad por causación y flujo de efectivo como perspectivas separadas.
-- Una venta a crédito crea ingreso y cuenta por cobrar; el efectivo solo cambia al aplicar el recaudo.
-- Comprar inventario no equivale a consumirlo. El costo de producción se reconoce cuando el inventario se aplica/consume.
-- Asientos contabilizados inmutables; las correcciones se realizan mediante reversos.
-- No se crean transacciones ficticias en producción.
-
-## Costos indirectos
-
-Los gastos generales se asignan en partes iguales a los ciclos activos en la fecha de asignación, con ajuste de centavos y distribución histórica inmutable. Los costos directos asociados a un ciclo no vuelven a distribuirse. Los gastos de estanque se limitan a los ciclos activos de ese estanque.
+- Ingresos y gastos se registran por categoría y concepto.
+- Registrar una operación no cambia automáticamente el saldo de caja o banco.
+- Los cobros y pagos registran movimientos reales de dinero.
+- Los pagos y cobros parciales reducen el saldo pendiente.
+- El saldo disponible es saldo inicial más entradas menos salidas.
+- El saldo inicial queda protegido después del primer movimiento.
+- Los gastos generales se distribuyen en partes iguales entre ciclos activos en la fecha de asignación.
+- Las distribuciones históricas se conservan y no se recalculan por cambios posteriores en ciclos activos.
+- Las proyecciones se mantienen separadas de valores reales.
 
 ## Perspectivas por ciclo
 
 - Acumulado: desde siembra hasta fecha de corte.
 - Mensual: actividad del mes calendario elegido.
-- Proyectado: desde fecha de corte hasta cosecha, con supuestos visibles y separados de los valores reales.
+- Proyectado: desde fecha de corte hasta cosecha, con supuestos visibles y separados de valores reales.
+
+## Simplicidad
+
+La interfaz no expone códigos contables, planes de cuentas, débitos, créditos, libros mayores, periodos contables ni términos técnicos que el usuario no necesita para administrar su piscícola.
