@@ -2232,6 +2232,133 @@ def pay_loan_installment(
     return {"payment_id":str(payment_id),"voucher_number":voucher_number,"amount":str(amount),"principal_paid":str(principal_portion),"interest_paid":str(interest_portion),"installment_status":new_status}
 
 
+
+@app.post("/api/v1/vouchers/{voucher_id}/reverse",tags=["accounting"],status_code=201)
+def reverse_voucher(voucher_id:UUID,identity:dict[str,str]=Depends(current_identity))->dict[str,Any]:
+    require_write_role(identity)
+    reversal_date=datetime.now(ZoneInfo("America/Bogota")).date()
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(uuid4())))
+                cursor.execute(
+                    """
+                    SELECT id,period_id,voucher_number,voucher_type,voucher_date,description,status
+                    FROM vouchers WHERE id=%s AND business_id=%s FOR UPDATE
+                    """,
+                    (voucher_id,identity["business_id"]),
+                )
+                original=cursor.fetchone()
+                if not original or original["status"]!="POSTED":
+                    raise HTTPException(status_code=404,detail="Posted voucher not found")
+                if original["voucher_type"]=="REVERSAL":
+                    raise HTTPException(status_code=409,detail="A reversal voucher cannot be reversed directly")
+                cursor.execute("SELECT id FROM vouchers WHERE reversal_of_id=%s",(voucher_id,))
+                if cursor.fetchone():
+                    raise HTTPException(status_code=409,detail="This voucher has already been reversed")
+                cursor.execute(
+                    """
+                    INSERT INTO accounting_periods(business_id,year,month,status)
+                    VALUES (%s,%s,%s,'OPEN') ON CONFLICT (business_id,year,month) DO NOTHING
+                    """,
+                    (identity["business_id"],reversal_date.year,reversal_date.month),
+                )
+                cursor.execute(
+                    "SELECT id,status FROM accounting_periods WHERE business_id=%s AND year=%s AND month=%s",
+                    (identity["business_id"],reversal_date.year,reversal_date.month),
+                )
+                period=cursor.fetchone()
+                if not period or period["status"]!="OPEN":
+                    raise HTTPException(status_code=409,detail="Current accounting period is closed")
+                cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))",(identity["business_id"],))
+                cursor.execute("SELECT COALESCE(MAX(voucher_number),0)+1 AS next_number FROM vouchers WHERE business_id=%s",(identity["business_id"],))
+                number=cursor.fetchone()["next_number"]
+                cursor.execute(
+                    """
+                    INSERT INTO vouchers(business_id,period_id,voucher_number,voucher_type,voucher_date,
+                                         description,status,external_reference,reversal_of_id,created_by)
+                    VALUES (%s,%s,%s,'REVERSAL',%s,%s,'DRAFT',%s,%s,%s) RETURNING id
+                    """,
+                    (
+                        identity["business_id"],period["id"],number,reversal_date,
+                        "Reversión del comprobante #"+str(original["voucher_number"]),
+                        "REVERSAL:"+str(original["voucher_number"]),voucher_id,identity["user_id"],
+                    ),
+                )
+                reversal_id=cursor.fetchone()["id"]
+                cursor.execute(
+                    """
+                    INSERT INTO journal_lines(
+                      voucher_id,line_number,account_id,third_party_id,description,debit,credit,cycle_external_id,tank_external_id
+                    )
+                    SELECT %s,ROW_NUMBER() OVER (ORDER BY line_number)::smallint,
+                           account_id,third_party_id,description,credit,debit,cycle_external_id,tank_external_id
+                    FROM journal_lines WHERE voucher_id=%s ORDER BY line_number
+                    """,
+                    (reversal_id,voucher_id),
+                )
+                cursor.execute("UPDATE vouchers SET status='POSTED' WHERE id=%s",(reversal_id,))
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="Could not reverse accounting voucher") from exc
+    return {"id":str(reversal_id),"voucher_number":number,"reversal_of":str(voucher_id),"status":"POSTED"}
+
+
+@app.get("/api/v1/accounting-periods",tags=["accounting"])
+def list_accounting_periods(identity:dict[str,str]=Depends(current_identity))->dict[str,Any]:
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT p.id,p.year,p.month,p.status,p.opened_at,p.closed_at,
+                           COUNT(v.id)::integer AS voucher_count
+                    FROM accounting_periods p LEFT JOIN vouchers v ON v.period_id=p.id
+                    WHERE p.business_id=%s GROUP BY p.id ORDER BY p.year DESC,p.month DESC
+                    """,
+                    (identity["business_id"],),
+                )
+                rows=cursor.fetchall()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="Could not load accounting periods") from exc
+    return {"periods":rows}
+
+
+@app.post("/api/v1/accounting-periods/{year}/{month}/close",tags=["accounting"])
+def close_accounting_period(year:int,month:int,identity:dict[str,str]=Depends(current_identity))->dict[str,str]:
+    require_write_role(identity)
+    if not 2000<=year<=2200 or not 1<=month<=12:
+        raise HTTPException(status_code=422,detail="Invalid accounting period")
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(uuid4())))
+                cursor.execute(
+                    """
+                    SELECT id,status FROM accounting_periods
+                    WHERE business_id=%s AND year=%s AND month=%s FOR UPDATE
+                    """,
+                    (identity["business_id"],year,month),
+                )
+                period=cursor.fetchone()
+                if not period:
+                    raise HTTPException(status_code=404,detail="Accounting period not found")
+                if period["status"]=="CLOSED":
+                    raise HTTPException(status_code=409,detail="Accounting period is already closed")
+                cursor.execute(
+                    "SELECT COUNT(*) AS drafts FROM vouchers WHERE period_id=%s AND status='DRAFT'",
+                    (period["id"],),
+                )
+                if cursor.fetchone()["drafts"]:
+                    raise HTTPException(status_code=409,detail="Post or delete draft vouchers before closing the period")
+                cursor.execute(
+                    "UPDATE accounting_periods SET status='CLOSED',closed_at=now() WHERE id=%s",
+                    (period["id"],),
+                )
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="Could not close accounting period") from exc
+    return {"status":"CLOSED","year":str(year),"month":str(month)}
+
+
 @app.get("/api/v1/system", tags=["system"])
 def system_info() -> dict[str, str]:
     return {
