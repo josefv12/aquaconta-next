@@ -787,7 +787,7 @@ function BudgetsPage({token}:{token:string}){
     try{
       const response=await fetch(import.meta.env.VITE_API_URL+"/api/v1/budgets",{
         method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},
-        body:JSON.stringify({name,year:Number(year),lines:lines.map(line=>({...line,month:Number(line.month)}))})
+        body:JSON.stringify({name,year:Number(year),lines:lines.map(line=>({...line,month:Number(line.month),cycle_external_id:line.cycle_external_id||null}))})
       });
       const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible guardar el presupuesto.");
       setNotice("Presupuesto creado como borrador. Actívalo cuando termines de revisarlo.");
