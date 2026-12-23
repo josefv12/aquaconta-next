@@ -562,7 +562,8 @@ def list_vouchers(
                 cursor.execute(
                     """
                     SELECT v.id,v.voucher_number,v.voucher_type,v.voucher_date,v.description,
-                           v.external_reference,v.status,
+                           v.external_reference,v.status,v.reversal_of_id,
+                           EXISTS(SELECT 1 FROM vouchers rv WHERE rv.reversal_of_id=v.id) AS is_reversed,
                            COALESCE(SUM(jl.debit),0)::numeric(18,2) AS total_amount,
                            COUNT(jl.id)::integer AS line_count
                     FROM vouchers v
