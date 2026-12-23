@@ -249,8 +249,8 @@ function App() {
             <section className="panel balance-panel">
               <div className="panel-heading"><div><h2>Disponibilidad</h2><p>Saldos de efectivo y bancos</p></div><Wallet size={18} className="panel-icon" /></div>
               <div className="balance-total"><span>Disponible</span><strong>— <small>COP</small></strong></div>
-              <div className="balance-row"><span><i className="balance-dot cash" />Caja</span><strong>$0</strong></div>
-              <div className="balance-row"><span><i className="balance-dot bank" />Bancos</span><strong>$0</strong></div>
+              <div className="balance-row"><span><i className="balance-dot cash" />Caja</span><strong>—</strong></div>
+              <div className="balance-row"><span><i className="balance-dot bank" />Bancos</span><strong>—</strong></div>
               <div className="balance-foot">Los saldos aparecerán al configurar tus cuentas financieras.</div>
             </section>
           </div>
