@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import calendar
 import hmac
 import httpx
 import os
@@ -374,6 +375,34 @@ class PaymentApplicationRequest(BaseModel):
 
 
 
+
+
+
+class LoanRequest(BaseModel):
+    lender_name: str = Field(min_length=2,max_length=180)
+    description: str = Field(min_length=3,max_length=240)
+    principal_amount: Decimal = Field(gt=0)
+    annual_interest_rate: Decimal = Field(default=Decimal("0"),ge=0,le=100)
+    start_date: date
+    term_months: int = Field(ge=1,le=360)
+    cash_account_id: UUID
+    third_party_id: UUID | None = None
+
+
+class LoanInstallmentPaymentRequest(BaseModel):
+    cash_account_id: UUID
+    payment_date: date
+    amount: Decimal = Field(gt=0)
+    reference: str | None = Field(default=None,max_length=100)
+    description: str | None = Field(default=None,max_length=240)
+
+
+def add_calendar_months(value:date,months:int)->date:
+    index=value.month-1+months
+    year=value.year+index//12
+    month=index%12+1
+    day=min(value.day,calendar.monthrange(year,month)[1])
+    return date(year,month,day)
 
 
 class BudgetLineRequest(BaseModel):
@@ -1949,6 +1978,258 @@ def activate_budget(budget_id:UUID,identity:dict[str,str]=Depends(current_identi
     except psycopg.Error as exc:
         raise HTTPException(status_code=503,detail="Could not activate budget") from exc
     return {"id":str(budget_id),"status":"ACTIVE"}
+
+
+
+@app.get("/api/v1/loans",tags=["finance"])
+def list_loans(identity:dict[str,str]=Depends(current_identity))->dict[str,Any]:
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT l.id,l.lender_name,l.description,l.principal_amount,l.annual_interest_rate,
+                           l.start_date,l.maturity_date,l.status,t.legal_name AS third_party_name,
+                           COUNT(i.id)::integer AS installment_count,
+                           COALESCE(SUM(i.principal_amount+i.interest_amount-i.paid_amount),0)::numeric(18,2) AS outstanding_balance,
+                           MIN(i.due_date) FILTER (WHERE i.status<>'PAID') AS next_due_date
+                    FROM loans l LEFT JOIN loan_installments i ON i.loan_id=l.id
+                    LEFT JOIN third_parties t ON t.id=l.third_party_id
+                    WHERE l.business_id=%s
+                    GROUP BY l.id,t.legal_name ORDER BY l.start_date DESC
+                    """,
+                    (identity["business_id"],),
+                )
+                rows=cursor.fetchall()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="Could not load loans") from exc
+    return {"loans":rows}
+
+
+@app.get("/api/v1/loans/{loan_id}",tags=["finance"])
+def get_loan(loan_id:UUID,identity:dict[str,str]=Depends(current_identity))->dict[str,Any]:
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT id,lender_name,description,principal_amount,annual_interest_rate,start_date,maturity_date,status,third_party_id FROM loans WHERE id=%s AND business_id=%s",
+                    (loan_id,identity["business_id"]),
+                )
+                loan=cursor.fetchone()
+                if not loan:
+                    raise HTTPException(status_code=404,detail="Loan not found")
+                cursor.execute(
+                    """
+                    SELECT id,installment_number,due_date,principal_amount,interest_amount,paid_amount,status,
+                           (principal_amount+interest_amount-paid_amount)::numeric(18,2) AS remaining_amount
+                    FROM loan_installments WHERE loan_id=%s ORDER BY installment_number
+                    """,
+                    (loan_id,),
+                )
+                installments=cursor.fetchall()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="Could not load loan details") from exc
+    return {"loan":loan,"installments":installments}
+
+
+@app.post("/api/v1/loans",tags=["finance"],status_code=201)
+def create_loan(request:LoanRequest,identity:dict[str,str]=Depends(current_identity))->dict[str,Any]:
+    require_write_role(identity)
+    principal=quantized_money(request.principal_amount)
+    if principal<=0:
+        raise HTTPException(status_code=422,detail="Loan principal must be greater than zero")
+    interest_rate=request.annual_interest_rate.quantize(Decimal("0.00001"),rounding=ROUND_HALF_UP)
+    maturity_date=add_calendar_months(request.start_date,request.term_months)
+    base_principal=(principal/Decimal(request.term_months)).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(uuid4())))
+                cursor.execute(
+                    "SELECT ledger_account_id FROM cash_accounts WHERE id=%s AND business_id=%s AND is_active=TRUE",
+                    (request.cash_account_id,identity["business_id"]),
+                )
+                cash=cursor.fetchone()
+                if not cash or not cash["ledger_account_id"]:
+                    raise HTTPException(status_code=422,detail="Selected cash or bank account is unavailable")
+                if request.third_party_id:
+                    cursor.execute("SELECT id FROM third_parties WHERE id=%s AND business_id=%s AND is_active=TRUE",(request.third_party_id,identity["business_id"]))
+                    if not cursor.fetchone():
+                        raise HTTPException(status_code=422,detail="Lender is inactive or outside this business")
+                cursor.execute(
+                    "SELECT id FROM chart_accounts WHERE business_id=%s AND code='2205' AND is_active=TRUE AND allow_posting=TRUE",
+                    (identity["business_id"],),
+                )
+                liability=cursor.fetchone()
+                if not liability:
+                    raise HTTPException(status_code=503,detail="Loan liability account 2205 is unavailable")
+                cursor.execute(
+                    "INSERT INTO accounting_periods(business_id,year,month,status) VALUES (%s,%s,%s,'OPEN') ON CONFLICT (business_id,year,month) DO NOTHING",
+                    (identity["business_id"],request.start_date.year,request.start_date.month),
+                )
+                cursor.execute(
+                    "SELECT id,status FROM accounting_periods WHERE business_id=%s AND year=%s AND month=%s",
+                    (identity["business_id"],request.start_date.year,request.start_date.month),
+                )
+                period=cursor.fetchone()
+                if not period or period["status"]!="OPEN":
+                    raise HTTPException(status_code=409,detail="Loan start date falls in a closed accounting period")
+                cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))",(identity["business_id"],))
+                cursor.execute("SELECT COALESCE(MAX(voucher_number),0)+1 AS next_number FROM vouchers WHERE business_id=%s",(identity["business_id"],))
+                voucher_number=cursor.fetchone()["next_number"]
+                cursor.execute(
+                    """
+                    INSERT INTO vouchers(business_id,period_id,voucher_number,voucher_type,voucher_date,description,status,created_by)
+                    VALUES (%s,%s,%s,'GENERAL',%s,%s,'DRAFT',%s) RETURNING id
+                    """,
+                    (identity["business_id"],period["id"],voucher_number,request.start_date,"Desembolso de préstamo: "+request.lender_name,identity["user_id"]),
+                )
+                voucher_id=cursor.fetchone()["id"]
+                cursor.execute(
+                    """
+                    INSERT INTO journal_lines(voucher_id,line_number,account_id,third_party_id,description,debit,credit)
+                    VALUES (%s,1,%s,%s,%s,%s,0),(%s,2,%s,%s,%s,0,%s)
+                    """,
+                    (voucher_id,cash["ledger_account_id"],request.third_party_id,request.description,principal,
+                     voucher_id,liability["id"],request.third_party_id,request.description,principal),
+                )
+                cursor.execute("UPDATE vouchers SET status='POSTED' WHERE id=%s",(voucher_id,))
+                cursor.execute(
+                    """
+                    INSERT INTO loans(business_id,third_party_id,lender_name,description,principal_amount,annual_interest_rate,start_date,maturity_date)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id
+                    """,
+                    (identity["business_id"],request.third_party_id,request.lender_name.strip(),request.description.strip(),principal,interest_rate,request.start_date,maturity_date),
+                )
+                loan_id=cursor.fetchone()["id"]
+                outstanding=principal
+                for installment_number in range(1,request.term_months+1):
+                    installment_principal=principal-base_principal*(request.term_months-1) if installment_number==request.term_months else base_principal
+                    interest=(outstanding*interest_rate/Decimal("1200")).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
+                    due_date=add_calendar_months(request.start_date,installment_number)
+                    cursor.execute(
+                        """
+                        INSERT INTO loan_installments(loan_id,installment_number,due_date,principal_amount,interest_amount)
+                        VALUES (%s,%s,%s,%s,%s)
+                        """,
+                        (loan_id,installment_number,due_date,installment_principal,interest),
+                    )
+                    outstanding-=installment_principal
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="Could not create loan and amortization schedule") from exc
+    return {"id":str(loan_id),"lender_name":request.lender_name,"principal_amount":str(principal),"term_months":request.term_months,"maturity_date":maturity_date.isoformat(),"voucher_number":voucher_number,"status":"ACTIVE"}
+
+
+@app.post("/api/v1/loans/{loan_id}/installments/{installment_number}/pay",tags=["finance"],status_code=201)
+def pay_loan_installment(
+    loan_id:UUID,
+    installment_number:int,
+    request:LoanInstallmentPaymentRequest,
+    identity:dict[str,str]=Depends(current_identity),
+)->dict[str,Any]:
+    require_write_role(identity)
+    amount=quantized_money(request.amount)
+    if amount<=0:
+        raise HTTPException(status_code=422,detail="Payment amount must be greater than zero")
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(uuid4())))
+                cursor.execute(
+                    """
+                    SELECT l.id,l.business_id,l.third_party_id,i.id AS installment_id,i.principal_amount,
+                           i.interest_amount,i.paid_amount,i.status
+                    FROM loans l JOIN loan_installments i ON i.loan_id=l.id
+                    WHERE l.id=%s AND l.business_id=%s AND i.installment_number=%s
+                    FOR UPDATE OF i
+                    """,
+                    (loan_id,identity["business_id"],installment_number),
+                )
+                installment=cursor.fetchone()
+                if not installment or installment["status"]=="PAID":
+                    raise HTTPException(status_code=404,detail="Open loan installment not found")
+                cursor.execute(
+                    "SELECT ledger_account_id FROM cash_accounts WHERE id=%s AND business_id=%s AND is_active=TRUE",
+                    (request.cash_account_id,identity["business_id"]),
+                )
+                cash=cursor.fetchone()
+                if not cash or not cash["ledger_account_id"]:
+                    raise HTTPException(status_code=422,detail="Selected cash or bank account is unavailable")
+                interest_paid=min(installment["paid_amount"],installment["interest_amount"])
+                principal_paid=max(installment["paid_amount"]-installment["interest_amount"],Decimal("0"))
+                interest_remaining=installment["interest_amount"]-interest_paid
+                principal_remaining=installment["principal_amount"]-principal_paid
+                remaining=interest_remaining+principal_remaining
+                if amount>remaining:
+                    raise HTTPException(status_code=422,detail="Payment exceeds the remaining installment balance")
+                interest_portion=min(amount,interest_remaining)
+                principal_portion=amount-interest_portion
+
+                cursor.execute(
+                    "INSERT INTO accounting_periods(business_id,year,month,status) VALUES (%s,%s,%s,'OPEN') ON CONFLICT (business_id,year,month) DO NOTHING",
+                    (identity["business_id"],request.payment_date.year,request.payment_date.month),
+                )
+                cursor.execute(
+                    "SELECT id,status FROM accounting_periods WHERE business_id=%s AND year=%s AND month=%s",
+                    (identity["business_id"],request.payment_date.year,request.payment_date.month),
+                )
+                period=cursor.fetchone()
+                if not period or period["status"]!="OPEN":
+                    raise HTTPException(status_code=409,detail="Payment date falls in a closed accounting period")
+                cursor.execute(
+                    "SELECT id,code FROM chart_accounts WHERE business_id=%s AND code IN ('2205','6120') AND is_active=TRUE AND allow_posting=TRUE",
+                    (identity["business_id"],),
+                )
+                ledger={row["code"]:row["id"] for row in cursor.fetchall()}
+                if "2205" not in ledger or (interest_portion>0 and "6120" not in ledger):
+                    raise HTTPException(status_code=503,detail="Loan or interest ledger account is unavailable")
+                cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))",(identity["business_id"],))
+                cursor.execute("SELECT COALESCE(MAX(voucher_number),0)+1 AS next_number FROM vouchers WHERE business_id=%s",(identity["business_id"],))
+                voucher_number=cursor.fetchone()["next_number"]
+                cursor.execute(
+                    """
+                    INSERT INTO vouchers(business_id,period_id,voucher_number,voucher_type,voucher_date,description,status,created_by)
+                    VALUES (%s,%s,%s,'PAYMENT',%s,%s,'DRAFT',%s) RETURNING id
+                    """,
+                    (identity["business_id"],period["id"],voucher_number,request.payment_date,request.description or "Pago de cuota de préstamo",identity["user_id"]),
+                )
+                voucher_id=cursor.fetchone()["id"]
+                line_number=1
+                if interest_portion>0:
+                    cursor.execute(
+                        "INSERT INTO journal_lines(voucher_id,line_number,account_id,third_party_id,description,debit,credit) VALUES (%s,%s,%s,%s,%s,%s,0)",
+                        (voucher_id,line_number,ledger["6120"],installment["third_party_id"],"Intereses de préstamo",interest_portion),
+                    )
+                    line_number+=1
+                if principal_portion>0:
+                    cursor.execute(
+                        "INSERT INTO journal_lines(voucher_id,line_number,account_id,third_party_id,description,debit,credit) VALUES (%s,%s,%s,%s,%s,%s,0)",
+                        (voucher_id,line_number,ledger["2205"],installment["third_party_id"],"Abono a capital de préstamo",principal_portion),
+                    )
+                    line_number+=1
+                cursor.execute(
+                    "INSERT INTO journal_lines(voucher_id,line_number,account_id,third_party_id,description,debit,credit) VALUES (%s,%s,%s,%s,%s,0,%s)",
+                    (voucher_id,line_number,cash["ledger_account_id"],installment["third_party_id"],request.description or "Pago de cuota de préstamo",amount),
+                )
+                cursor.execute("UPDATE vouchers SET status='POSTED' WHERE id=%s",(voucher_id,))
+                cursor.execute(
+                    """
+                    INSERT INTO payments(business_id,payment_type,cash_account_id,third_party_id,payment_date,amount,reference,description,voucher_id,loan_installment_id)
+                    VALUES (%s,'DISBURSEMENT',%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id
+                    """,
+                    (identity["business_id"],request.cash_account_id,installment["third_party_id"],request.payment_date,amount,request.reference,request.description,voucher_id,installment["installment_id"]),
+                )
+                payment_id=cursor.fetchone()["id"]
+                new_paid=installment["paid_amount"]+amount
+                new_status="PAID" if new_paid==installment["principal_amount"]+installment["interest_amount"] else "PARTIAL"
+                cursor.execute("UPDATE loan_installments SET paid_amount=%s,status=%s WHERE id=%s",(new_paid,new_status,installment["installment_id"]))
+                cursor.execute(
+                    "UPDATE loans SET status='PAID' WHERE id=%s AND NOT EXISTS (SELECT 1 FROM loan_installments WHERE loan_id=%s AND status<>'PAID')",
+                    (loan_id,loan_id),
+                )
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="Could not record loan installment payment") from exc
+    return {"payment_id":str(payment_id),"voucher_number":voucher_number,"amount":str(amount),"principal_paid":str(principal_portion),"interest_paid":str(interest_portion),"installment_status":new_status}
 
 
 @app.get("/api/v1/system", tags=["system"])
