@@ -826,6 +826,91 @@ function BudgetsPage({token}:{token:string}){
   </section>;
 }
 
+
+type LoanRow={id:string;lender_name:string;description:string;principal_amount:string;annual_interest_rate:string;start_date:string;maturity_date:string;status:string;third_party_name:string|null;installment_count:number;outstanding_balance:string;next_due_date:string|null};
+type LoanInstallment={id:string;installment_number:number;due_date:string;principal_amount:string;interest_amount:string;paid_amount:string;status:string;remaining_amount:string};
+type LoanDetail={id:string;lender_name:string;description:string;principal_amount:string;annual_interest_rate:string;start_date:string;maturity_date:string;status:string;third_party_id:string|null};
+function LoansPage({token}:{token:string}){
+  const [loans,setLoans]=useState<LoanRow[]>([]);const [cash,setCash]=useState<CashAccountRow[]>([]);const [parties,setParties]=useState<ThirdPartyRow[]>([]);
+  const [showForm,setShowForm]=useState(false);const [lender,setLender]=useState("");const [description,setDescription]=useState("");const [principal,setPrincipal]=useState("");const [rate,setRate]=useState("0");const [startDate,setStartDate]=useState(new Date().toLocaleDateString("en-CA",{timeZone:"America/Bogota"}));const [term,setTerm]=useState("12");const [cashId,setCashId]=useState("");const [partyId,setPartyId]=useState("");
+  const [selectedId,setSelectedId]=useState("");const [detail,setDetail]=useState<LoanDetail|null>(null);const [installments,setInstallments]=useState<LoanInstallment[]>([]);
+  const [paying,setPaying]=useState<number|null>(null);const [paymentAmount,setPaymentAmount]=useState("");const [paymentCash,setPaymentCash]=useState("");const [paymentDate,setPaymentDate]=useState(new Date().toLocaleDateString("en-CA",{timeZone:"America/Bogota"}));const [paymentReference,setPaymentReference]=useState("");
+  const [loading,setLoading]=useState(true);const [saving,setSaving]=useState(false);const [error,setError]=useState("");const [notice,setNotice]=useState("");
+  const money=(value:string|number)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value||0));
+  async function load(){
+    try{
+      const headers={Authorization:"Bearer "+token};
+      const [l,c,p]=await Promise.all([
+        fetch(import.meta.env.VITE_API_URL+"/api/v1/loans",{headers}),
+        fetch(import.meta.env.VITE_API_URL+"/api/v1/cash-accounts",{headers}),
+        fetch(import.meta.env.VITE_API_URL+"/api/v1/third-parties",{headers})
+      ]);
+      if(!l.ok||!c.ok||!p.ok)throw new Error("No fue posible cargar préstamos.");
+      const [ld,cd,pd]=await Promise.all([l.json(),c.json(),p.json()]);
+      setLoans(ld.loans);setCash(cd.cash_accounts);setParties(pd.third_parties);
+    }catch(reason){setError(reason instanceof Error?reason.message:"Error de conexión.");}
+    finally{setLoading(false);}
+  }
+  useEffect(()=>{void load();},[token]);
+  async function openLoan(id:string){
+    setSelectedId(id);setPaying(null);setError("");
+    try{
+      const response=await fetch(import.meta.env.VITE_API_URL+"/api/v1/loans/"+id,{headers:{Authorization:"Bearer "+token}});
+      const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible abrir el préstamo.");
+      setDetail(data.loan);setInstallments(data.installments);
+    }catch(reason){setError(reason instanceof Error?reason.message:"Error al consultar.");}
+  }
+  async function createLoan(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();setSaving(true);setError("");setNotice("");
+    try{
+      const response=await fetch(import.meta.env.VITE_API_URL+"/api/v1/loans",{
+        method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},
+        body:JSON.stringify({lender_name:lender,description,principal_amount:principal,annual_interest_rate:rate,start_date:startDate,term_months:Number(term),cash_account_id:cashId,third_party_id:partyId||null})
+      });
+      const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible crear el préstamo.");
+      setNotice("Préstamo creado con "+data.term_months+" cuotas y comprobante No. "+data.voucher_number+".");
+      setShowForm(false);setLender("");setDescription("");setPrincipal("");await load();await openLoan(data.id);
+    }catch(reason){setError(reason instanceof Error?reason.message:"Error al guardar préstamo.");}
+    finally{setSaving(false);}
+  }
+  async function payInstallment(event:FormEvent<HTMLFormElement>,installment:LoanInstallment){
+    event.preventDefault();if(!selectedId)return;setSaving(true);setError("");setNotice("");
+    try{
+      const response=await fetch(import.meta.env.VITE_API_URL+"/api/v1/loans/"+selectedId+"/installments/"+installment.installment_number+"/pay",{
+        method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},
+        body:JSON.stringify({cash_account_id:paymentCash,payment_date:paymentDate,amount:paymentAmount,reference:paymentReference||null,description:"Pago cuota "+installment.installment_number})
+      });
+      const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible registrar el pago.");
+      setNotice("Pago registrado. Capital: "+money(data.principal_paid)+" · Intereses: "+money(data.interest_paid)+".");
+      setPaying(null);setPaymentAmount("");setPaymentReference("");await load();await openLoan(selectedId);
+    }catch(reason){setError(reason instanceof Error?reason.message:"Error al pagar cuota.");}
+    finally{setSaving(false);}
+  }
+  return <section className="vouchers-page">
+    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> OBLIGACIONES FINANCIERAS</div><h1>Préstamos</h1><p className="subtitle">Controla saldos, intereses, vencimientos y pagos de tus obligaciones.</p></div><button className="primary-action" onClick={()=>setShowForm(!showForm)}>{showForm?"Cancelar":"+ Registrar préstamo"}</button></div>
+    {notice&&<div className="success-message">{notice}</div>}{error&&<div className="inline-error">{error}</div>}
+    {showForm&&<section className="panel voucher-form-panel"><div className="panel-heading"><div><h2>Nuevo préstamo</h2><p>El desembolso genera un comprobante y un cronograma de capital e intereses.</p></div></div>
+      <form className="voucher-form" onSubmit={createLoan}><div className="voucher-meta document-meta">
+        <label>Entidad prestamista<input value={lender} onChange={e=>setLender(e.target.value)} required minLength={2}/></label>
+        <label>Tercero registrado<select value={partyId} onChange={e=>setPartyId(e.target.value)}><option value="">Sin vincular</option>{parties.map(p=><option key={p.id} value={p.id}>{p.legal_name}</option>)}</select></label>
+        <label>Capital recibido (COP)<input type="number" min="0.01" step="0.01" value={principal} onChange={e=>setPrincipal(e.target.value)} required/></label>
+        <label>Interés anual (%)<input type="number" min="0" max="100" step="0.00001" value={rate} onChange={e=>setRate(e.target.value)} required/></label>
+        <label>Fecha de desembolso<input type="date" value={startDate} onChange={e=>setStartDate(e.target.value)} required/></label>
+        <label>Plazo (meses)<input type="number" min="1" max="360" value={term} onChange={e=>setTerm(e.target.value)} required/></label>
+        <label>Cuenta donde ingresó<select value={cashId} onChange={e=>setCashId(e.target.value)} required><option value="">Seleccionar caja o banco</option>{cash.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+        <label className="document-description">Concepto<input value={description} onChange={e=>setDescription(e.target.value)} minLength={3} required placeholder="Destino o condiciones del préstamo"/></label>
+      </div><div className="voucher-form-actions"><button className="primary-action" disabled={saving||!cashId}>{saving?"Guardando…":"Crear préstamo y cronograma"}</button></div></form>
+    </section>}
+    <section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Obligaciones registradas</h2><p>Capital pendiente más intereses programados</p></div><span className="period-label">{loans.length} PRÉSTAMOS</span></div>
+      {loading?<div className="table-empty">Cargando préstamos…</div>:loans.length===0?<div className="table-empty"><strong>No hay préstamos registrados</strong><p>Cuando registres un desembolso aparecerá aquí su cronograma.</p></div>:<div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Prestamista</th><th>Capital</th><th>Tasa anual</th><th>Vencimiento</th><th>Próxima cuota</th><th>Saldo total</th><th>Estado</th><th>Detalle</th></tr></thead><tbody>{loans.map(l=><tr key={l.id}><td>{l.lender_name}</td><td>{money(l.principal_amount)}</td><td>{Number(l.annual_interest_rate).toFixed(3)}%</td><td>{new Date(l.maturity_date+"T12:00:00").toLocaleDateString("es-CO")}</td><td>{l.next_due_date?new Date(l.next_due_date+"T12:00:00").toLocaleDateString("es-CO"):"—"}</td><td>{money(l.outstanding_balance)}</td><td><span className={l.status==="PAID"?"posted-tag":"nature-tag"}>{l.status==="PAID"?"Pagado":"Activo"}</span></td><td><button className="secondary-action" onClick={()=>openLoan(l.id)}>Ver cuotas</button></td></tr>)}</tbody></table></div>}
+    </section>
+    {detail&&<section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Cronograma · {detail.lender_name}</h2><p>{detail.description} · {Number(detail.annual_interest_rate).toFixed(3)}% anual</p></div><button className="secondary-action" onClick={()=>{setDetail(null);setSelectedId("");}}>Cerrar</button></div>
+      <div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Cuota</th><th>Vencimiento</th><th>Capital</th><th>Intereses</th><th>Pagado</th><th>Pendiente</th><th>Estado</th><th>Acción</th></tr></thead><tbody>{installments.map(item=><tr key={item.id}><td>{item.installment_number}</td><td>{new Date(item.due_date+"T12:00:00").toLocaleDateString("es-CO")}</td><td>{money(item.principal_amount)}</td><td>{money(item.interest_amount)}</td><td>{money(item.paid_amount)}</td><td>{money(item.remaining_amount)}</td><td>{item.status}</td><td>{item.status!=="PAID"&&<button className="secondary-action" onClick={()=>{setPaying(item.installment_number);setPaymentAmount(item.remaining_amount);setPaymentCash(cash[0]?.id??"");}}>Pagar</button>}</td></tr>)}</tbody></table></div>
+      {paying!==null&&<form className="manual-allocation-form loan-payment-form" onSubmit={event=>payInstallment(event,installments.find(i=>i.installment_number===paying)!)}><div className="manual-allocation-heading"><strong>Registrar pago de cuota {paying}</strong><span>Se aplica primero a intereses y luego a capital.</span></div><div className="voucher-meta"><label>Cuenta de salida<select value={paymentCash} onChange={e=>setPaymentCash(e.target.value)} required><option value="">Seleccionar</option>{cash.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><label>Fecha de pago<input type="date" value={paymentDate} onChange={e=>setPaymentDate(e.target.value)} required/></label><label>Valor pagado<input type="number" min="0.01" step="0.01" value={paymentAmount} onChange={e=>setPaymentAmount(e.target.value)} required/></label><label>Referencia<input value={paymentReference} onChange={e=>setPaymentReference(e.target.value)} placeholder="Opcional"/></label></div><div className="voucher-form-actions"><button className="primary-action" disabled={saving||!paymentCash}>{saving?"Guardando…":"Registrar pago"}</button><button type="button" className="secondary-action" onClick={()=>setPaying(null)}>Cancelar</button></div></form>}
+    </section>}
+  </section>;
+}
+
 function App() {
   const [active, setActive] = useState("Resumen");
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -943,7 +1028,7 @@ function App() {
         </header>
 
         <div className="content">
-          {active === "Plan de cuentas" ? <AccountTemplatePage /> : active === "Ciclos productivos" ? <BioflocCyclesPage token={token ?? ""} /> : (active === "Comprobantes" || active === "Movimientos") ? <VouchersPage token={token ?? ""} /> : active === "Terceros" ? <ThirdPartiesPage token={token ?? ""} /> : active === "Gastos compartidos" ? <SharedExpensesPage token={token ?? ""} /> : active === "Cuentas por cobrar" ? <FinancialDocumentsPage token={token ?? ""} type="RECEIVABLE" /> : active === "Cuentas por pagar" ? <FinancialDocumentsPage token={token ?? ""} type="PAYABLE" /> : active === "Caja y bancos" ? <PaymentsPage token={token ?? ""} /> : active === "Presupuestos" ? <BudgetsPage token={token ?? ""} /> : active !== "Resumen" ? (
+          {active === "Plan de cuentas" ? <AccountTemplatePage /> : active === "Ciclos productivos" ? <BioflocCyclesPage token={token ?? ""} /> : (active === "Comprobantes" || active === "Movimientos") ? <VouchersPage token={token ?? ""} /> : active === "Terceros" ? <ThirdPartiesPage token={token ?? ""} /> : active === "Gastos compartidos" ? <SharedExpensesPage token={token ?? ""} /> : active === "Cuentas por cobrar" ? <FinancialDocumentsPage token={token ?? ""} type="RECEIVABLE" /> : active === "Cuentas por pagar" ? <FinancialDocumentsPage token={token ?? ""} type="PAYABLE" /> : active === "Caja y bancos" ? <PaymentsPage token={token ?? ""} /> : active === "Presupuestos" ? <BudgetsPage token={token ?? ""} /> : active === "Préstamos" ? <LoansPage token={token ?? ""} /> : active !== "Resumen" ? (
             <section className="module-placeholder">
               <div className="eyebrow"><span className="live-dot" /> AQUACONTA</div>
               <h1>{active}</h1>
