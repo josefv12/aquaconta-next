@@ -2707,6 +2707,23 @@ def update_simple_cash_account(
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
+                    """SELECT opening_balance,opening_date FROM simple_cash_accounts
+                       WHERE business_id=%s AND account_type=%s FOR UPDATE""",
+                    (identity["business_id"],account_type),
+                )
+                current=cursor.fetchone()
+                cursor.execute(
+                    """SELECT EXISTS(SELECT 1 FROM simple_cash_movements
+                       WHERE business_id=%s AND cash_location=%s) AS has_movements""",
+                    (identity["business_id"],account_type),
+                )
+                has_movements=cursor.fetchone()["has_movements"]
+                if current and has_movements and (
+                    current["opening_balance"] != quantized_money(request.opening_balance)
+                    or current["opening_date"] != request.opening_date
+                ):
+                    raise HTTPException(status_code=409,detail="No puedes cambiar el saldo inicial después de registrar movimientos. Contacta soporte para corregirlo.")
+                cursor.execute(
                     """INSERT INTO simple_cash_accounts(business_id,account_type,name,opening_balance,opening_date)
                        VALUES (%s,%s,%s,%s,%s)
                        ON CONFLICT (business_id,account_type) DO UPDATE
