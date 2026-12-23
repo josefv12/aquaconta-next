@@ -137,6 +137,7 @@ def test_loan_rejects_invalid_principal_and_interest_rate():
         principal_amount=Decimal("10000000"),
         annual_interest_rate=Decimal("18.5"),
         start_date=date(2026, 12, 1),
+        maturity_date=date(2027, 12, 1),
     )
 
     assert valid.annual_interest_rate == Decimal("18.5")
