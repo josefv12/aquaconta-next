@@ -206,58 +206,10 @@ def setup_owner(request: SetupRequest) -> dict[str, Any]:
                     (business_id, user_id),
                 )
 
-                now = datetime.now(ZoneInfo("America/Bogota"))
-                cursor.execute(
-                    """
-                    INSERT INTO accounting_periods(business_id,year,month,status)
-                    VALUES (%s,%s,%s,'OPEN')
-                    """,
-                    (business_id, now.year, now.month),
-                )
+                # The simple financial model creates no accounting chart, account codes or double-entry setup.
 
-                cursor.execute(
-                    """
-                    SELECT code,name,nature,parent_code,allow_posting
-                    FROM account_templates
-                    WHERE template_version='AQUA-1'
-                    ORDER BY display_order,code
-                    """
-                )
-                template_rows = cursor.fetchall()
-                if not template_rows:
-                    raise HTTPException(status_code=503, detail="Base chart of accounts template is unavailable")
-
-                account_ids: dict[str, UUID] = {}
-                for account in template_rows:
-                    parent_id = account_ids.get(account["parent_code"])
-                    cursor.execute(
-                        """
-                        INSERT INTO chart_accounts(business_id,code,name,nature,parent_id,allow_posting,is_control)
-                        VALUES (%s,%s,%s,%s,%s,%s,%s)
-                        RETURNING id
-                        """,
-                        (
-                            business_id,
-                            account["code"],
-                            account["name"],
-                            account["nature"],
-                            parent_id,
-                            account["allow_posting"],
-                            not account["allow_posting"],
-                        ),
-                    )
-                    account_ids[account["code"]] = cursor.fetchone()["id"]
-
-                cursor.execute(
-                    """
-                    INSERT INTO cash_accounts(business_id,account_type,name,currency,ledger_account_id)
-                    VALUES (%s,'CASH','Caja principal','COP',%s),
-                           (%s,'BANK','Cuenta bancaria principal','COP',%s)
-                    """,
-                    (business_id, account_ids["1105"], business_id, account_ids["1110"]),
-                )
     except psycopg.errors.UniqueViolation as exc:
-        raise HTTPException(status_code=409, detail="An account with this email already exists") from exc
+        raise HTTPException(status_code=409, detail="Ya existe un usuario con ese correo electrónico") from exc
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail="Could not complete initial setup") from exc
 
