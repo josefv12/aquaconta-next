@@ -2688,7 +2688,8 @@ def simple_finance_summary(
                                                                WHEN m.movement_type='EXPENSE' THEN -m.amount ELSE 0 END),0))::numeric(18,2) AS balance
                        FROM simple_cash_accounts a
                        LEFT JOIN simple_cash_movements m ON m.business_id=a.business_id
-                         AND m.cash_location=a.account_type AND m.movement_date>=a.opening_date
+                         AND m.cash_location=a.account_type
+                         AND (a.opening_balance_configured=FALSE OR m.movement_date>=a.opening_date)
                        WHERE a.business_id=%s AND a.is_active=TRUE
                        GROUP BY a.id,a.account_type,a.opening_balance ORDER BY a.account_type""",
                     (identity["business_id"],),
@@ -2784,7 +2785,7 @@ def get_simple_cash_accounts(identity: dict[str,str] = Depends(current_identity)
                     (identity["business_id"],identity["business_id"]),
                 )
                 cursor.execute(
-                    """SELECT id,account_type,name,opening_balance,opening_date
+                    """SELECT id,account_type,name,opening_balance,opening_date,opening_balance_configured
                        FROM simple_cash_accounts WHERE business_id=%s AND is_active=TRUE ORDER BY account_type""",
                     (identity["business_id"],),
                 )
