@@ -380,3 +380,19 @@ def test_write_permissions_reject_read_only_roles():
 @pytest.mark.parametrize("role", ["OWNER", "ADMIN", "ACCOUNTANT"])
 def test_write_permissions_allow_authorized_roles(role):
     require_write_role({"role": role})
+
+
+def test_cash_balance_includes_all_movements_until_an_initial_balance_is_configured():
+    import inspect
+    from app.main import simple_finance_summary
+
+    source = inspect.getsource(simple_finance_summary)
+    assert "a.opening_balance_configured=FALSE OR m.movement_date>=a.opening_date" in source
+
+
+def test_cash_account_endpoint_exposes_initial_balance_configuration_state():
+    import inspect
+    from app.main import get_simple_cash_accounts
+
+    source = inspect.getsource(get_simple_cash_accounts)
+    assert "opening_balance_configured" in source

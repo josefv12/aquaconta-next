@@ -189,3 +189,25 @@ h1,h2,p{margin-top:0}h1{font:700 27px Manrope,sans-serif;letter-spacing:-.8px;ma
 .loan-payment-form>.primary-action:disabled{opacity:.45}
 @media(max-width:900px){.loan-payment-form .form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.loan-payment-form{padding:14px}.loan-payment-form .manual-allocation-heading{flex-direction:column}.loan-payment-form .manual-allocation-heading span{max-width:none;text-align:left}.loan-payment-form .form-grid{grid-template-columns:1fr}}
+
+
+/* Cash and bank opening balances: clear account cards and responsive fields. */
+.cash-opening-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:18px}
+.cash-opening-card{min-width:0;padding:17px;background:linear-gradient(145deg,#12231a,#0d1912);border:1px solid #2b4334;border-radius:11px}
+.cash-opening-card-head{display:flex;align-items:center;gap:11px;padding-bottom:14px;border-bottom:1px solid #26392d}
+.cash-opening-icon{display:grid;place-items:center;width:38px;height:38px;flex:0 0 38px;border-radius:10px;background:#1b3a29;color:#91d4a8}
+.cash-opening-card-head>div:nth-child(2){min-width:0;flex:1}
+.cash-opening-card-head h3{margin:0;color:#e5f0e7;font:700 13px Manrope,sans-serif}
+.cash-opening-card-head p{margin:4px 0 0;color:#819889;font-size:9px}
+.cash-opening-status{padding:5px 8px;border:1px solid #34513d;border-radius:20px;color:#9bd5aa;background:#172a1e;font-size:8px;font-weight:700;white-space:nowrap}
+.cash-opening-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:15px}
+.cash-opening-fields label{display:flex;flex-direction:column;gap:7px;min-width:0;color:#a9bdb0;font-size:9px;font-weight:600}
+.cash-opening-fields label:nth-child(3){grid-column:1/-1}
+.cash-opening-fields label span{color:#708879;font-weight:400}
+.cash-opening-fields input{width:100%;height:39px;min-width:0;padding:0 10px;border:1px solid #304638;border-radius:7px;background:#09150f;color:#e4eee7;font:500 11px 'DM Sans',sans-serif;outline:none}
+.cash-opening-fields input:focus{border-color:#75c493;box-shadow:0 0 0 3px #75c49320}
+.cash-opening-card-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:15px;padding-top:13px;border-top:1px solid #26392d}
+.cash-opening-card-foot p{max-width:260px;margin:0;color:#809789;font-size:9px;line-height:1.55}
+.cash-opening-card-foot .primary-action{height:36px;flex:0 0 auto}
+@media(max-width:900px){.cash-opening-grid{grid-template-columns:1fr}}
+@media(max-width:600px){.cash-opening-card{padding:13px}.cash-opening-card-head{align-items:flex-start}.cash-opening-fields{grid-template-columns:1fr}.cash-opening-fields label:nth-child(3){grid-column:auto}.cash-opening-card-foot{align-items:flex-start;flex-direction:column}.cash-opening-card-foot .primary-action{width:100%}}
