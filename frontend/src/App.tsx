@@ -130,10 +130,82 @@ function AccountTemplatePage() {
   );
 }
 
+
+type AuthSession = {
+  access_token: string;
+  token_type: "bearer";
+  user: { id: string; full_name: string; email: string; role: string };
+  business: { id: string; name: string; currency: string; timezone: string };
+};
+
+function AuthPage({ onAuthenticated }: { onAuthenticated: (session: AuthSession) => void }) {
+  const [mode, setMode] = useState<"login" | "setup">("login");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [fullName, setFullName] = useState("");
+  const [businessName, setBusinessName] = useState("");
+  const [bootstrapToken, setBootstrapToken] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const apiUrl = import.meta.env.VITE_API_URL;
+      const response = await fetch(`${apiUrl}/api/v1/auth/${mode}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(mode === "login"
+          ? { email, password }
+          : { email, password, full_name: fullName, business_name: businessName, bootstrap_token: bootstrapToken }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail ?? "No fue posible iniciar sesión.");
+      onAuthenticated(data as AuthSession);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Error de conexión.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="auth-shell">
+      <section className="auth-card">
+        <div className="auth-brand"><div className="brand-mark"><Fish size={22} /></div><div><strong>aqua<span>conta</span></strong><small>FINANZAS PISCÍCOLAS</small></div></div>
+        <div className="auth-heading">
+          <div className="eyebrow"><span className="live-dot" /> ESPACIO FINANCIERO</div>
+          <h1>{mode === "login" ? "Bienvenido de nuevo" : "Configura tu empresa"}</h1>
+          <p>{mode === "login" ? "Ingresa para administrar las finanzas de tu operación." : "Crea el espacio empresarial y el usuario propietario de AquaConta."}</p>
+        </div>
+        <form className="auth-form" onSubmit={submit}>
+          {mode === "setup" && <>
+            <label>Nombre de la empresa<input value={businessName} onChange={e => setBusinessName(e.target.value)} placeholder="Nombre de tu empresa piscícola" minLength={2} maxLength={160} required /></label>
+            <label>Nombre del propietario<input value={fullName} onChange={e => setFullName(e.target.value)} placeholder="Nombre completo" minLength={2} maxLength={120} required /></label>
+            <label>Código de configuración<input value={bootstrapToken} onChange={e => setBootstrapToken(e.target.value)} placeholder="Código inicial de un solo uso" minLength={20} required /></label>
+          </>}
+          <label>Correo electrónico<input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="correo@empresa.com" autoComplete="email" required /></label>
+          <label>Contraseña<input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder={mode === "setup" ? "Mínimo 12 caracteres" : "Tu contraseña"} minLength={mode === "setup" ? 12 : 1} maxLength={72} autoComplete={mode === "setup" ? "new-password" : "current-password"} required /></label>
+          {error && <div className="auth-error">{error}</div>}
+          <button className="auth-submit" type="submit" disabled={busy}>{busy ? "Procesando…" : mode === "login" ? "Iniciar sesión" : "Crear empresa y propietario"}</button>
+        </form>
+        <button className="auth-switch" onClick={() => { setMode(mode === "login" ? "setup" : "login"); setError(""); }}>
+          {mode === "login" ? "¿Primera vez? Configurar empresa" : "Ya tengo una cuenta · Iniciar sesión"}
+        </button>
+        <div className="auth-security">Conexión protegida · COP · America/Bogota</div>
+      </section>
+    </main>
+  );
+}
+
 function App() {
   const [active, setActive] = useState("Resumen");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [apiStatus, setApiStatus] = useState<"loading" | "online" | "offline">("loading");
+  const [token, setToken] = useState<string | null>(() => window.localStorage.getItem("aquaconta_token"));
+  const [session, setSession] = useState<AuthSession | null>(null);
   const [databaseName, setDatabaseName] = useState<string>("");
 
   useEffect(() => {
@@ -148,6 +220,36 @@ function App() {
       .catch(() => setApiStatus("offline"));
   }, []);
 
+  useEffect(() => {
+    if (!token) { setSession(null); return; }
+    const apiUrl = import.meta.env.VITE_API_URL;
+    fetch(`${apiUrl}/api/v1/auth/me`, { headers: { Authorization: `Bearer ${token}` } })
+      .then(async response => {
+        if (!response.ok) throw new Error("Session expired");
+        return response.json();
+      })
+      .then(data => setSession({ access_token: token, token_type: "bearer", ...data }))
+      .catch(() => {
+        window.localStorage.removeItem("aquaconta_token");
+        setToken(null);
+        setSession(null);
+      });
+  }, [token]);
+
+  function handleAuthenticated(nextSession: AuthSession) {
+    window.localStorage.setItem("aquaconta_token", nextSession.access_token);
+    setSession(nextSession);
+    setToken(nextSession.access_token);
+  }
+
+  function logout() {
+    window.localStorage.removeItem("aquaconta_token");
+    setToken(null);
+    setSession(null);
+  }
+
+  if (!session) return <AuthPage onAuthenticated={handleAuthenticated} />;
+
   const periodLabel = new Intl.DateTimeFormat("es-CO", { month: "long", year: "numeric", timeZone: "America/Bogota" }).format(new Date());
 
   return (
@@ -159,7 +261,7 @@ function App() {
         </div>
         <button className="business-switch">
           <span className="business-avatar">A</span>
-          <span className="business-copy"><strong>Mi empresa</strong><small>Cuenta empresarial</small></span>
+          <span className="business-copy"><strong>{session.business.name}</strong><small>Cuenta empresarial</small></span>
           <ChevronDown size={15} />
         </button>
         <nav>
@@ -178,8 +280,8 @@ function App() {
           <button className="nav-item"><Settings size={17} /> <span>Configuración</span></button>
           <button className="nav-item"><CircleHelp size={17} /> <span>Centro de ayuda</span></button>
           <div className="profile">
-            <div className="profile-avatar">JF</div>
-            <div><strong>Administrador</strong><small>Propietario</small></div>
+            <div className="profile-avatar">{session.user.full_name.split(" ").slice(0,2).map(x => x[0]).join("").toUpperCase()}</div>
+            <div><strong>{session.user.full_name}</strong><small>{session.user.role === "OWNER" ? "Propietario" : session.user.role}</small></div>
             <ChevronDown size={15} />
           </div>
         </div>
@@ -192,7 +294,7 @@ function App() {
           <div className="topbar-right">\n            <div className={`connection-status ${apiStatus}`}><span />{apiStatus === "online" ? `Conectado · ${databaseName}` : apiStatus === "loading" ? "Conectando..." : "API sin conexión"}</div>
             <div className="search"><Search size={16} /><span>Buscar en AquaConta</span><kbd>⌘ K</kbd></div>
             <button className="icon-button" aria-label="Actividad"><Activity size={18} /></button>
-            <div className="top-avatar">JF</div>
+            <button className="top-avatar" onClick={logout} title="Cerrar sesión"> {session.user.full_name.split(" ").slice(0,2).map(x => x[0]).join("").toUpperCase()} </button>
           </div>
         </header>
 
