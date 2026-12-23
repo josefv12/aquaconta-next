@@ -16,7 +16,7 @@ import {
   Settings,
   Wallet,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 const navigation = [
   {
@@ -46,6 +46,22 @@ const navigation = [
 function App() {
   const [active, setActive] = useState("Resumen");
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [apiStatus, setApiStatus] = useState<"loading" | "online" | "offline">("loading");
+  const [databaseName, setDatabaseName] = useState<string>("");
+
+  useEffect(() => {
+    const apiUrl = import.meta.env.VITE_API_URL;
+    if (!apiUrl) { setApiStatus("offline"); return; }
+    fetch(`${apiUrl}/api/v1/health`)
+      .then(async (response) => {
+        if (!response.ok) throw new Error("API unavailable");
+        return response.json() as Promise<{ status: string; database: string }>;
+      })
+      .then((data) => { setDatabaseName(data.database); setApiStatus("online"); })
+      .catch(() => setApiStatus("offline"));
+  }, []);
+
+  const periodLabel = new Intl.DateTimeFormat("es-CO", { month: "long", year: "numeric", timeZone: "America/Bogota" }).format(new Date());
 
   return (
     <div className="app-shell">
@@ -86,7 +102,7 @@ function App() {
         <header className="topbar">
           <button className="mobile-menu" onClick={() => setSidebarOpen(!sidebarOpen)} aria-label="Abrir menú"><Menu size={20} /></button>
           <div className="breadcrumb">AquaConta <span>/</span> <strong>{active}</strong></div>
-          <div className="topbar-right">
+          <div className="topbar-right">\n            <div className={`connection-status ${apiStatus}`}><span />{apiStatus === "online" ? `Conectado · ${databaseName}` : apiStatus === "loading" ? "Conectando..." : "API sin conexión"}</div>
             <div className="search"><Search size={16} /><span>Buscar en AquaConta</span><kbd>⌘ K</kbd></div>
             <button className="icon-button" aria-label="Actividad"><Activity size={18} /></button>
             <div className="top-avatar">JF</div>
@@ -100,12 +116,12 @@ function App() {
               <h1>Resumen financiero</h1>
               <p className="subtitle">Una visión clara del dinero y el rendimiento de tu operación piscícola.</p>
             </div>
-            <button className="date-filter">Diciembre 2026 <ChevronDown size={15} /></button>
+            <button className="date-filter">{periodLabel} <ChevronDown size={15} /></button>
           </div>
 
           <div className="notice">
             <div className="notice-icon"><Fish size={19} /></div>
-            <div><strong>Tu espacio financiero está listo para configurarse.</strong><p>Conecta tu operación de Biofloc ERP para comenzar a consultar los ciclos y registrar la información financiera.</p></div>
+            <div><strong>{apiStatus === "online" ? "La plataforma está conectada a su base de datos." : "Estamos preparando tu espacio financiero."}</strong><p>{apiStatus === "online" ? "La API y Neon responden correctamente. No se han creado movimientos ni saldos ficticios." : "La conexión con la API todavía no está disponible. Tus datos financieros se mostrarán cuando se registren en el sistema."}</p></div>
             <span className="notice-tag">CONFIGURACIÓN INICIAL</span>
           </div>
 
@@ -113,10 +129,10 @@ function App() {
 
           <div className="metrics-grid">
             {[
-              { title: "Ingresos del periodo", value: "$0", hint: "Sin ingresos registrados", icon: ArrowDownLeft, kind: "mint" },
-              { title: "Egresos del periodo", value: "$0", hint: "Sin egresos registrados", icon: ArrowUpRight, kind: "rose" },
-              { title: "Flujo neto de caja", value: "$0", hint: "Entradas menos salidas", icon: Wallet, kind: "blue" },
-              { title: "Resultado del periodo", value: "$0", hint: "Ingresos menos costos y gastos", icon: BarChart3, kind: "gold" },
+              { title: "Ingresos del periodo", value: "—", hint: "Sin datos registrados", icon: ArrowDownLeft, kind: "mint" },
+              { title: "Egresos del periodo", value: "—", hint: "Sin datos registrados", icon: ArrowUpRight, kind: "rose" },
+              { title: "Flujo neto de caja", value: "—", hint: "Se calcula con movimientos reales", icon: Wallet, kind: "blue" },
+              { title: "Resultado del periodo", value: "—", hint: "Se calcula con causación contable", icon: BarChart3, kind: "gold" },
             ].map(({ title, value, hint, icon: Icon, kind }) => (
               <article className="metric-card" key={title}>
                 <div className="metric-top"><span>{title}</span><div className={`metric-icon ${kind}`}><Icon size={18} /></div></div>
@@ -137,7 +153,7 @@ function App() {
             </section>
             <section className="panel balance-panel">
               <div className="panel-heading"><div><h2>Disponibilidad</h2><p>Saldos de efectivo y bancos</p></div><Wallet size={18} className="panel-icon" /></div>
-              <div className="balance-total"><span>Disponible</span><strong>$0 <small>COP</small></strong></div>
+              <div className="balance-total"><span>Disponible</span><strong>— <small>COP</small></strong></div>
               <div className="balance-row"><span><i className="balance-dot cash" />Caja</span><strong>$0</strong></div>
               <div className="balance-row"><span><i className="balance-dot bank" />Bancos</span><strong>$0</strong></div>
               <div className="balance-foot">Los saldos aparecerán al configurar tus cuentas financieras.</div>
