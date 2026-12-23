@@ -1029,7 +1029,7 @@ type SimpleTransaction = {
   category_name: string; category_id: string;
 };
 type SimpleSummary = {
-  income_recognized: string; expenses_recognized: string; receivable: string; payable: string;
+  income_recognized: string; expenses_recognized: string; receivable: string; payable: string; shared_expenses?: string;
 };
 function SimpleFinancePage({ token, filter }: { token: string; filter?: "INCOME" | "EXPENSE" }) {
   const [categories,setCategories]=useState<SimpleCategory[]>([]);
@@ -1202,12 +1202,12 @@ function SimpleBudgetsPage({token}:{token:string}){
   </section>;
 }
 function SimpleReportsPage({token}:{token:string}){
-  const [month,setMonth]=useState(new Date().toISOString().slice(0,7));const [data,setData]=useState<{income_recognized:string;expenses_recognized:string;receivable:string;payable:string}|null>(null);const [cash,setCash]=useState<{cash_location:string;balance:string}[]>([]);const [error,setError]=useState("");
+  const [month,setMonth]=useState(new Date().toISOString().slice(0,7));const [data,setData]=useState<{income_recognized:string;expenses_recognized:string;receivable:string;payable:string;shared_expenses?:string}|null>(null);const [cash,setCash]=useState<{cash_location:string;balance:string}[]>([]);const [error,setError]=useState("");
   useEffect(()=>{fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/summary?month="+month,{headers:{Authorization:"Bearer "+token}}).then(async r=>{if(!r.ok)throw new Error("No fue posible cargar el informe.");const d=await r.json();setData(d.summary);setCash(d.cash_balances);}).catch(e=>setError(e instanceof Error?e.message:"Error"));},[token,month]);
   const cop=(v:string|number)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:0}).format(Number(v||0));
   const income=Number(data?.income_recognized||0),expense=Number(data?.expenses_recognized||0);
   return <section className="vouchers-page"><div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> ANÁLISIS</div><h1>Informes financieros</h1><p className="subtitle">Entiende cuánto ingresó, cuánto gastaste y cuánto te deben o debes.</p></div><label>Mes <input type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label></div>{error&&<div className="inline-error">{error}</div>}
-    <div className="metrics-grid">{[{label:"Ingresos",value:income},{label:"Costos y gastos",value:expense},{label:"Resultado del mes",value:income-expense},{label:"Por cobrar",value:Number(data?.receivable||0)},{label:"Por pagar",value:Number(data?.payable||0)},{label:"Dinero disponible",value:cash.reduce((s,x)=>s+Number(x.balance),0)}].map(x=><article className="metric-card" key={x.label}><div className="metric-top"><span>{x.label}</span></div><strong className="metric-value">{cop(x.value)}</strong><p>{month}</p></article>)}</div>
+    <div className="metrics-grid">{[{label:"Ingresos",value:income},{label:"Costos y gastos",value:expense},{label:"Gastos compartidos",value:Number(data?.shared_expenses||0)},{label:"Resultado del mes",value:income-expense},{label:"Por cobrar",value:Number(data?.receivable||0)},{label:"Por pagar",value:Number(data?.payable||0)},{label:"Dinero disponible",value:cash.reduce((s,x)=>s+Number(x.balance),0)}].map(x=><article className="metric-card" key={x.label}><div className="metric-top"><span>{x.label}</span></div><strong className="metric-value">{cop(x.value)}</strong><p>{month}</p></article>)}</div>
     <div className="notice"><div className="notice-icon"><CircleHelp size={18}/></div><div><strong>Cómo leer el informe</strong><p>Ingresos y gastos corresponden a operaciones registradas. Dinero disponible corresponde a saldos iniciales más cobros y pagos reales. El resultado del mes no es necesariamente el efectivo que tienes.</p></div></div>
   </section>;
 }
