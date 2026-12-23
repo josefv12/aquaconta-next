@@ -2775,9 +2775,18 @@ def create_simple_budget(request: SimpleBudgetInput,identity: dict[str,str] = De
     try:
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
-                cursor.execute("INSERT INTO simple_budgets(business_id,name,year) VALUES (%s,%s,%s) RETURNING id,name,year",
-                               (identity["business_id"],request.name.strip(),request.year))
+                cursor.execute(
+                    """INSERT INTO simple_budgets(business_id,name,year) VALUES (%s,%s,%s)
+                       ON CONFLICT (business_id,name,year) DO NOTHING RETURNING id,name,year""",
+                    (identity["business_id"],request.name.strip(),request.year),
+                )
                 budget=cursor.fetchone()
+                if not budget:
+                    cursor.execute(
+                        "SELECT id,name,year FROM simple_budgets WHERE business_id=%s AND name=%s AND year=%s",
+                        (identity["business_id"],request.name.strip(),request.year),
+                    )
+                    budget=cursor.fetchone()
                 for line in request.lines:
                     cursor.execute(
                         """SELECT id FROM financial_categories WHERE id=%s AND business_id=%s AND category_type='EXPENSE' AND is_active=TRUE""",
@@ -2786,14 +2795,19 @@ def create_simple_budget(request: SimpleBudgetInput,identity: dict[str,str] = De
                     if not cursor.fetchone():
                         raise HTTPException(status_code=422,detail="El presupuesto solo puede usar categorías de gastos de esta empresa")
                     cursor.execute(
+                        """SELECT id FROM simple_budget_lines WHERE budget_id=%s AND category_id=%s
+                           AND month=%s AND cycle_external_id IS NOT DISTINCT FROM %s""",
+                        (budget["id"],line.category_id,line.month,line.cycle_external_id),
+                    )
+                    if cursor.fetchone():
+                        raise HTTPException(status_code=409,detail="Ya existe un valor presupuestado para ese concepto, mes y ciclo")
+                    cursor.execute(
                         """INSERT INTO simple_budget_lines(budget_id,category_id,month,amount,cycle_external_id)
                            VALUES (%s,%s,%s,%s,%s)""",
                         (budget["id"],line.category_id,line.month,quantized_money(line.amount),line.cycle_external_id),
                     )
     except HTTPException:
         raise
-    except psycopg.errors.UniqueViolation as exc:
-        raise HTTPException(status_code=409,detail="Ya existe un presupuesto con ese nombre y año") from exc
     except psycopg.Error as exc:
         raise HTTPException(status_code=503,detail="No fue posible guardar el presupuesto") from exc
     return {"budget":budget}
