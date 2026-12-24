@@ -1,0 +1,37 @@
+import pytest
+
+from app.main import _validate_biofloc_inventory_snapshot
+
+
+def test_inventory_snapshot_allows_initial_empty_inventory():
+    _validate_biofloc_inventory_snapshot([], 0)
+
+
+def test_inventory_snapshot_rejects_empty_inventory_when_records_exist():
+    with pytest.raises(ValueError, match="empty inventory snapshot"):
+        _validate_biofloc_inventory_snapshot([], 3)
+
+
+def test_inventory_snapshot_accepts_unique_product_ids():
+    _validate_biofloc_inventory_snapshot(
+        [{"producto_id": 10}, {"producto_id": 11}, {"id": 12}],
+        3,
+    )
+
+
+def test_inventory_snapshot_rejects_duplicate_product_ids():
+    with pytest.raises(ValueError, match="duplicate product identifier"):
+        _validate_biofloc_inventory_snapshot(
+            [{"producto_id": 10}, {"id": 10}],
+            2,
+        )
+
+
+def test_inventory_snapshot_rejects_missing_product_id():
+    with pytest.raises(ValueError, match="no stable product identifier"):
+        _validate_biofloc_inventory_snapshot([{"nombre": "Alimento"}], 0)
+
+
+def test_inventory_snapshot_rejects_non_object_records():
+    with pytest.raises(ValueError, match="is not an object"):
+        _validate_biofloc_inventory_snapshot([None], 0)
