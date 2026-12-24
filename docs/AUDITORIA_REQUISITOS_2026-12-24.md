@@ -371,7 +371,7 @@ AquaConta no debe declararse terminada hasta que:
 - El resumen de préstamos calcula vencimientos y cuotas vencidas sin alterar el estado histórico almacenado; el pago ahora exige comenzar por la cuota pendiente más antigua.
 - El informe lista los gastos productivos sin asignar y no los reparte automáticamente. El total identificado para la empresa es COP 130.000.
 
-### 13.3 Estado de validación y pendientes
+### 13.4 Estado de validación y pendientes
 - Los builds frontend de las ejecuciones observadas terminaron correctamente.
 - Se detectó un error de indentación en el contexto de auditoría de las rutas financieras; fue corregido en el commit `b1b937822fa8b0b072d15e4ae35c8639e8fcfecb`. La ejecución CI correspondiente estaba pendiente al actualizar este informe; la ejecución 307, con las migraciones 0026 y 0027 y sus pruebas de auditoría, terminó correctamente. Los cambios posteriores de cálculo mensual requieren su propia ejecución CI.
 - Las últimas versiones de API y web aún no se habían confirmado como desplegadas en Render en el momento de esta actualización.
