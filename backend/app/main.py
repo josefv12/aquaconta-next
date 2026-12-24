@@ -2835,16 +2835,12 @@ def reverse_simple_cash_movement(
     try:
         with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
-                cursor.execute(
-                    "SELECT pg_advisory_xact_lock(hashtext(%s))",
-                    (str(identity["business_id"]) + ":" + str(request.idempotency_key),),
-                )
+                cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))",
+                    (str(identity["business_id"]) + ":" + str(request.idempotency_key),))
                 cursor.execute(
                     """SELECT id,reversal_of_movement_id,movement_type,cash_location,amount,movement_date,description
-                       FROM simple_cash_movements
-                       WHERE business_id=%s AND idempotency_key=%s""",
-                    (identity["business_id"], request.idempotency_key),
-                )
+                       FROM simple_cash_movements WHERE business_id=%s AND idempotency_key=%s""",
+                    (identity["business_id"], request.idempotency_key))
                 replay = cursor.fetchone()
                 if replay:
                     if replay["reversal_of_movement_id"] != movement_id:
@@ -2852,33 +2848,25 @@ def reverse_simple_cash_movement(
                     return {"reversal": replay, "replayed": True}
                 cursor.execute(
                     """SELECT m.id,m.transaction_id,m.movement_type,m.cash_location,m.amount,m.movement_date,
-                              m.reversal_of_movement_id,t.amount AS transaction_amount,t.paid_amount,t.status
+                              m.reversal_of_movement_id
                        FROM simple_cash_movements m
-                       LEFT JOIN financial_transactions t ON t.id=m.transaction_id
-                       WHERE m.id=%s AND m.business_id=%s
-                       FOR UPDATE OF m""",
-                    (movement_id, identity["business_id"]),
-                )
+                       WHERE m.id=%s AND m.business_id=%s FOR UPDATE""",
+                    (movement_id, identity["business_id"]))
                 original = cursor.fetchone()
                 if not original:
                     raise HTTPException(status_code=404, detail="Movimiento de caja no encontrado")
                 if original["transaction_id"] is None or original["reversal_of_movement_id"] is not None or original["amount"] <= 0:
                     raise HTTPException(status_code=409, detail="Solo se puede revertir un cobro o pago original")
                 cursor.execute(
-                    """SELECT id FROM simple_cash_movements
-                       WHERE business_id=%s AND reversal_of_movement_id=%s""",
-                    (identity["business_id"], movement_id),
-                )
+                    "SELECT id FROM simple_cash_movements WHERE business_id=%s AND reversal_of_movement_id=%s",
+                    (identity["business_id"], movement_id))
                 if cursor.fetchone():
                     raise HTTPException(status_code=409, detail="Este movimiento ya fue revertido")
-                transaction = None
-                if original["transaction_id"]:
-                    cursor.execute(
-                        """SELECT id,amount,paid_amount,status FROM financial_transactions
-                           WHERE id=%s AND business_id=%s FOR UPDATE""",
-                        (original["transaction_id"], identity["business_id"]),
-                    )
-                    transaction = cursor.fetchone()
+                cursor.execute(
+                    """SELECT id,amount,paid_amount,status FROM financial_transactions
+                       WHERE id=%s AND business_id=%s FOR UPDATE""",
+                    (original["transaction_id"], identity["business_id"]))
+                transaction = cursor.fetchone()
                 if not transaction or transaction["status"] == "CANCELLED":
                     raise HTTPException(status_code=409, detail="La operación financiera no admite esta reversión")
                 if original["amount"] > transaction["paid_amount"]:
@@ -2889,36 +2877,29 @@ def reverse_simple_cash_movement(
                          movement_date,description,reversal_of_movement_id)
                        VALUES (%s,%s,%s,%s,%s,-%s,%s,%s,%s)
                        RETURNING id,movement_type,cash_location,amount,movement_date,description,reversal_of_movement_id""",
-                    (
-                        identity["business_id"], original["transaction_id"], request.idempotency_key,
-                        original["movement_type"], original["cash_location"], original["amount"],
-                        request.reversal_date, "Reversión: " + request.reason.strip(), movement_id,
-                    ),
-                )
+                    (identity["business_id"], original["transaction_id"], request.idempotency_key,
+                     original["movement_type"], original["cash_location"], original["amount"],
+                     request.reversal_date, "Reversión: " + request.reason.strip(), movement_id))
                 reversal = cursor.fetchone()
                 new_paid = quantized_money(transaction["paid_amount"] - original["amount"])
                 new_status = "PENDING" if new_paid == 0 else "PARTIAL"
                 cursor.execute(
                     """UPDATE financial_transactions SET paid_amount=%s,status=%s,updated_at=now()
                        WHERE id=%s AND business_id=%s""",
-                    (new_paid, new_status, original["transaction_id"], identity["business_id"]),
-                )
+                    (new_paid, new_status, original["transaction_id"], identity["business_id"]))
                 cursor.execute(
                     """INSERT INTO audit_events(
                          business_id,actor_user_id,entity_type,entity_id,action,before_data,after_data,request_id)
                        VALUES (%s,%s,'simple_cash_movement',%s,'REVERSED',%s,%s,%s)""",
-                    (
-                        identity["business_id"], identity["user_id"], movement_id,
-                        Jsonb({"amount": str(original["amount"]), "paid_amount": str(transaction["paid_amount"])}),
-                        Jsonb({"reversal_id": str(reversal["id"]), "paid_amount": str(new_paid), "reason": request.reason.strip()}),
-                        request_id,
-                    ),
-                )
+                    (identity["business_id"], identity["user_id"], movement_id,
+                     Jsonb({"amount": str(original["amount"]), "paid_amount": str(transaction["paid_amount"])}),
+                     Jsonb({"reversal_id": str(reversal["id"]), "paid_amount": str(new_paid), "reason": request.reason.strip()}),
+                     request_id))
     except HTTPException:
         raise
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail="No fue posible revertir el movimiento") from exc
-    return {"reversal": reversal, "paid_amount": str(new_paid), "status": new_status}
+    return {"reversal": reversal, "paid_amount": str(new_paid), "status": new_status, "replayed": False}
 
 
 @app.get("/api/v1/finance/summary", tags=["simple-finance"])
@@ -3509,3 +3490,116 @@ def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict
                     raise HTTPException(status_code=422,detail="Durante el período de gracia no se aceptan pagos")
                 if grace_interest_amount > loan["grace_interest_pending"]:
                     raise HTTPException(status_code=422,detail="El pago supera los intereses de gracia pendientes")
+                if request.payment_date < add_calendar_months(loan["start_date"],loan["grace_period_months"]+1):
+                    raise HTTPException(status_code=422,detail="La primera cuota vence después del período de gracia")
+                cursor.execute(
+                    """SELECT installment_number FROM simple_loan_payments
+                       WHERE loan_id=%s AND installment_number IS NOT NULL""",
+                    (loan_id,),
+                )
+                paid_installments={int(row["installment_number"]) for row in cursor.fetchall()}
+                expected_schedule=build_loan_schedule({
+                    "principal_amount":loan["outstanding_balance"],
+                    "outstanding_balance":loan["outstanding_balance"],
+                    "annual_interest_rate":loan["annual_interest_rate"],
+                    "installments_count":loan["installments_count"],
+                    "grace_period_months":loan["grace_period_months"],
+                    "grace_interest_pending":loan["grace_interest_pending"],
+                    "start_date":loan["start_date"],
+                },paid_installments)
+                expected=next((row for row in expected_schedule if row["installment_number"]==request.installment_number),None)
+                if not expected:
+                    raise HTTPException(status_code=422,detail="La cuota indicada no está pendiente")
+                if principal_amount != Decimal(expected["principal_amount"]) or interest_amount != Decimal(expected["interest_amount"]) or grace_interest_amount != Decimal(expected["grace_interest_amount"]):
+                    raise HTTPException(status_code=422,detail="Los valores no coinciden con el cronograma de la cuota seleccionada")
+                balance=quantized_money(loan["outstanding_balance"]-principal_amount)
+                cursor.execute("UPDATE simple_loans SET outstanding_balance=%s,grace_interest_pending=%s,status=%s WHERE id=%s",
+                               (balance,quantized_money(loan["grace_interest_pending"]-grace_interest_amount),"PAID" if balance==0 and loan["grace_interest_pending"]-grace_interest_amount==0 else "ACTIVE",loan_id))
+                cursor.execute(
+                    """INSERT INTO simple_loan_payments(
+                         loan_id,amount,principal_amount,interest_amount,grace_interest_amount,
+                         installment_number,payment_date,cash_location,description)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                    (loan_id,total_amount,principal_amount,interest_amount,grace_interest_amount,
+                     request.installment_number,request.payment_date,request.cash_location,
+                     request.description or "Pago de préstamo"),
+                )
+                if interest_amount + grace_interest_amount > 0:
+                    cursor.execute(
+                        """SELECT id FROM financial_categories
+                           WHERE business_id=%s AND name='Intereses y financiación' AND category_type='EXPENSE' AND is_active=TRUE
+                           LIMIT 1""",
+                        (identity["business_id"],),
+                    )
+                    interest_category = cursor.fetchone()
+                    if not interest_category:
+                        cursor.execute(
+                            """INSERT INTO financial_categories(business_id,name,category_type,is_default)
+                               VALUES (%s,'Intereses y financiación','EXPENSE',TRUE) RETURNING id""",
+                            (identity["business_id"],),
+                        )
+                        interest_category = cursor.fetchone()
+                    cursor.execute(
+                        """INSERT INTO financial_transactions(
+                             business_id,category_id,transaction_type,description,amount,transaction_date,
+                             status,paid_amount,third_party_name)
+                           VALUES (%s,%s,'EXPENSE',%s,%s,%s,'PAID',%s,%s)""",
+                        (identity["business_id"],interest_category["id"],"Intereses del préstamo: "+loan["description"],
+                         quantized_money(interest_amount+grace_interest_amount),request.payment_date,quantized_money(interest_amount+grace_interest_amount),None),
+                    )
+                total_cash_outflow = total_amount
+                cursor.execute(
+                    """INSERT INTO simple_cash_movements(business_id,movement_type,cash_location,amount,movement_date,description)
+                       VALUES (%s,'EXPENSE',%s,%s,%s,%s)""",
+                    (identity["business_id"],request.cash_location,total_cash_outflow,request.payment_date,request.description or "Pago de préstamo (capital e intereses)"),
+                )
+    except HTTPException:
+        raise
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="No fue posible registrar el pago del préstamo") from exc
+    return {"outstanding_balance":str(balance),"grace_interest_pending":str(quantized_money(loan["grace_interest_pending"]-grace_interest_amount)),"status":"PAID" if balance==0 and loan["grace_interest_pending"]-grace_interest_amount==0 else "ACTIVE"}
+
+
+@app.get("/api/v1/finance/budgets/{budget_id}/performance",tags=["simple-finance"])
+def simple_budget_performance(budget_id: UUID,identity: dict[str,str] = Depends(current_identity)) -> dict[str,Any]:
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """SELECT b.name,b.year,c.name AS category_name,bl.month,bl.cycle_external_id,
+                              bl.amount AS budget_amount,
+                              (COALESCE(SUM(t.amount),0)+COALESCE(shared.allocated_amount,0))::numeric(18,2) AS actual_amount,
+                              (bl.amount-(COALESCE(SUM(t.amount),0)+COALESCE(shared.allocated_amount,0)))::numeric(18,2) AS remaining_amount
+                       FROM simple_budgets b JOIN simple_budget_lines bl ON bl.budget_id=b.id
+                       JOIN financial_categories c ON c.id=bl.category_id
+                       LEFT JOIN financial_transactions t ON t.business_id=b.business_id
+                         AND t.category_id=bl.category_id AND t.transaction_type='EXPENSE'
+                         AND t.status<>'CANCELLED' AND EXTRACT(YEAR FROM t.transaction_date)=b.year
+                         AND EXTRACT(MONTH FROM t.transaction_date)=bl.month
+                         AND (bl.cycle_external_id IS NULL OR t.cycle_external_id=bl.cycle_external_id)
+                       LEFT JOIN LATERAL (
+                         SELECT COALESCE(SUM(a.amount),0)::numeric(18,2) AS allocated_amount
+                         FROM expense_allocations a
+                         JOIN expense_allocation_batches batch ON batch.id=a.batch_id
+                         JOIN integration_source_records expense ON expense.id=batch.source_record_id
+                         JOIN financial_categories mapped_category
+                           ON mapped_category.business_id=batch.business_id
+                          AND lower(mapped_category.name)=lower(expense.payload->>'categoria')
+                         WHERE batch.business_id=b.business_id AND batch.status='POSTED'
+                           AND expense.source_system='AQUACONTA'
+                           AND expense.source_entity='expenses'
+                           AND mapped_category.id=bl.category_id
+                           AND EXTRACT(YEAR FROM (expense.payload->>'fecha')::date)=b.year
+                           AND EXTRACT(MONTH FROM (expense.payload->>'fecha')::date)=bl.month
+                           AND (bl.cycle_external_id IS NULL OR a.cycle_external_id=bl.cycle_external_id)
+                       ) shared ON TRUE
+                       WHERE b.id=%s AND b.business_id=%s
+                       GROUP BY b.name,b.year,c.name,bl.month,bl.cycle_external_id,bl.amount,shared.allocated_amount
+                       ORDER BY bl.month,c.name""",
+                    (budget_id,identity["business_id"]),
+                )
+                rows=cursor.fetchall()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="No fue posible calcular la ejecución del presupuesto") from exc
+    if not rows: raise HTTPException(status_code=404,detail="Presupuesto no encontrado o sin líneas")
+    return {"performance":rows}
