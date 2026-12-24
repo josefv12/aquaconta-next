@@ -135,3 +135,13 @@ Esta sección actualiza los estados anteriores cuando exista contradicción. No 
 5. Resolver la limitación del informe histórico respecto de transacciones canceladas: se excluyen por estado actual porque aún no se conserva fecha efectiva de cancelación.
 
 **Conclusión:** el commit actual está aprobado por CI y desplegado en ambos servicios; las reversiones están implementadas, pero no probadas con una operación real. AquaConta no se declara completamente cerrada mientras sigan pendientes los puntos anteriores.
+
+
+### Sincronización Biofloc — trazabilidad de registros eliminados
+- Se añadió la migración `0022_biofloc_source_record_tombstones.sql`, aplicada en Neon.
+- Cada registro sincronizado guarda el identificador de la ejecución que lo vio por última vez. Tras completar correctamente las colecciones completas del origen, los registros ausentes se marcan con `source_deleted_at`; no se eliminan físicamente.
+- Si la sincronización falla antes de completar la carga, no se marcan registros como eliminados.
+- Los ciclos y costos de origen marcados como eliminados dejan de aparecer en las consultas operativas y reportes actuales; el historial queda preservado.
+- Se añadió prueba unitaria de la política de tombstones y una prueba PostgreSQL que aplica las migraciones a una base limpia.
+- CI run `51597207085` (run 257) aprobó backend, migraciones PostgreSQL 17 y frontend.
+- La sincronización automática programada continúa sin activarse. Las credenciales actuales son globales en Render y no existe aún una asociación de conexión Biofloc por empresa; programarla con esa configuración podría asignar datos del origen a la empresa equivocada. Se mantiene la sincronización manual autenticada hasta resolver el vínculo por tenant.
