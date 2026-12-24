@@ -125,3 +125,28 @@ No se añadieron módulos tributarios ni legales. No se alteraron importes, pago
 - La fecha corresponde al primer movimiento registrado de cada cuenta.
 - Saldos reconstruidos tras la actualización: caja COP 50.000; banco COP 48.055.
 - La actualización fue una transacción SQL sobre las dos cuentas, sin cambios a los siete movimientos históricos.
+
+
+### Migración 0025 — conciliación de primera cuota del préstamo
+- Se detectó que el pago histórico del préstamo de herramienta estaba guardado sin `installment_number`, aunque su fecha coincide exactamente con la primera fecha de pago.
+- La fila se contrastó con el préstamo, el movimiento bancario de COP 51.945 y el gasto de intereses de COP 1.945. El capital pagado de COP 50.000 coincide con la reducción del saldo original de COP 100.000 a COP 50.000.
+- Se creó y aplicó `0025_reconcile_legacy_simple_loan_payment_installment.sql`. La migración asignó `installment_number=1` y conservó el importe total, el capital, los intereses, la fecha y el movimiento bancario.
+- Neon verificado: migración máxima `0025`, 25 migraciones; ningún pago de préstamo quedó sin número de cuota.
+- El préstamo conserva capital pendiente COP 50.000 y dos cuotas originales; la primera queda identificada como pagada y solo resta la cuota 2, con vencimiento 2026-12-14.
+- Se añadió una prueba para garantizar que, al reconocer la cuota 1 pagada, el cronograma reconstruya únicamente la cuota 2.
+- CI 285: frontend build aprobado; backend pytest y compileall aprobados; el job estaba en su fase final de limpieza al registrar esta nota.
+
+### Conciliación de movimientos y datos
+- Caja y banco siguen conciliando con COP 50.000 y COP 48.055 respectivamente, a partir de saldo inicial cero y siete movimientos.
+- Las seis transacciones financieras conciliables con movimientos vinculados coinciden en su importe pagado. El gasto de intereses del préstamo se reconoce aparte como gasto financiero; su salida de caja está incluida en el movimiento único del pago total del préstamo, para no duplicar el efectivo.
+- Consultas de integridad en Neon devolvieron cero movimientos huérfanos o cruzados entre empresas, cero reversos inválidos, cero claves de idempotencia duplicadas y cero inconsistencias de importes pagados.
+- Los nueve triggers de integridad multiempresa siguen instalados.
+- La sincronización Biofloc conserva 13 registros activos, cero tombstones y tres ejecuciones exitosas históricas.
+
+### Pendientes reales al cierre
+1. La sincronización desatendida cada seis horas requiere un programador externo. Render rechazó Cron Jobs en plan gratuito; no se contrató un plan ni se generó gasto. El refresco automático al abrir el módulo está disponible.
+2. La ruta de sincronización programada está protegida y falla de forma segura si hay más de una empresa activa, porque las credenciales Biofloc todavía son globales. Si se habilita una segunda empresa, primero hay que separar credenciales y configuración por empresa.
+3. Las pruebas autenticadas completas de pagos, préstamos, transferencias y reversos deben ejecutarse en staging con credenciales y datos aislados; no se hicieron escrituras de prueba en Neon producción.
+4. No quedan saldos iniciales pendientes: caja y banco están configurados en cero desde 2026-10-14.
+
+No se cambiaron importes de movimientos ni el saldo pendiente del préstamo durante la conciliación. No se desplegó código de aplicación nuevo en Render en esta última corrección; se aplicó la migración de datos en Neon y CI valida la historia completa de migraciones.
