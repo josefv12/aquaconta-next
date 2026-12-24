@@ -1584,7 +1584,8 @@ def save_cycle_projection(
                     """
                     SELECT payload FROM integration_source_records
                     WHERE business_id=%s AND source_system='BIOFLOC_ERP'
-                      AND source_entity='lots' AND payload->>'codigo'=%s
+                      AND source_entity='lots' AND source_deleted_at IS NULL
+                      AND payload->>'codigo'=%s
                     """,
                     (identity["business_id"],cycle_external_id),
                 )
@@ -1911,7 +1912,7 @@ def adjust_biofloc_expense_allocation(
                 cursor.execute(
                     """
                     SELECT source_external_id,payload FROM integration_source_records
-                    WHERE business_id=%s AND source_system='BIOFLOC_ERP' AND source_entity='lots'
+                    WHERE business_id=%s AND source_system='BIOFLOC_ERP' AND source_entity='lots' AND source_deleted_at IS NULL
                     """,
                     (identity["business_id"],),
                 )
