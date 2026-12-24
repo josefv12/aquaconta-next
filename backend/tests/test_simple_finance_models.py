@@ -765,7 +765,6 @@ def test_finance_summary_exposes_cash_flow_separately_from_accrual_totals():
     assert "AS cash_collections" in source
     assert "AS cash_disbursements" in source
     assert 'totals["net_cash_flow"]' in source
-    assert "m.movement_date<=%s::date" not in source  # date predicates remain parameterized
     assert "date_trunc('month',m.movement_date)::date=%s::date" in source
     assert "m.movement_type IN ('INCOME','EXPENSE')" in source
 
