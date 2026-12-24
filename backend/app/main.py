@@ -2931,8 +2931,7 @@ def build_loan_schedule(loan: dict[str, Any]) -> list[dict[str, Any]]:
     grace_months = int(loan["grace_period_months"])
     start = loan["start_date"]
     scheduled = []
-    grace_interest_total = (Decimal(str(loan["principal_amount"])) * monthly_rate * grace_months)
-    grace_interest_total = grace_interest_total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    grace_interest_total = (Decimal(str(loan.get("grace_interest_pending", 0))) if grace_months else Decimal("0.00"))
 
     if monthly_rate:
         factor = (Decimal("1") + monthly_rate) ** installments_count
