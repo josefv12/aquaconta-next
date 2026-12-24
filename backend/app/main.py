@@ -3464,7 +3464,8 @@ def simple_finance_summary(
                 totals["shared_expenses"]=cursor.fetchone()["shared_expenses"]
                 cursor.execute(
                     """SELECT
-                         COALESCE(SUM(m.amount) FILTER (WHERE m.movement_type='INCOME'),0)::numeric(18,2) AS cash_collections,
+                         COALESCE(SUM(m.amount) FILTER (WHERE m.movement_type='INCOME' AND m.transaction_id IS NOT NULL),0)::numeric(18,2) AS cash_collections,
+                         COALESCE(SUM(m.amount) FILTER (WHERE m.movement_type='INCOME' AND m.transaction_id IS NULL AND m.description LIKE 'Desembolso de préstamo:%'),0)::numeric(18,2) AS cash_financing_inflows,
                          COALESCE(SUM(m.amount) FILTER (WHERE m.movement_type='EXPENSE'),0)::numeric(18,2) AS cash_disbursements
                        FROM simple_cash_movements m
                        LEFT JOIN financial_transactions t
@@ -3478,9 +3479,11 @@ def simple_finance_summary(
                 )
                 cash_flow=cursor.fetchone()
                 totals["cash_collections"]=cash_flow["cash_collections"]
+                totals["cash_financing_inflows"]=cash_flow["cash_financing_inflows"]
                 totals["cash_disbursements"]=cash_flow["cash_disbursements"]
                 totals["net_cash_flow"]=(
-                    Decimal(str(cash_flow["cash_collections"]))-
+                    Decimal(str(cash_flow["cash_collections"]))+
+                    Decimal(str(cash_flow["cash_financing_inflows"]))-
                     Decimal(str(cash_flow["cash_disbursements"]))
                 ).quantize(Decimal("0.01"))
                 cursor.execute(
