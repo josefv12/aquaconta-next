@@ -591,6 +591,8 @@ function BioflocCyclesPage({token}:{token:string}){
   const [cycles,setCycles]=useState<BioflocCycle[]>([]);
   const [runs,setRuns]=useState<BioflocSyncRun[]>([]);
   const [entities,setEntities]=useState<{source_entity:string;records:number;last_synced_at:string}[]>([]);
+  const [inventory,setInventory]=useState<{source_id:string;codigo:string;nombre:string;unidad:string;unidad_comercial:string;stock_actual:string|number;stock_minimo:string|number;synced_at:string}[]>([]);
+  const [inventorySyncAt,setInventorySyncAt]=useState<string|null>(null);
   const [selectedCode,setSelectedCode]=useState("");
   const [projectionOpen,setProjectionOpen]=useState(false);
   const [harvestDate,setHarvestDate]=useState("");
@@ -614,13 +616,14 @@ function BioflocCyclesPage({token}:{token:string}){
       const yearMonth=new Intl.DateTimeFormat("en-US",{month:"2-digit",year:"numeric",timeZone:"America/Bogota"}).formatToParts(new Date());
       const year=yearMonth.find(p=>p.type==="year")?.value;
       const month=yearMonth.find(p=>p.type==="month")?.value;
-      const [cycleRes,statusRes,financeRes]=await Promise.all([
+      const [cycleRes,statusRes,financeRes,inventoryRes]=await Promise.all([
         fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/cycles",{headers}),
         fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/status",{headers}),
         fetch(import.meta.env.VITE_API_URL+"/api/v1/cycles/financial-summary?year="+year+"&month="+month,{headers})
       ]);
-      if(!cycleRes.ok||!statusRes.ok||!financeRes.ok)throw new Error("No fue posible consultar la integración de Biofloc.");
-      const [cycleData,statusData,financeData]=await Promise.all([cycleRes.json(),statusRes.json(),financeRes.json()]);
+      if(!cycleRes.ok||!statusRes.ok||!financeRes.ok||!inventoryRes.ok)throw new Error("No fue posible consultar la integración de Biofloc.");
+      const [cycleData,statusData,financeData,inventoryData]=await Promise.all([cycleRes.json(),statusRes.json(),financeRes.json(),inventoryRes.json()]);
+      setInventory(inventoryData.items??[]);setInventorySyncAt(inventoryData.last_successful_sync??null);
       const financeMap:Record<string,CycleFinancialView>={};
       for(const item of financeData.cycles as CycleFinancialView[])financeMap[item.cycle_external_id]=item;
       const nextCycles=(cycleData.cycles as BioflocCycle[]).map(item=>({...item,finance:financeMap[item.lot.codigo]}));
@@ -680,7 +683,7 @@ function BioflocCyclesPage({token}:{token:string}){
     finally{setSavingProjection(false);}
   }
   const latest=runs[0];
-  const entityNames:Record<string,string>={lots:"Ciclos",cycle_costs:"Costos por ciclo"};
+  const entityNames:Record<string,string>={lots:"Ciclos",cycle_costs:"Costos por ciclo",inventory_stock:"Inventario (espejo)"};
   const costWarning=(reason?:string|null)=>{const warnings:Record<string,string>={BIOFLOC_COST_DETAIL_MISSING:"Biofloc todavía no entregó el detalle de costos consumidos.",BIOFLOC_COST_DETAIL_RECONCILIATION_MISMATCH:"El detalle de costos no coincide con el total informado por Biofloc.",BIOFLOC_INVENTORY_RECONCILIATION_PENDING:"Hay consumos de Biofloc que no concilian con las salidas de inventario.",BIOFLOC_FEED_COST_MISSING:"Hay alimento suministrado sin costo de consumo registrado.",BIOFLOC_FINGERLING_COST_MISSING:"Hay alevinos sembrados sin costo registrado.",AQUACONTA_MANUAL_PRODUCTION_COST_REVIEW:"Hay costos productivos manuales que pueden duplicar costos de Biofloc.",AQUACONTA_UNASSIGNED_PRODUCTION_COST_REVIEW:"Hay gastos productivos sin asociar a un ciclo ni distribuir.",BIOFLOC_DIRECT_COST_NOT_RECORDED:"Biofloc todavía no registra costos directos para este ciclo.",BIOFLOC_COST_DETAIL_INVALID_DATE_OR_AMOUNT:"El detalle de costos contiene fechas o importes inválidos."};return warnings[reason??""]??"Faltan costos productivos por conciliar.";};
   const financeCard=(title:string,values:{income:string;production_cost:string;operating_expenses:string;operating_result:string;allocated_shared_expenses?:string;result_after_shared_allocations?:string;result_complete?:boolean;result_unavailable_reason?:string|null;unassigned_production_cost?:string}|null)=>{
     if(!values||[values.income,values.production_cost,values.operating_expenses,values.operating_result,values.allocated_shared_expenses??"0"].every(value=>Number(value)===0))return <article className="cycle-finance-card"><strong>{title}</strong><p>No hay movimientos contables asignados a este ciclo en este periodo.</p>{values?.result_complete===false&&<p className="template-footnote">La rentabilidad sigue pendiente porque Biofloc reporta costos productivos incompletos ({costWarning(values.result_unavailable_reason)}).</p>}</article>;
@@ -692,6 +695,10 @@ function BioflocCyclesPage({token}:{token:string}){
     <section className="panel sync-status-panel"><div className="panel-heading"><div><h2>Conexión con Biofloc ERP</h2><p>Integración unidireccional y credenciales de solo lectura</p></div><span className={latest?.status==="SUCCEEDED"?"posted-tag":"nature-tag"}>{latest?.status==="SUCCEEDED"?"Sincronización correcta":latest?.status??"Sin sincronizar"}</span></div>
       <div className="sync-summary"><div><span>Última ejecución</span><strong>{latest?.finished_at?new Date(latest.finished_at).toLocaleString("es-CO"):"—"}</strong></div><div><span>Registros leídos</span><strong>{latest?.records_read??"—"}</strong></div><div><span>Registros actualizados</span><strong>{latest?.records_written??"—"}</strong></div></div>
       <div className="sync-entities">{entities.map(entity=><span key={entity.source_entity}>{entityNames[entity.source_entity]??entity.source_entity}<strong>{entity.records}</strong></span>)}</div>
+    </section>
+    <section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Inventario de Biofloc · solo lectura</h2><p>Existencias físicas informadas por Biofloc. No se pueden editar desde AquaConta.</p></div><span className="period-label">{inventory.length} PRODUCTOS</span></div>
+      <p className="template-footnote">Última sincronización correcta: {inventorySyncAt?new Date(inventorySyncAt).toLocaleString("es-CO"):"Sin sincronización registrada"}. Si el dato está desactualizado, sincroniza los ciclos y costos para actualizar el espejo.</p>
+      {inventory.length===0?<div className="table-empty">No hay existencias sincronizadas desde Biofloc.</div>:<div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Código</th><th>Producto</th><th>Unidad</th><th>Existencia</th><th>Stock mínimo</th><th>Estado</th></tr></thead><tbody>{inventory.map(item=><tr key={item.source_id}><td className="account-code">{item.codigo||"—"}</td><td>{item.nombre||"—"}</td><td>{item.unidad_comercial||item.unidad||"—"}</td><td>{Number(item.stock_actual).toLocaleString("es-CO",{maximumFractionDigits:3})}</td><td>{Number(item.stock_minimo).toLocaleString("es-CO",{maximumFractionDigits:3})}</td><td>{Number(item.stock_actual)<Number(item.stock_minimo)?<span className="nature-tag">Bajo mínimo</span>:<span className="posted-tag">Disponible</span>}</td></tr>)}</tbody></table></div>}
     </section>
     <section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Ciclos recibidos</h2><p>Costos directos informados por Biofloc; selecciona un ciclo para ver sus finanzas.</p></div><span className="period-label">{cycles.length} CICLOS</span></div>
       {loading?<div className="table-empty">Consultando ciclos…</div>:cycles.length===0?<div className="table-empty"><Fish size={24}/><strong>Aún no hay ciclos sincronizados</strong><p>Ejecuta la sincronización para traer los lotes y sus costos.</p></div>:<div className="voucher-table-wrap"><table className="template-table voucher-table cycle-table"><thead><tr><th>Ciclo</th><th>Estanque</th><th>Estado</th><th>Siembra</th><th>Cosecha estimada</th><th>Alimentación</th><th>Costo por kg</th><th>Costo directo</th><th>Finanzas</th></tr></thead><tbody>{cycles.map(item=><tr key={item.source_id}><td className="account-code">{item.lot.codigo}</td><td>{item.lot.estanque_id}</td><td>{item.lot.estado?.nombre??"—"}</td><td>{new Date(item.lot.fecha_siembra+"T12:00:00").toLocaleDateString("es-CO")}</td><td>{item.lot.fecha_estimada_cosecha?new Date(item.lot.fecha_estimada_cosecha+"T12:00:00").toLocaleDateString("es-CO"):"—"}</td><td>{money(item.costs?.eficiencia?.costo_alimentacion)}</td><td>{money(item.costs?.eficiencia?.costo_por_kg)}</td><td>{money(item.finance?.biofloc_direct_cost)}</td><td><button className="secondary-action" onClick={()=>setSelectedCode(item.lot.codigo)}>Ver</button><button className="secondary-action" onClick={()=>openProjection(item)}>Proyectar</button></td></tr>)}</tbody></table></div>}
