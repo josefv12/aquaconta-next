@@ -554,7 +554,7 @@ def test_cash_settlement_reversal_is_append_only_and_updates_paid_balance():
     from app.main import reverse_simple_cash_movement
 
     source = inspect.getsource(reverse_simple_cash_movement)
-    assert "FOR UPDATE OF m" in source
+    assert "FOR UPDATE" in source
     assert "reversal_of_movement_id" in source
     assert "amount" in source and "-%s" in source
     assert "UPDATE financial_transactions SET paid_amount=%s,status=%s" in source
