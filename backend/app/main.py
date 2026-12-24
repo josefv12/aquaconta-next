@@ -3099,7 +3099,7 @@ def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict
                 if loan["status"]=="PAID" and principal_amount > 0 or principal_amount>loan["outstanding_balance"]:
                     raise HTTPException(status_code=422,detail="El abono supera el saldo pendiente o el préstamo ya está pagado")
                 months_elapsed=max(0,(request.payment_date.year-loan["start_date"].year)*12+request.payment_date.month-loan["start_date"].month-(1 if request.payment_date.day<loan["start_date"].day else 0))
-                if months_elapsed <= loan["grace_period_months"]:
+                if months_elapsed < loan["grace_period_months"] + 1:
                     raise HTTPException(status_code=422,detail="Durante el período de gracia no se aceptan pagos")
                 if grace_interest_amount > loan["grace_interest_pending"]:
                     raise HTTPException(status_code=422,detail="El pago supera los intereses de gracia pendientes")
