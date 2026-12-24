@@ -2782,7 +2782,7 @@ class SimpleLoanPaymentInput(BaseModel):
     @model_validator(mode="after")
     def validate_payment_split(self):
         if self.principal_amount + self.interest_amount + self.grace_interest_amount <= 0:
-            raise ValueError("El pago debe incluir capital, intereses o ambos")
+            raise ValueError("El pago debe incluir capital, intereses corrientes o intereses diferidos")
         return self
 
 
