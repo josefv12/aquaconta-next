@@ -99,8 +99,8 @@ La sincronización automática por empresa sigue siendo el siguiente bloque crí
 
 ### Despliegues
 - API Render: deploy `dep-dcmic6tckfvc73f7ltog`, commit `750170e`, estado `live`.
-- Frontend Render: deploy `dep-dcmickjtqb8s738fhc6g`, commit `d81794f`, build en progreso al registrar esta actualización.
-- El frontend pasó su build de CI 279; el job backend de CI 279 seguía ejecutándose al actualizar este documento.
+- Frontend Render: deploy `dep-dcmickjtqb8s738fhc6g`, commit `d81794f`, estado `live`.
+- CI 279 terminó **success**: pruebas backend, migraciones PostgreSQL, compileall y build frontend aprobados.
 
 ### Pendientes que requieren una decisión o dato real
 1. Registrar los importes y fechas reales de apertura de caja y banco. El sistema permite hacerlo, pero esos valores no se pueden inferir de los movimientos históricos.
@@ -109,3 +109,10 @@ La sincronización automática por empresa sigue siendo el siguiente bloque crí
 4. Ejecutar pruebas autenticadas completas en un entorno de staging con credenciales aisladas para pagos, préstamos, transferencias y reversos. No se hicieron escrituras de prueba en la información real de Neon.
 
 No se añadieron módulos tributarios ni legales. No se alteraron importes, pagos, préstamos ni movimientos de producción durante esta ronda.
+
+
+### Verificación final de despliegue
+- CI 279: **success** para el commit `d81794f06981bea34c6999501acdaa0dac6abdb2`.
+- API Render: deploy `dep-dcmic6tckfvc73f7ltog`, commit `750170e`, estado `live`.
+- Frontend Render: deploy `dep-dcmickjtqb8s738fhc6g`, commit `d81794f`, estado `live`.
+- Ambos servicios registraron eventos `deploy_ended` con resultado `succeeded`.
