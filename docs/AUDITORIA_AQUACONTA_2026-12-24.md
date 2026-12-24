@@ -81,3 +81,12 @@ No marcar AquaConta como terminado hasta que cada P0 tenga prueba automatizada y
 6. Configurar y comprobar los saldos iniciales reales con el usuario antes de considerarlos conciliados.
 
 No se considera cerrada la auditoría: los cambios desplegados y los checks de integridad descritos arriba no sustituyen los pendientes de esta sección.
+
+
+### Idempotencia de cobros y pagos — implementación
+- Se agregó la migración `0020_simple_cash_settlement_idempotency.sql`: clave UUID opcional por movimiento y unicidad por empresa.
+- La migración `0020` quedó aplicada y verificada en Neon.
+- El endpoint de liquidaciones serializa los reintentos por empresa/clave y devuelve el movimiento previo cuando el contenido coincide; reutilizar la clave con datos distintos responde conflicto.
+- La interfaz conserva la misma clave cuando el intento falla y la limpia después de una respuesta exitosa.
+- CI del commit de reparación `c66299114c615211ba6342b229ae8382239b7c7e`: backend (pytest + compileall) y frontend (build) completados con éxito.
+- La publicación de este commit en Render todavía no aparece confirmada; no usar la función hasta que API y frontend estén desplegados con el mismo commit.
