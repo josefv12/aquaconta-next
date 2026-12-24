@@ -592,7 +592,7 @@ function BioflocCyclesPage({token}:{token:string}){
   const [notice,setNotice]=useState("");
   const money=(value:string|number|null|undefined)=>value==null?"—":new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value));
   const selectedCycle=cycles.find(c=>c.lot.codigo===selectedCode);
-  async function load(){
+  async function load(allowAutoSync=true){
     try{
       const headers={Authorization:"Bearer "+token};
       const yearMonth=new Intl.DateTimeFormat("en-US",{month:"2-digit",year:"numeric",timeZone:"America/Bogota"}).formatToParts(new Date());
@@ -610,6 +610,26 @@ function BioflocCyclesPage({token}:{token:string}){
       const nextCycles=(cycleData.cycles as BioflocCycle[]).map(item=>({...item,finance:financeMap[item.lot.codigo]}));
       setCycles(nextCycles);setRuns(statusData.runs);setEntities(statusData.entities);
       if(selectedCode&&!nextCycles.some(c=>c.lot.codigo===selectedCode)){setSelectedCode("");setProjectionOpen(false);}
+
+      const latest=statusData.runs?.[0] as BioflocSyncRun|undefined;
+      const lastAttempt=latest?.finished_at??latest?.started_at;
+      const ageMs=lastAttempt?Date.now()-new Date(lastAttempt).getTime():Number.POSITIVE_INFINITY;
+      const stale=!latest||(latest.status==="RUNNING"?ageMs>15*60*1000:ageMs>6*60*60*1000);
+      if(allowAutoSync&&stale&&!syncing){
+        setSyncing(true);
+        setNotice("Actualizando automáticamente los datos de Biofloc…");
+        try{
+          const response=await fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/sync",{method:"POST",headers});
+          if(response.ok){
+            const result=await response.json();
+            setNotice("Actualización automática completada: "+result.records_read+" registros leídos.");
+            await load(false);
+          }else if(response.status!==409){
+            const data=await response.json();
+            setError(data.detail??"No fue posible actualizar automáticamente Biofloc.");
+          }
+        }finally{setSyncing(false);}
+      }
     }catch(reason){setError(reason instanceof Error?reason.message:"Error de conexión.");}
     finally{setLoading(false);}
   }
