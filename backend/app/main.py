@@ -3475,6 +3475,10 @@ class SimpleCashTransferRequest(BaseModel):
     idempotency_key: UUID
     description: str = Field(default="Traslado entre cuentas",min_length=3,max_length=240)
 
+
+def cash_transfer_idempotency_keys(key: UUID) -> tuple[UUID, UUID]:
+    return uuid5(key, "source"), uuid5(key, "destination")
+
     @model_validator(mode="after")
     def validate_distinct_accounts(self):
         if self.source == self.destination:
@@ -3542,8 +3546,7 @@ def create_simple_cash_transfer(
 ) -> dict[str,Any]:
     require_write_role(identity)
     amount=quantized_money(request.amount)
-    source_key=uuid5(request.idempotency_key,"source")
-    destination_key=uuid5(request.idempotency_key,"destination")
+    source_key,destination_key=cash_transfer_idempotency_keys(request.idempotency_key)
     source_description=f"Traslado a {request.destination}: {request.description}"
     destination_description=f"Traslado desde {request.source}: {request.description}"
     try:
