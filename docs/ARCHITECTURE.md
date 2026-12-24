@@ -20,6 +20,10 @@ Es propietario de ingresos, gastos, categorías financieras, terceros, cuentas p
 - Ninguna operación de AquaConta escribe en endpoints de Biofloc.
 - La sincronización no convierte automáticamente cada evento operativo en efectivo ni duplica compras de inventario.
 - Los costos de inventario se reconocen al consumirse, según los datos operativos que Biofloc informa.
+- El inventario se consulta mediante `/api/v1/productos/stock` y se conserva en AquaConta como snapshot de solo lectura (`inventory_stock`).
+- AquaConta muestra existencias y stock mínimo, pero no crea, edita ni elimina productos o movimientos de inventario.
+- Cada sincronización completa reemplaza lógicamente el snapshot por upsert de identificadores estables; los productos ausentes quedan marcados como eliminados en la fuente, sin borrar el historial.
+- La fecha de sincronización se muestra para que el usuario identifique la antigüedad de las existencias.
 
 ## Reglas financieras
 
