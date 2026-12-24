@@ -713,7 +713,7 @@ type AllocationDraft={cycle_external_id:string;amount:string};
 function SharedExpensesPage({token}:{token:string}){
   const [expenses,setExpenses]=useState<BioflocExpenseRow[]>([]);
   const [cycles,setCycles]=useState<{code:string;tank:number|null}[]>([]);
-  const [loading,setLoading]=useState(true);const [allocating,setAllocating]=useState("");const [syncing,setSyncing]=useState(false);
+  const [loading,setLoading]=useState(true);const [allocating,setAllocating]=useState("");
   const [editingId,setEditingId]=useState("");const [manualRows,setManualRows]=useState<AllocationDraft[]>([]);
   const [error,setError]=useState("");const [notice,setNotice]=useState("");
   const money=(value:string|number|undefined)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value||0));
@@ -732,17 +732,6 @@ function SharedExpensesPage({token}:{token:string}){
     finally{setLoading(false);}
   }
   useEffect(()=>{void load();},[token]);
-  async function syncBiofloc(){
-    setSyncing(true);setError("");setNotice("");
-    try{
-      const response=await fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/sync",{method:"POST",headers:{Authorization:"Bearer "+token}});
-      const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible sincronizar Biofloc.");
-      const expenseCount=Number(data.entities?.expenses??0);
-      setNotice("Sincronización completada. "+expenseCount+" gastos recibidos desde Biofloc. Revisa su clasificación y distribución.");
-      await load();
-    }catch(reason){setError(reason instanceof Error?reason.message:"Error durante la sincronización.");}
-    finally{setSyncing(false);}
-  }
   async function allocate(id:string){
     setAllocating(id);setError("");setNotice("");
     try{
@@ -772,12 +761,12 @@ function SharedExpensesPage({token}:{token:string}){
   }
   const manualTotal=manualRows.reduce((sum,row)=>sum+Number(row.amount||0),0);
   return <section className="vouchers-page">
-    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> COSTOS INDIRECTOS</div><h1>Gastos compartidos</h1><p className="subtitle">Sincroniza los gastos de Biofloc y distribuye los costos generales entre ciclos.</p></div><button className="primary-action" onClick={syncBiofloc} disabled={syncing}>{syncing?"Sincronizando…":"↻ Sincronizar gastos"}</button></div>
+    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> COSTOS INDIRECTOS</div><h1>Gastos compartidos</h1><p className="subtitle">Distribuye únicamente los gastos que marcaste como compartidos al registrarlos en AquaConta.</p></div></div>
     {notice&&<div className="success-message">{notice}</div>}{error&&<div className="inline-error">{error}</div>}
     <div className="notice"><div className="notice-icon"><Wallet size={18}/></div><div><strong>Distribución igual y trazable</strong><p>Los gastos generales se reparten entre ciclos activos. Los gastos de estanque se limitan a ciclos del mismo estanque. Los centavos se concilian exactamente. Los ajustes manuales conservan las versiones anteriores.</p></div></div>
-    <section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Gastos disponibles para distribuir</h2><p>Origen: Biofloc ERP y gastos generales de AquaConta · La distribución reparte el gasto entre ciclos; no registra un pago.</p></div><span className="period-label">{expenses.length} REGISTROS</span></div>
-      {loading?<div className="table-empty">Cargando gastos…</div>:expenses.length===0?<div className="table-empty"><strong>No hay gastos compartidos</strong><p>Los gastos generales registrados en AquaConta y los gastos recibidos desde Biofloc aparecerán aquí para su distribución.</p></div>:<div className="shared-expense-list">{expenses.map(expense=><article className="shared-expense-row" key={expense.source_external_id}>
-        <div className="shared-expense-main"><div><strong>{expense.payload.descripcion}</strong><span>{new Date(expense.payload.fecha+"T12:00:00").toLocaleDateString("es-CO")} · {expense.payload.origen==="AQUACONTA"?"AquaConta · "+(expense.payload.categoria||"Gasto general"): "Biofloc ERP"} · {expense.payload.proveedor||"Sin proveedor"} · {expense.payload.estanque_id?"Estanque "+expense.payload.estanque_id:expense.payload.lote_id?"Costo directo de lote":"Gasto general"}</span></div><b>{money(expense.payload.valor)}</b></div>
+    <section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Gastos disponibles para distribuir</h2><p>Solo gastos registrados en AquaConta y marcados expresamente como compartidos. Distribuir no registra un pago.</p></div><span className="period-label">{expenses.length} REGISTROS</span></div>
+      {loading?<div className="table-empty">Cargando gastos…</div>:expenses.length===0?<div className="table-empty"><strong>No hay gastos compartidos</strong><p>Cuando registres un gasto y marques «Es un gasto compartido», aparecerá aquí. Los gastos normales y los costos directos no se incluyen.</p></div>:<div className="shared-expense-list">{expenses.map(expense=><article className="shared-expense-row" key={expense.source_external_id}>
+        <div className="shared-expense-main"><div><strong>{expense.payload.descripcion}</strong><span>{new Date(expense.payload.fecha+"T12:00:00").toLocaleDateString("es-CO")} · {"AquaConta · "+(expense.payload.categoria||"Gasto general")} · {expense.payload.proveedor||"Sin proveedor"} · {expense.payload.estanque_id?"Estanque "+expense.payload.estanque_id:expense.payload.lote_id?"Costo directo de lote":"Gasto general"}</span></div><b>{money(expense.payload.valor)}</b></div>
         {expense.payload.lote_id?<div className="expense-allocation-note">Costo asociado directamente al lote; no requiere distribución.</div>:expense.allocation_status==="POSTED"?<div className="expense-allocation-detail"><span className="posted-tag">{expense.allocation_method==="MANUAL"?"Distribución manual":"Distribuido por partes iguales"}</span><span>Total asignado {money(expense.allocated_total??"0")}</span><div>{expense.allocations.map(a=><span key={a.cycle_external_id}>{a.cycle_external_id}: <b>{money(a.amount)}</b> ({Number(a.percentage).toFixed(2)}%)</span>)}</div><button className="secondary-action" onClick={()=>startManual(expense)}>Ajustar distribución</button></div>:<div className="expense-allocation-actions"><span>Sin distribuir</span><div><button className="secondary-action" onClick={()=>allocate(expense.source_external_id)} disabled={allocating===expense.source_external_id}>{allocating===expense.source_external_id?"Distribuyendo…":"Distribuir por partes iguales"}</button><button className="secondary-action" onClick={()=>startManual(expense)}>Distribución manual</button></div></div>}
         {editingId===expense.source_external_id&&<form className="manual-allocation-form" onSubmit={event=>saveManual(event,expense)}><div className="manual-allocation-heading"><strong>Distribución manual</strong><span>La suma debe ser {money(expense.payload.valor)}</span></div>{manualRows.map((row,index)=><div className="manual-allocation-row" key={index}><label>Ciclo<select value={row.cycle_external_id} onChange={e=>setManualRows(current=>current.map((item,i)=>i===index?{...item,cycle_external_id:e.target.value}:item))} required><option value="">Seleccionar ciclo</option>{cycles.filter(c=>expense.payload.estanque_id==null||String(c.tank)===String(expense.payload.estanque_id)).map(c=><option key={c.code} value={c.code}>{c.code} · Estanque {c.tank??"—"}</option>)}</select></label><label>Valor asignado<input type="number" min="0.01" step="0.01" value={row.amount} onChange={e=>setManualRows(current=>current.map((item,i)=>i===index?{...item,amount:e.target.value}:item))} required/></label>{manualRows.length>1&&<button type="button" className="remove-line" onClick={()=>setManualRows(current=>current.filter((_,i)=>i!==index))}>×</button>}</div>)}<div className="manual-allocation-footer"><button type="button" className="secondary-action" onClick={()=>setManualRows(current=>[...current,{cycle_external_id:"",amount:""}])}>+ Agregar ciclo</button><span className={Math.round(manualTotal*100)===Math.round(Number(expense.payload.valor)*100)?"balanced":"unbalanced"}>Distribuido: {money(manualTotal)}</span><button className="primary-action" disabled={allocating===expense.source_external_id||Math.round(manualTotal*100)!==Math.round(Number(expense.payload.valor)*100)||manualRows.some(row=>!row.cycle_external_id||Number(row.amount)<=0)}>{allocating===expense.source_external_id?"Guardando…":"Guardar distribución"}</button><button type="button" className="secondary-action" onClick={()=>setEditingId("")}>Cancelar</button></div></form>}
       </article>)}</div>}
@@ -1062,6 +1051,7 @@ function SimpleFinancePage({ token, filter }: { token: string; filter?: "INCOME"
   const [dueDate,setDueDate]=useState("");
   const [cycle,setCycle]=useState("");
   const [thirdParty,setThirdParty]=useState("");
+  const [isSharedExpense,setIsSharedExpense]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
   const [loading,setLoading]=useState(true);
@@ -1098,11 +1088,12 @@ function SimpleFinancePage({ token, filter }: { token: string; filter?: "INCOME"
     try{
       const response=await fetch(api+"/api/v1/finance/transactions",{method:"POST",headers,body:JSON.stringify({
         category_id:category,transaction_type:type,description,amount,transaction_date:transactionDate,
-        due_date:dueDate||null,cycle_external_id:cycle.trim()||null,third_party_name:thirdParty.trim()||null
+        due_date:dueDate||null,cycle_external_id:cycle.trim()||null,third_party_name:thirdParty.trim()||null,
+        is_shared_expense:type==="EXPENSE"&&isSharedExpense
       })});
       const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible guardar.");
       setNotice("Movimiento guardado. Registra el cobro o pago cuando el dinero realmente entre o salga.");
-      setDescription("");setAmount("");setDueDate("");setCycle("");setThirdParty("");setShowForm(false);await load();
+      setDescription("");setAmount("");setDueDate("");setCycle("");setThirdParty("");setIsSharedExpense(false);setShowForm(false);await load();
     }catch(e){setError(e instanceof Error?e.message:"Error al guardar");}
     finally{setSaving(false);}
   }
@@ -1139,6 +1130,7 @@ function SimpleFinancePage({ token, filter }: { token: string; filter?: "INCOME"
           <label>Vencimiento (opcional)<input type="date" value={dueDate} onChange={e=>setDueDate(e.target.value)}/></label>
           <label>Persona o empresa (opcional)<input value={thirdParty} onChange={e=>setThirdParty(e.target.value)} placeholder="Proveedor o cliente"/></label>
           <label>Ciclo productivo (opcional)<input value={cycle} onChange={e=>setCycle(e.target.value)} placeholder="Código del ciclo en Biofloc"/></label>
+          {type==="EXPENSE"&&<label className="shared-expense-checkbox"><input type="checkbox" checked={isSharedExpense} onChange={e=>setIsSharedExpense(e.target.checked)}/> Marcar como gasto compartido <small>Se mostrará en Gastos compartidos para distribuirlo entre ciclos.</small></label>}
         </div><div className="voucher-form-actions"><button className="primary-action" disabled={saving||!category}>{saving?"Guardando…":"Guardar movimiento"}</button></div>
       </form></section>}
     {settling&&<section className="panel voucher-form-panel"><div className="panel-heading"><div><h2>{settling.transaction_type==="INCOME"?"Registrar cobro":"Registrar pago"}</h2><p>Saldo pendiente: {cop(settling.pending_amount)}</p></div></div>
