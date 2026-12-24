@@ -2800,7 +2800,7 @@ def create_simple_finance_transaction(request: SimpleTransactionRequest, identit
     try:
         with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
-cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(uuid4())))
+                cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(uuid4())))
                                 cursor.execute(
                     """SELECT id FROM financial_categories
                        WHERE id=%s AND business_id=%s AND category_type=%s AND is_active=TRUE""",
@@ -2920,7 +2920,7 @@ def settle_simple_finance_transaction(
     try:
         with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
-cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(uuid4())))
+                cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(uuid4())))
                                 # Serialize retries for this business/idempotency key before touching the balance.
                 cursor.execute(
                     "SELECT pg_advisory_xact_lock(hashtext(%s))",
@@ -3282,7 +3282,7 @@ def create_simple_cash_transfer(
     try:
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
-cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(uuid4())))
+                cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(uuid4())))
                                 cursor.execute(
                     """INSERT INTO simple_cash_accounts(business_id,account_type,name)
                        VALUES (%s,'CASH','Caja principal'),(%s,'BANK','Cuenta bancaria principal')
@@ -3389,7 +3389,7 @@ def update_simple_cash_account(
     try:
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
-cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(uuid4())))
+                cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(uuid4())))
                                 cursor.execute(
                     """SELECT opening_balance,opening_date,opening_balance_configured
                        FROM simple_cash_accounts
@@ -3602,7 +3602,7 @@ def create_simple_loan(request: SimpleLoanInput,identity: dict[str,str] = Depend
     try:
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
-cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(uuid4())))
+                cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(uuid4())))
                                 cursor.execute(
                     """INSERT INTO simple_loans(business_id,lender_name,description,principal_amount,annual_interest_rate,
                            start_date,installments_count,has_grace_period,grace_period_months,first_payment_date,
@@ -3685,7 +3685,7 @@ def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict
     try:
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
-cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(uuid4())))
+                cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(uuid4())))
                                 cursor.execute("SELECT id,outstanding_balance,status,description,grace_interest_pending,installments_count,grace_period_months,start_date,annual_interest_rate FROM simple_loans WHERE id=%s AND business_id=%s FOR UPDATE",
                                (loan_id,identity["business_id"]))
                 loan=cursor.fetchone()
