@@ -1343,7 +1343,17 @@ def _sync_biofloc_impl(identity: dict[str, str]) -> dict[str, Any]:
                 if response.status_code == 404:
                     continue
                 response.raise_for_status()
-                cycle_costs.append(response.json())
+                cycle_snapshot=response.json()
+                # Fetch the dedicated cost ledger from Biofloc. The analysis endpoint
+                # exposes operational indicators, while /lotes/{id}/costos exposes
+                # inventory-consumption costs and their reconciliation evidence.
+                cost_response=client.get(f"/api/v1/lotes/{lot_id}/costos",headers=headers)
+                if cost_response.status_code == 404:
+                    cycle_snapshot["cost_detail"]=None
+                else:
+                    cost_response.raise_for_status()
+                    cycle_snapshot["cost_detail"]=cost_response.json()
+                cycle_costs.append(cycle_snapshot)
 
         source_sets=[
             ("lots",lots),
@@ -1568,6 +1578,7 @@ def cycle_financial_summary(
     monthly_by_cycle:dict[str,dict[str,Decimal]]={}
     allocated_by_cycle:dict[str,Decimal]={}
     monthly_allocated_by_cycle:dict[str,Decimal]={}
+    manual_production_cost_by_cycle:dict[str,Decimal]={}
     for allocation in allocation_rows:
         code=allocation["cycle_external_id"]
         allocated_by_cycle[code]=allocated_by_cycle.get(code,Decimal("0.00"))+allocation["allocated_amount"]
@@ -1578,6 +1589,7 @@ def cycle_financial_summary(
         values=actual_by_cycle.setdefault(code,{"income":Decimal("0.00"),"production_cost":Decimal("0.00"),"operating_expenses":Decimal("0.00"),"operating_result":Decimal("0.00")})
         for key in values:
             values[key]+=row[key]
+        manual_production_cost_by_cycle[code]=manual_production_cost_by_cycle.get(code,Decimal("0.00"))+row["production_cost"]
         if row["period_month"]==period_month:
             monthly_by_cycle[code]={key:row[key] for key in values}
 
@@ -1593,8 +1605,66 @@ def cycle_financial_summary(
         direct_cost=cost_snapshots.get(row["source_external_id"],{})
         projected=None
         biofloc_finances=direct_cost.get("finanzas") or {}
-        biofloc_costs_complete=bool(biofloc_finances.get("costos_completos",False))
-        biofloc_costs_reason=biofloc_finances.get("costos_completos_motivo") or biofloc_finances.get("utilidad_motivo")
+        cost_detail=direct_cost.get("cost_detail") or {}
+        detail_rows=cost_detail.get("detalle") or []
+        reconciliation_rows=cost_detail.get("conciliacion_biofloc") or []
+        try:
+            reported_direct_cost=Decimal(str(cost_detail.get("costo_directo_lote") or "0")).quantize(Decimal("0.01"))
+            detail_total=sum((Decimal(str(item.get("costo_total") or "0")) for item in detail_rows),Decimal("0.00")).quantize(Decimal("0.01"))
+            feed_quantity=Decimal(str(cost_detail.get("kg_alimento_suministrado") or "0"))
+            feed_cost=Decimal(str(cost_detail.get("alimento") or "0"))
+            seeded_fish=int(cost_detail.get("peces_sembrados") or 0)
+            fingerling_cost=Decimal(str(cost_detail.get("alevinos") or "0"))
+            detail_matches_total=bool(cost_detail) and detail_total==reported_direct_cost
+            inventory_reconciled=all(bool(item.get("conciliado")) for item in reconciliation_rows)
+            feed_cost_present=feed_quantity<=0 or feed_cost>0
+            fingerling_cost_present=seeded_fish<=0 or fingerling_cost>0
+        except (ValueError,TypeError,ArithmeticError):
+            reported_direct_cost=Decimal("0.00")
+            detail_matches_total=False
+            inventory_reconciled=False
+            feed_cost_present=False
+            fingerling_cost_present=False
+        manual_cost_conflict=manual_production_cost_by_cycle.get(code,Decimal("0.00"))>0
+        biofloc_costs_complete=bool(cost_detail) and reported_direct_cost>0 and detail_matches_total and inventory_reconciled and feed_cost_present and fingerling_cost_present and not manual_cost_conflict
+        if not cost_detail:
+            biofloc_costs_reason="BIOFLOC_COST_DETAIL_MISSING"
+        elif not detail_matches_total:
+            biofloc_costs_reason="BIOFLOC_COST_DETAIL_RECONCILIATION_MISMATCH"
+        elif not inventory_reconciled:
+            biofloc_costs_reason="BIOFLOC_INVENTORY_RECONCILIATION_PENDING"
+        elif not feed_cost_present:
+            biofloc_costs_reason="BIOFLOC_FEED_COST_MISSING"
+        elif not fingerling_cost_present:
+            biofloc_costs_reason="BIOFLOC_FINGERLING_COST_MISSING"
+        elif manual_cost_conflict:
+            biofloc_costs_reason="AQUACONTA_MANUAL_PRODUCTION_COST_REVIEW"
+        elif reported_direct_cost<=0:
+            biofloc_costs_reason="BIOFLOC_DIRECT_COST_NOT_RECORDED"
+        else:
+            biofloc_costs_reason=None
+
+        biofloc_cost_to_period=Decimal("0.00")
+        biofloc_cost_to_month=Decimal("0.00")
+        if biofloc_costs_complete:
+            period_end=date(year,month,calendar.monthrange(year,month)[1])
+            for detail_item in detail_rows:
+                try:
+                    detail_date=date.fromisoformat(str(detail_item.get("fecha",""))[:10])
+                    detail_amount=Decimal(str(detail_item.get("costo_total") or "0")).quantize(Decimal("0.01"))
+                except (ValueError,TypeError,ArithmeticError):
+                    biofloc_costs_complete=False
+                    biofloc_costs_reason="BIOFLOC_COST_DETAIL_INVALID_DATE_OR_AMOUNT"
+                    break
+                if detail_date<=period_end:
+                    biofloc_cost_to_period+=detail_amount
+                if detail_date.year==year and detail_date.month==month:
+                    biofloc_cost_to_month+=detail_amount
+        if biofloc_costs_complete:
+            accumulated["production_cost"]+=biofloc_cost_to_period
+            accumulated["operating_result"]-=biofloc_cost_to_period
+            monthly["production_cost"]+=biofloc_cost_to_month
+            monthly["operating_result"]-=biofloc_cost_to_month
         if projection:
             expected_revenue=projection["expected_harvest_kg"]*projection["expected_sale_price_kg"]
             # The configured harvest value represents total cycle revenue. Subtract
@@ -1627,8 +1697,10 @@ def cycle_financial_summary(
             "projected":projected,
             "biofloc_costs_complete":biofloc_costs_complete,
             "biofloc_costs_reason":biofloc_costs_reason,
-            "biofloc_direct_cost":str(biofloc_finances.get("gastos_directos_lote","0")),
-            "biofloc_unallocated_tank_cost":str(direct_cost.get("costos_estanque_no_asignados","0")),
+            "biofloc_direct_cost":str(reported_direct_cost),
+            "biofloc_cost_detail_reconciled":detail_matches_total,
+            "biofloc_cost_detail_rows":len(detail_rows),
+            "biofloc_unallocated_tank_cost":str(cost_detail.get("costos_estanque_no_asignados",direct_cost.get("costos_estanque_no_asignados","0"))),
         })
     return {"period":{"year":year,"month":month},"cycles":result,"count":len(result)}
 
