@@ -3778,9 +3778,12 @@ def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict
                     "grace_interest_pending":loan["grace_interest_pending"],
                     "start_date":loan["start_date"],
                 },paid_installments)
-                expected=next((row for row in expected_schedule if row["installment_number"]==request.installment_number),None)
-                if not expected:
-                    raise HTTPException(status_code=422,detail="La cuota indicada no está pendiente")
+                if not expected_schedule:
+                    raise HTTPException(status_code=422,detail="El préstamo no tiene cuotas pendientes")
+                next_installment=min(expected_schedule,key=lambda row:row["due_date"])
+                if request.installment_number!=next_installment["installment_number"]:
+                    raise HTTPException(status_code=422,detail="Debes registrar primero la cuota pendiente más antigua")
+                expected=next_installment
                 if principal_amount != Decimal(expected["principal_amount"]) or interest_amount != Decimal(expected["interest_amount"]) or grace_interest_amount != Decimal(expected["grace_interest_amount"]):
                     raise HTTPException(status_code=422,detail="Los valores no coinciden con el cronograma de la cuota seleccionada")
                 balance=quantized_money(loan["outstanding_balance"]-principal_amount)
