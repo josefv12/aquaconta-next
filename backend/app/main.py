@@ -3587,7 +3587,7 @@ def simple_finance_summary(
                 cursor.execute(
                     """SELECT
                          COALESCE(SUM(m.amount) FILTER (WHERE m.movement_type='INCOME' AND m.transaction_id IS NOT NULL),0)::numeric(18,2) AS cash_collections,
-                         COALESCE(SUM(m.amount) FILTER (WHERE m.movement_type='INCOME' AND m.transaction_id IS NULL AND m.description LIKE 'Desembolso de préstamo:%'),0)::numeric(18,2) AS cash_financing_inflows,
+                         COALESCE(SUM(m.amount) FILTER (WHERE m.movement_type='INCOME' AND m.transaction_id IS NULL AND m.description LIKE 'Desembolso de préstamo:%%'),0)::numeric(18,2) AS cash_financing_inflows,
                          COALESCE(SUM(m.amount) FILTER (WHERE m.movement_type='EXPENSE'),0)::numeric(18,2) AS cash_disbursements
                        FROM simple_cash_movements m
                        LEFT JOIN financial_transactions t
