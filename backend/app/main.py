@@ -3100,30 +3100,37 @@ def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict
                     raise HTTPException(status_code=422,detail="El pago supera los intereses de gracia pendientes")
                 if request.payment_date < add_calendar_months(loan["start_date"],loan["grace_period_months"]+1):
                     raise HTTPException(status_code=422,detail="La primera cuota vence después del período de gracia")
-                if request.installment_number is None:
-                    raise HTTPException(status_code=422,detail="Selecciona la cuota que deseas pagar")
-                if request.installment_number is not None:
-                    expected_schedule=build_loan_schedule({
-                        "principal_amount":loan["outstanding_balance"],
-                        "outstanding_balance":loan["outstanding_balance"],
-                        "annual_interest_rate":loan["annual_interest_rate"],
-                        "installments_count":loan["installments_count"],
-                        "grace_period_months":loan["grace_period_months"],
-                        "grace_interest_pending":loan["grace_interest_pending"],
-                        "start_date":loan["start_date"],
-                    })
-                    expected=next((row for row in expected_schedule if row["installment_number"]==request.installment_number),None)
-                    if not expected:
-                        raise HTTPException(status_code=422,detail="La cuota indicada no está pendiente")
-                    if principal_amount != Decimal(expected["principal_amount"]) or interest_amount != Decimal(expected["interest_amount"]) or grace_interest_amount != Decimal(expected["grace_interest_amount"]):
-                        raise HTTPException(status_code=422,detail="Los valores no coinciden con el cronograma de la cuota seleccionada")
+                cursor.execute(
+                    """SELECT installment_number FROM simple_loan_payments
+                       WHERE loan_id=%s AND installment_number IS NOT NULL""",
+                    (loan_id,),
+                )
+                paid_installments={int(row["installment_number"]) for row in cursor.fetchall()}
+                expected_schedule=build_loan_schedule({
+                    "principal_amount":loan["outstanding_balance"],
+                    "outstanding_balance":loan["outstanding_balance"],
+                    "annual_interest_rate":loan["annual_interest_rate"],
+                    "installments_count":loan["installments_count"],
+                    "grace_period_months":loan["grace_period_months"],
+                    "grace_interest_pending":loan["grace_interest_pending"],
+                    "start_date":loan["start_date"],
+                },paid_installments)
+                expected=next((row for row in expected_schedule if row["installment_number"]==request.installment_number),None)
+                if not expected:
+                    raise HTTPException(status_code=422,detail="La cuota indicada no está pendiente")
+                if principal_amount != Decimal(expected["principal_amount"]) or interest_amount != Decimal(expected["interest_amount"]) or grace_interest_amount != Decimal(expected["grace_interest_amount"]):
+                    raise HTTPException(status_code=422,detail="Los valores no coinciden con el cronograma de la cuota seleccionada")
                 balance=quantized_money(loan["outstanding_balance"]-principal_amount)
                 cursor.execute("UPDATE simple_loans SET outstanding_balance=%s,grace_interest_pending=%s,status=%s WHERE id=%s",
                                (balance,quantized_money(loan["grace_interest_pending"]-grace_interest_amount),"PAID" if balance==0 and loan["grace_interest_pending"]-grace_interest_amount==0 else "ACTIVE",loan_id))
                 cursor.execute(
-                    """INSERT INTO simple_loan_payments(loan_id,amount,principal_amount,interest_amount,payment_date,cash_location,description)
-                       VALUES (%s,%s,%s,%s,%s,%s,%s)""",
-                    (loan_id,total_amount,principal_amount,quantized_money(interest_amount+grace_interest_amount),request.payment_date,request.cash_location,request.description or "Pago de préstamo"),
+                    """INSERT INTO simple_loan_payments(
+                         loan_id,amount,principal_amount,interest_amount,grace_interest_amount,
+                         installment_number,payment_date,cash_location,description)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                    (loan_id,total_amount,principal_amount,interest_amount,grace_interest_amount,
+                     request.installment_number,request.payment_date,request.cash_location,
+                     request.description or "Pago de préstamo"),
                 )
                 if interest_amount + grace_interest_amount > 0:
                     cursor.execute(
