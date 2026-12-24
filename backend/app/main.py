@@ -1506,7 +1506,7 @@ def cycle_financial_summary(
                     JOIN expense_allocation_batches b ON b.id=a.batch_id
                     JOIN integration_source_records r ON r.id=b.source_record_id
                     WHERE b.business_id=%s AND b.status='POSTED'
-                      AND r.source_system='BIOFLOC_ERP' AND r.source_entity='expenses'
+                      AND r.source_system IN ('BIOFLOC_ERP','AQUACONTA') AND r.source_entity='expenses'
                       AND date_trunc('month',(r.payload->>'fecha')::date)::date<=%s
                     GROUP BY a.cycle_external_id,date_trunc('month',(r.payload->>'fecha')::date)::date
                     """,
@@ -1660,13 +1660,46 @@ def biofloc_expenses(identity:dict[str,str]=Depends(current_identity))->dict[str
                     FROM integration_source_records r
                     LEFT JOIN expense_allocation_batches b
                       ON b.source_record_id=r.id AND b.status='POSTED'
-                    WHERE r.business_id=%s AND r.source_system='BIOFLOC_ERP'
+                    WHERE r.business_id=%s
+                      AND r.source_system IN ('BIOFLOC_ERP','AQUACONTA')
                       AND r.source_entity='expenses'
                     ORDER BY (r.payload->>'fecha') DESC,r.source_external_id DESC
                     """,
                     (identity["business_id"],),
                 )
                 expenses=cursor.fetchall()
+                # General expenses entered directly in AquaConta are also eligible
+                # for cycle allocation. They are mirrored only when first allocated.
+                cursor.execute(
+                    """
+                    SELECT t.id::text AS source_external_id,
+                           jsonb_build_object(
+                             'fecha',t.transaction_date::text,
+                             'descripcion',t.description,
+                             'valor',t.amount::text,
+                             'proveedor',t.third_party_name,
+                             'lote_id',NULL,
+                             'estanque_id',NULLIF(t.tank_external_id,''),
+                             'origen','AQUACONTA'
+                           ) AS payload,
+                           t.created_at AS synced_at,
+                           b.id AS allocation_batch_id,b.status AS allocation_status,
+                           b.method AS allocation_method,b.total_amount
+                    FROM financial_transactions t
+                    LEFT JOIN integration_source_records r
+                      ON r.business_id=t.business_id AND r.source_system='AQUACONTA'
+                     AND r.source_entity='expenses' AND r.source_external_id=t.id::text
+                    LEFT JOIN expense_allocation_batches b
+                      ON b.source_record_id=r.id AND b.status='POSTED'
+                    WHERE t.business_id=%s AND t.transaction_type='EXPENSE'
+                      AND t.cycle_external_id IS NULL AND t.status<>'CANCELLED'
+                      AND r.id IS NULL
+                    ORDER BY t.transaction_date DESC,t.created_at DESC
+                    """,
+                    (identity["business_id"],),
+                )
+                expenses.extend(cursor.fetchall())
+                expenses.sort(key=lambda row: (str(row["payload"].get("fecha") or ""),str(row["source_external_id"])),reverse=True)
                 cursor.execute(
                     """
                     SELECT a.cycle_external_id,a.amount,a.percentage,b.source_record_id,
@@ -1715,7 +1748,7 @@ def allocate_biofloc_expense_equally(
                 cursor.execute(
                     """
                     SELECT id,payload FROM integration_source_records
-                    WHERE business_id=%s AND source_system='BIOFLOC_ERP'
+                    WHERE business_id=%s AND source_system IN ('BIOFLOC_ERP','AQUACONTA')
                       AND source_entity='expenses' AND source_external_id=%s
                     FOR UPDATE
                     """,
@@ -1723,7 +1756,41 @@ def allocate_biofloc_expense_equally(
                 )
                 source=cursor.fetchone()
                 if not source:
-                    raise HTTPException(status_code=404,detail="Biofloc expense not found; synchronize Biofloc first")
+                    cursor.execute(
+                        """
+                        SELECT id,transaction_date,description,amount,third_party_name,tank_external_id,
+                               cycle_external_id,status
+                        FROM financial_transactions
+                        WHERE business_id=%s AND id::text=%s AND transaction_type='EXPENSE'
+                        FOR UPDATE
+                        """,
+                        (identity["business_id"],source_external_id),
+                    )
+                    transaction=cursor.fetchone()
+                    if transaction and transaction["cycle_external_id"] is None and transaction["status"]!='CANCELLED':
+                        payload={
+                            "fecha":transaction["transaction_date"].isoformat(),
+                            "descripcion":transaction["description"],
+                            "valor":str(transaction["amount"]),
+                            "proveedor":transaction["third_party_name"],
+                            "lote_id":None,
+                            "estanque_id":transaction["tank_external_id"],
+                            "origen":"AQUACONTA",
+                        }
+                        cursor.execute(
+                            """
+                            INSERT INTO integration_source_records(
+                              business_id,source_system,source_entity,source_external_id,payload
+                            ) VALUES (%s,'AQUACONTA','expenses',%s,%s)
+                            ON CONFLICT (business_id,source_system,source_entity,source_external_id)
+                            DO UPDATE SET payload=EXCLUDED.payload,synced_at=now()
+                            RETURNING id,payload
+                            """,
+                            (identity["business_id"],source_external_id,Jsonb(payload)),
+                        )
+                        source=cursor.fetchone()
+                if not source:
+                    raise HTTPException(status_code=404,detail="Expense not found in AquaConta or Biofloc")
                 payload=source["payload"]
                 if payload.get("lote_id") is not None:
                     raise HTTPException(status_code=409,detail="This expense is already directly associated with a production cycle")
@@ -1813,7 +1880,7 @@ def adjust_biofloc_expense_allocation(
                 cursor.execute(
                     """
                     SELECT id,payload FROM integration_source_records
-                    WHERE business_id=%s AND source_system='BIOFLOC_ERP'
+                    WHERE business_id=%s AND source_system IN ('BIOFLOC_ERP','AQUACONTA')
                       AND source_entity='expenses' AND source_external_id=%s
                     FOR UPDATE
                     """,
@@ -1821,7 +1888,41 @@ def adjust_biofloc_expense_allocation(
                 )
                 source=cursor.fetchone()
                 if not source:
-                    raise HTTPException(status_code=404,detail="Biofloc expense not found; synchronize Biofloc first")
+                    cursor.execute(
+                        """
+                        SELECT id,transaction_date,description,amount,third_party_name,tank_external_id,
+                               cycle_external_id,status
+                        FROM financial_transactions
+                        WHERE business_id=%s AND id::text=%s AND transaction_type='EXPENSE'
+                        FOR UPDATE
+                        """,
+                        (identity["business_id"],source_external_id),
+                    )
+                    transaction=cursor.fetchone()
+                    if transaction and transaction["cycle_external_id"] is None and transaction["status"]!='CANCELLED':
+                        payload={
+                            "fecha":transaction["transaction_date"].isoformat(),
+                            "descripcion":transaction["description"],
+                            "valor":str(transaction["amount"]),
+                            "proveedor":transaction["third_party_name"],
+                            "lote_id":None,
+                            "estanque_id":transaction["tank_external_id"],
+                            "origen":"AQUACONTA",
+                        }
+                        cursor.execute(
+                            """
+                            INSERT INTO integration_source_records(
+                              business_id,source_system,source_entity,source_external_id,payload
+                            ) VALUES (%s,'AQUACONTA','expenses',%s,%s)
+                            ON CONFLICT (business_id,source_system,source_entity,source_external_id)
+                            DO UPDATE SET payload=EXCLUDED.payload,synced_at=now()
+                            RETURNING id,payload
+                            """,
+                            (identity["business_id"],source_external_id,Jsonb(payload)),
+                        )
+                        source=cursor.fetchone()
+                if not source:
+                    raise HTTPException(status_code=404,detail="Expense not found in AquaConta or Biofloc")
                 payload=source["payload"]
                 if payload.get("lote_id") is not None:
                     raise HTTPException(status_code=409,detail="A direct cycle cost cannot be redistributed")
@@ -2668,7 +2769,7 @@ def simple_finance_summary(
                        JOIN expense_allocation_batches b ON b.id=a.batch_id
                        JOIN integration_source_records r ON r.id=b.source_record_id
                        WHERE b.business_id=%s AND b.status='POSTED'
-                         AND r.source_system='BIOFLOC_ERP' AND r.source_entity='expenses'
+                         AND r.source_system IN ('BIOFLOC_ERP','AQUACONTA') AND r.source_entity='expenses'
                          AND (%s::date IS NULL OR date_trunc('month',(r.payload->>'fecha')::date)::date=%s::date)
                          AND (%s::text IS NULL OR a.cycle_external_id=%s)""",
                     (identity["business_id"],month_start,month_start,cycle_external_id,cycle_external_id),
