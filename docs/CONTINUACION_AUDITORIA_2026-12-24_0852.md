@@ -150,3 +150,10 @@ No se añadieron módulos tributarios ni legales. No se alteraron importes, pago
 4. No quedan saldos iniciales pendientes: caja y banco están configurados en cero desde 2026-10-14.
 
 No se cambiaron importes de movimientos ni el saldo pendiente del préstamo durante la conciliación. No se desplegó código de aplicación nuevo en Render en esta última corrección; se aplicó la migración de datos en Neon y CI valida la historia completa de migraciones.
+
+
+### Nota de conciliación del préstamo — importe real frente a cuota teórica
+- Pago registrado: COP 51.945; desglose persistido: COP 50.000 de capital y COP 1.945 de intereses; saldo de capital posterior: COP 50.000.
+- Con la tasa efectiva anual del 26% y dos cuotas fijas, la cuota matemática inicial teórica es aproximadamente COP 51.463,13. El pago histórico supera esa referencia en COP 481,87.
+- No se modificó el pago real ni el saldo del préstamo para forzar la igualdad. El registro bancario y el movimiento de efectivo respaldan COP 51.945.
+- Falta confirmar si la diferencia fue un abono extraordinario a capital o si COP 51.945 era el importe pactado de la primera cuota. Hasta aclararlo, se conserva el dato real y no se reescribe el cronograma histórico.
