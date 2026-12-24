@@ -821,3 +821,20 @@ def test_biofloc_sync_resolves_stable_source_identifiers(entity, payload, expect
 
 def test_biofloc_sync_rejects_inventory_without_product_identifier():
     assert main_module._biofloc_source_record_id("inventory_stock", {"codigo": "ALI-01"}) is None
+
+
+
+@pytest.mark.parametrize(
+    ("items", "existing_active_count"),
+    [
+        ([{"producto_id": 1, "stock_actual": 12}], 4),
+        ([], 0),
+    ],
+)
+def test_biofloc_inventory_snapshot_accepts_valid_or_initial_empty_snapshot(items, existing_active_count):
+    main_module._validate_biofloc_inventory_snapshot(items, existing_active_count)
+
+
+def test_biofloc_inventory_snapshot_rejects_empty_snapshot_when_active_records_exist():
+    with pytest.raises(ValueError, match="empty inventory snapshot"):
+        main_module._validate_biofloc_inventory_snapshot([], 3)
