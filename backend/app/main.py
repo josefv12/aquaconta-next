@@ -1715,8 +1715,8 @@ def cycle_financial_summary(
         result.append({
             "cycle_external_id":code,
             "lot":lot,
-            "accumulated":{**{key:str(value) for key,value in accumulated.items()},"allocated_shared_expenses":str(accumulated_allocated),"result_after_shared_allocations":str(accumulated["operating_result"]-accumulated_allocated),"result_complete":biofloc_costs_complete,"result_unavailable_reason":None if biofloc_costs_complete else biofloc_costs_reason or "BIOFLOC_COSTS_INCOMPLETE"},
-            "monthly":{**{key:str(value) for key,value in monthly.items()},"allocated_shared_expenses":str(monthly_allocated),"result_after_shared_allocations":str(monthly["operating_result"]-monthly_allocated),"result_complete":biofloc_costs_complete,"result_unavailable_reason":None if biofloc_costs_complete else biofloc_costs_reason or "BIOFLOC_COSTS_INCOMPLETE"},
+            "accumulated":{**{key:str(value) for key,value in accumulated.items()},"allocated_shared_expenses":str(accumulated_allocated),"result_after_shared_allocations":str(accumulated["operating_result"]-accumulated_allocated),"result_complete":biofloc_costs_complete,"result_unavailable_reason":None if biofloc_costs_complete else biofloc_costs_reason or "BIOFLOC_COSTS_INCOMPLETE","unassigned_production_cost":str(unassigned_production_cost)},
+            "monthly":{**{key:str(value) for key,value in monthly.items()},"allocated_shared_expenses":str(monthly_allocated),"result_after_shared_allocations":str(monthly["operating_result"]-monthly_allocated),"result_complete":biofloc_costs_complete,"result_unavailable_reason":None if biofloc_costs_complete else biofloc_costs_reason or "BIOFLOC_COSTS_INCOMPLETE","unassigned_production_cost":str(unassigned_production_cost)},
             "projected":projected,
             "biofloc_costs_complete":biofloc_costs_complete,
             "biofloc_costs_reason":biofloc_costs_reason,
