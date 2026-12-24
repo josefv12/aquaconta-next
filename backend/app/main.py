@@ -2773,6 +2773,7 @@ class SimpleLoanInput(BaseModel):
 
 class SimpleLoanPaymentInput(BaseModel):
     principal_amount: Decimal = Field(default=Decimal("0"), ge=0, description="Abono a capital")
+    installment_number: int | None = Field(default=None, ge=1, le=360)
     interest_amount: Decimal = Field(default=Decimal("0"), ge=0, description="Intereses corrientes pagados")
     grace_interest_amount: Decimal = Field(default=Decimal("0"), ge=0, description="Intereses diferidos de gracia pagados")
     payment_date: date
@@ -3088,7 +3089,7 @@ def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict
     try:
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
-                cursor.execute("SELECT id,outstanding_balance,status,description,grace_interest_pending,installments_count,grace_period_months,start_date FROM simple_loans WHERE id=%s AND business_id=%s FOR UPDATE",
+                cursor.execute("SELECT id,outstanding_balance,status,description,grace_interest_pending,installments_count,grace_period_months,start_date,annual_interest_rate FROM simple_loans WHERE id=%s AND business_id=%s FOR UPDATE",
                                (loan_id,identity["business_id"]))
                 loan=cursor.fetchone()
                 if not loan: raise HTTPException(status_code=404,detail="Préstamo no encontrado")
@@ -3101,6 +3102,22 @@ def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict
                     raise HTTPException(status_code=422,detail="El pago supera los intereses de gracia pendientes")
                 if request.payment_date < add_calendar_months(loan["start_date"],loan["grace_period_months"]+1):
                     raise HTTPException(status_code=422,detail="La primera cuota vence después del período de gracia")
+                if request.installment_number is not None:
+                    monthly_rate=loan_monthly_rate(Decimal(str(loan["annual_interest_rate"])))
+                    expected_schedule=build_loan_schedule({
+                        "principal_amount":loan["outstanding_balance"],
+                        "outstanding_balance":loan["outstanding_balance"],
+                        "annual_interest_rate":loan["annual_interest_rate"],
+                        "installments_count":loan["installments_count"],
+                        "grace_period_months":loan["grace_period_months"],
+                        "grace_interest_pending":loan["grace_interest_pending"],
+                        "start_date":loan["start_date"],
+                    })
+                    expected=next((row for row in expected_schedule if row["installment_number"]==request.installment_number),None)
+                    if not expected:
+                        raise HTTPException(status_code=422,detail="La cuota indicada no está pendiente")
+                    if principal_amount != Decimal(expected["principal_amount"]) or interest_amount != Decimal(expected["interest_amount"]) or grace_interest_amount != Decimal(expected["grace_interest_amount"]):
+                        raise HTTPException(status_code=422,detail="Los valores no coinciden con el cronograma de la cuota seleccionada")
                 balance=quantized_money(loan["outstanding_balance"]-principal_amount)
                 cursor.execute("UPDATE simple_loans SET outstanding_balance=%s,grace_interest_pending=%s,status=%s WHERE id=%s",
                                (balance,quantized_money(loan["grace_interest_pending"]-grace_interest_amount),"PAID" if balance==0 and loan["grace_interest_pending"]-grace_interest_amount==0 else "ACTIVE",loan_id))
