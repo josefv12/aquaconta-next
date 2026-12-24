@@ -619,7 +619,8 @@ function BioflocCyclesPage({token}:{token:string}){
       const [cycleRes,statusRes,financeRes,inventoryRes]=await Promise.all([
         fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/cycles",{headers}),
         fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/status",{headers}),
-        fetch(import.meta.env.VITE_API_URL+"/api/v1/cycles/financial-summary?year="+year+"&month="+month,{headers})
+        fetch(import.meta.env.VITE_API_URL+"/api/v1/cycles/financial-summary?year="+year+"&month="+month,{headers}),
+        fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/inventory",{headers})
       ]);
       if(!cycleRes.ok||!statusRes.ok||!financeRes.ok||!inventoryRes.ok)throw new Error("No fue posible consultar la integración de Biofloc.");
       const [cycleData,statusData,financeData,inventoryData]=await Promise.all([cycleRes.json(),statusRes.json(),financeRes.json(),inventoryRes.json()]);
