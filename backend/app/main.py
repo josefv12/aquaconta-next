@@ -3102,6 +3102,8 @@ def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict
                     raise HTTPException(status_code=422,detail="El pago supera los intereses de gracia pendientes")
                 if request.payment_date < add_calendar_months(loan["start_date"],loan["grace_period_months"]+1):
                     raise HTTPException(status_code=422,detail="La primera cuota vence después del período de gracia")
+                if request.installment_number is None:
+                    raise HTTPException(status_code=422,detail="Selecciona la cuota que deseas pagar")
                 if request.installment_number is not None:
                     expected_schedule=build_loan_schedule({
                         "principal_amount":loan["outstanding_balance"],
