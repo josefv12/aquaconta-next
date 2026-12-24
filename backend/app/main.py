@@ -3053,6 +3053,7 @@ def get_simple_loan_detail(loan_id: UUID,identity: dict[str,str] = Depends(curre
     except psycopg.Error as exc:
         raise HTTPException(status_code=503,detail="No fue posible consultar el detalle del préstamo") from exc
 
+    unpaid_grace_interest = Decimal(str(loan["grace_interest_pending"]))
     schedule=build_loan_schedule(loan) if loan["outstanding_balance"]>0 else []
     monthly_rate=loan_monthly_rate(Decimal(str(loan["annual_interest_rate"])))
     schedule_total=sum((Decimal(item["installment_amount"]) for item in schedule),Decimal("0"))
@@ -3061,7 +3062,7 @@ def get_simple_loan_detail(loan_id: UUID,identity: dict[str,str] = Depends(curre
         "loan":loan,"schedule":schedule,"payments":payments,
         "summary":{
             "principal_amount":str(loan["principal_amount"]),
-            "grace_interest_pending":str(loan["grace_interest_pending"]),
+            "grace_interest_pending":str(unpaid_grace_interest),
             "monthly_interest_rate":str(monthly_rate),
             "scheduled_total":str(schedule_total),
             "total_to_pay":str(total_to_pay),
