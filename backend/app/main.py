@@ -3724,6 +3724,13 @@ def get_simple_loan_detail(loan_id: UUID,identity: dict[str,str] = Depends(curre
     unpaid_grace_interest = Decimal(str(loan["grace_interest_pending"]))
     paid_installments={int(payment["installment_number"]) for payment in payments if payment["installment_number"] is not None}
     schedule=build_loan_schedule(loan,paid_installments)
+    today=datetime.now(ZoneInfo("America/Bogota")).date().isoformat()
+    overdue=[item for item in schedule if item["due_date"]<today]
+    due_dates=[item["due_date"] for item in schedule]
+    loan["next_due_date"]=min(due_dates) if due_dates else None
+    loan["overdue_installments_count"]=len(overdue)
+    loan["overdue_amount"]=str(sum((Decimal(item["installment_amount"]) for item in overdue),Decimal("0.00")).quantize(Decimal("0.01")))
+    loan["display_status"]="OVERDUE" if overdue and loan["status"]!="PAID" else loan["status"]
     monthly_rate=loan_monthly_rate(Decimal(str(loan["annual_interest_rate"])))
     schedule_total=sum((Decimal(item["installment_amount"]) for item in schedule),Decimal("0"))
     total_to_pay=(schedule_total + (Decimal(str(loan["grace_interest_pending"])) if not schedule else Decimal("0"))).quantize(Decimal("0.01"))
