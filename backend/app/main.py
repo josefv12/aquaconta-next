@@ -3103,7 +3103,6 @@ def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict
                 if request.payment_date < add_calendar_months(loan["start_date"],loan["grace_period_months"]+1):
                     raise HTTPException(status_code=422,detail="La primera cuota vence después del período de gracia")
                 if request.installment_number is not None:
-                    monthly_rate=loan_monthly_rate(Decimal(str(loan["annual_interest_rate"])))
                     expected_schedule=build_loan_schedule({
                         "principal_amount":loan["outstanding_balance"],
                         "outstanding_balance":loan["outstanding_balance"],
