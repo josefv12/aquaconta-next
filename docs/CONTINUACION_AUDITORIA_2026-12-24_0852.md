@@ -70,3 +70,42 @@ Se amplió `backend/tests/test_postgres_migrations.py` para ejecutar las 23 migr
 8. **Cierre:** no declarar AquaConta terminada hasta completar pruebas de negocio y sincronización de extremo a extremo.
 
 La sincronización automática por empresa sigue siendo el siguiente bloque crítico. No se activará hasta resolver el mapeo seguro de credenciales y tenants.
+
+
+## Actualización de cierre — 2026-12-24
+
+### Migración 0024: historial de cancelaciones
+- CI 278 terminó **success**: backend, pruebas PostgreSQL desde cero y frontend aprobados para el commit `750170e`.
+- Migración `0024_financial_transaction_cancellation_history` aplicada en Neon mediante transacción.
+- Neon verificado: última migración `0024`, 24 migraciones registradas.
+- `financial_transactions` ahora conserva `cancelled_at` y `cancelled_by`.
+- `audit_events_action_check` acepta `CANCELLED`, necesario para que el endpoint de cancelación pueda guardar el evento.
+- Los informes por fecha de corte incluyen operaciones canceladas después de la fecha consultada y excluyen las canceladas antes o en esa fecha.
+- En producción no había operaciones canceladas, por lo que no hubo registros históricos que reconstruir.
+
+### Sincronización Biofloc
+- Se agregó bloqueo asesor de PostgreSQL por empresa para impedir que dos snapshots concurrentes se marquen mutuamente registros como eliminados.
+- Los registros con tombstone se excluyen de los conteos de estado.
+- El frontend actualiza Biofloc automáticamente al abrir el módulo cuando la última sincronización tiene más de seis horas; si hay una ejecución activa reciente, espera. La acción manual permanece disponible.
+- Se añadió una ruta interna protegida y un script para un futuro servicio programado.
+- Se intentó crear un Render Cron en plan gratuito, pero Render rechazó el plan: los cron jobs requieren un plan pago. No se creó ningún servicio de pago ni se generó ningún cargo.
+- La sincronización automática de fondo, sin que nadie abra la aplicación, queda pendiente de aprobación de un plan pago o de otra infraestructura programada. El refresco automático al abrir el módulo sí está implementado.
+
+### Saldos iniciales
+- Se corrigió la regla de backend: permite configurar por primera vez el saldo inicial después de movimientos existentes si la fecha inicial es igual o anterior al primer movimiento.
+- Una vez configurado, no permite reescribir el saldo inicial si existen movimientos posteriores.
+- Los dos saldos iniciales reales continúan sin configurar; no se inventaron valores.
+- Con los movimientos existentes, sin saldo inicial adicional, los saldos calculados son: caja COP 50.000; banco COP 48.055. Son acumulados de movimientos registrados, no una confirmación del efectivo/banco real disponible.
+
+### Despliegues
+- API Render: deploy `dep-dcmic6tckfvc73f7ltog`, commit `750170e`, estado `live`.
+- Frontend Render: deploy `dep-dcmickjtqb8s738fhc6g`, commit `d81794f`, build en progreso al registrar esta actualización.
+- El frontend pasó su build de CI 279; el job backend de CI 279 seguía ejecutándose al actualizar este documento.
+
+### Pendientes que requieren una decisión o dato real
+1. Registrar los importes y fechas reales de apertura de caja y banco. El sistema permite hacerlo, pero esos valores no se pueden inferir de los movimientos históricos.
+2. Aprobar un plan pago de Render si se requiere sincronización Biofloc en segundo plano cada seis horas, incluso cuando nadie abra el sistema.
+3. Antes de habilitar varias empresas con conexiones Biofloc distintas, implementar credenciales y configuración por empresa. La ruta programada actual falla de forma segura si detecta más de una empresa propietaria activa.
+4. Ejecutar pruebas autenticadas completas en un entorno de staging con credenciales aisladas para pagos, préstamos, transferencias y reversos. No se hicieron escrituras de prueba en la información real de Neon.
+
+No se añadieron módulos tributarios ni legales. No se alteraron importes, pagos, préstamos ni movimientos de producción durante esta ronda.
