@@ -157,6 +157,7 @@ type AuthSession = {
   token_type: "bearer";
   user: { id: string; full_name: string; email: string; role: string };
   business: { id: string; name: string; currency: string; timezone: string };
+  businesses?: { id: string; name: string; role: string }[];
 };
 
 function AuthPage({ onAuthenticated }: { onAuthenticated: (session: AuthSession) => void }) {
@@ -169,6 +170,8 @@ function AuthPage({ onAuthenticated }: { onAuthenticated: (session: AuthSession)
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [setupAvailable, setSetupAvailable] = useState(false);
+  const [businessOptions, setBusinessOptions] = useState<{id:string;name:string;role:string}[]>([]);
+  const [selectedBusinessId, setSelectedBusinessId] = useState("");
 
   useEffect(() => {
     fetch(`${import.meta.env.VITE_API_URL}/api/v1/auth/setup-status`)
@@ -187,11 +190,20 @@ function AuthPage({ onAuthenticated }: { onAuthenticated: (session: AuthSession)
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(mode === "login"
-          ? { email, password }
+          ? { email, password, business_id: selectedBusinessId || undefined }
           : { email, password, full_name: fullName, business_name: businessName, bootstrap_token: bootstrapToken }),
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.detail ?? "No fue posible iniciar sesión.");
+      if (!response.ok) {
+        if (mode === "login" && response.status === 409 && data.detail?.code === "BUSINESS_SELECTION_REQUIRED") {
+          const options = Array.isArray(data.detail.businesses) ? data.detail.businesses : [];
+          setBusinessOptions(options);
+          setSelectedBusinessId(options[0]?.id ?? "");
+          return;
+        }
+        throw new Error(typeof data.detail === "string" ? data.detail : "No fue posible iniciar sesión.");
+      }
+      setBusinessOptions([]);
       onAuthenticated(data as AuthSession);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Error de conexión.");
@@ -215,10 +227,11 @@ function AuthPage({ onAuthenticated }: { onAuthenticated: (session: AuthSession)
             <label>Nombre del propietario<input value={fullName} onChange={e => setFullName(e.target.value)} placeholder="Nombre completo" minLength={2} maxLength={120} required /></label>
             <label>Clave inicial de configuración<input value={bootstrapToken} onChange={e => setBootstrapToken(e.target.value)} placeholder="Clave de configuración de un solo uso" minLength={20} required /></label>
           </>}
-          <label>Correo electrónico<input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="correo@empresa.com" autoComplete="email" required /></label>
+          <label>Correo electrónico<input type="email" value={email} onChange={e => { setEmail(e.target.value); setBusinessOptions([]); setSelectedBusinessId(""); }} placeholder="correo@empresa.com" autoComplete="email" required /></label>
           <label>Contraseña<input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder={mode === "setup" ? "Mínimo 12 caracteres" : "Tu contraseña"} minLength={mode === "setup" ? 12 : 1} maxLength={72} autoComplete={mode === "setup" ? "new-password" : "current-password"} required /></label>
+          {mode === "login" && businessOptions.length > 1 && <label>Empresa<select value={selectedBusinessId} onChange={e => setSelectedBusinessId(e.target.value)} required><option value="">Selecciona una empresa</option>{businessOptions.map(item => <option key={item.id} value={item.id}>{item.name} · {item.role}</option>)}</select></label>}
           {error && <div className="auth-error">{error}</div>}
-          <button className="auth-submit" type="submit" disabled={busy}>{busy ? "Procesando…" : mode === "login" ? "Iniciar sesión" : "Crear empresa y propietario"}</button>
+          <button className="auth-submit" type="submit" disabled={busy || (mode === "login" && businessOptions.length > 1 && !selectedBusinessId)}>{busy ? "Procesando…" : mode === "login" ? businessOptions.length > 1 ? "Ingresar a la empresa" : "Iniciar sesión" : "Crear empresa y propietario"}</button>
         </form>
         {setupAvailable && <button className="auth-switch" onClick={() => { setMode(mode === "login" ? "setup" : "login"); setError(""); }}>
           {mode === "login" ? "¿Primera vez? Configurar empresa" : "Ya tengo una cuenta · Iniciar sesión"}
@@ -1399,6 +1412,9 @@ function App() {
   const [session, setSession] = useState<AuthSession | null>(null);
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [databaseName, setDatabaseName] = useState<string>("");
+  const [businessMenuOpen, setBusinessMenuOpen] = useState(false);
+  const [businessSwitchError, setBusinessSwitchError] = useState("");
+  const [switchingBusiness, setSwitchingBusiness] = useState(false);
 
   useEffect(() => {
     const apiUrl = import.meta.env.VITE_API_URL;
@@ -1432,6 +1448,27 @@ function App() {
     window.localStorage.setItem("aquaconta_token", nextSession.access_token);
     setSession(nextSession);
     setToken(nextSession.access_token);
+  }
+
+  async function switchBusiness(businessId: string) {
+    setSwitchingBusiness(true);
+    setBusinessSwitchError("");
+    try {
+      const response = await fetch(`${import.meta.env.VITE_API_URL}/api/v1/auth/switch-business`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ business_id: businessId }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "No fue posible cambiar de empresa.");
+      handleAuthenticated(data as AuthSession);
+      setBusinessMenuOpen(false);
+      setActive("Resumen");
+    } catch (reason) {
+      setBusinessSwitchError(reason instanceof Error ? reason.message : "No fue posible cambiar de empresa.");
+    } finally {
+      setSwitchingBusiness(false);
+    }
   }
 
   function logout() {
@@ -1468,11 +1505,19 @@ function App() {
           <div className="brand-mark"><Fish size={21} strokeWidth={2.2} /></div>
           <div><strong>aqua<span>conta</span></strong><small>FINANZAS PISCÍCOLAS</small></div>
         </div>
-        <button className="business-switch">
-          <span className="business-avatar">{session.business.name.trim().split(/\\s+/).slice(0,2).map(x => x[0]).join("").toUpperCase()}</span>
-          <span className="business-copy"><strong>{session.business.name}</strong><small>Cuenta empresarial</small></span>
-          <ChevronDown size={15} />
-        </button>
+        <div className="business-switcher">
+          <button className="business-switch" onClick={() => setBusinessMenuOpen(open => !open)} aria-expanded={businessMenuOpen} disabled={(session.businesses?.length ?? 1) < 2}>
+            <span className="business-avatar">{session.business.name.trim().split(/\\s+/).slice(0,2).map(x => x[0]).join("").toUpperCase()}</span>
+            <span className="business-copy"><strong>{session.business.name}</strong><small>{(session.businesses?.length ?? 1) > 1 ? "Cambiar empresa" : "Cuenta empresarial"}</small></span>
+            {(session.businesses?.length ?? 1) > 1 && <ChevronDown size={15} />}
+          </button>
+          {businessMenuOpen && (session.businesses?.length ?? 0) > 1 && <div className="business-menu">
+            {session.businesses?.map(item => <button key={item.id} className={item.id === session.business.id ? "business-menu-item active" : "business-menu-item"} disabled={switchingBusiness || item.id === session.business.id} onClick={() => void switchBusiness(item.id)}>
+              <strong>{item.name}</strong><small>{item.role === "OWNER" ? "Propietario" : item.role}</small>
+            </button>)}
+            {businessSwitchError && <p className="business-switch-error">{businessSwitchError}</p>}
+          </div>}
+        </div>
         <nav>
           {navigation.map((group) => (
             <section className="nav-group" key={group.label}>
