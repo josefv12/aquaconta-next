@@ -2889,9 +2889,9 @@ def create_simple_cash_transfer(
                     """SELECT ( %s::numeric + COALESCE(SUM(CASE WHEN movement_type='INCOME' THEN amount
                                                                WHEN movement_type='EXPENSE' THEN -amount ELSE 0 END),0))::numeric(18,2) AS balance
                        FROM simple_cash_movements
-                       WHERE business_id=%s AND cash_location=%s
+                       WHERE business_id=%s AND cash_location=%s AND movement_date<=%s::date
                          AND (%s::boolean=FALSE OR movement_date>=%s::date)""",
-                    (source["opening_balance"],identity["business_id"],request.source,
+                    (source["opening_balance"],identity["business_id"],request.source,request.movement_date,
                      source["opening_balance_configured"],source["opening_date"]),
                 )
                 source_balance=cursor.fetchone()["balance"]
