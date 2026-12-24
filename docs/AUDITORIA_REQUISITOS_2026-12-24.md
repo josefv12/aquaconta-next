@@ -406,3 +406,59 @@ AquaConta no debe declararse terminada hasta que:
 - La tabla productiva actual en Neon conserva los registros de origen en `integration_source_records`; el detalle no se almacena en una tabla `cycle_costs` independiente. La última consulta encontró registros BIOFLOC_ERP de `lots`, `expense_categories`, `purchases` y `cycle_costs`.
 - Los gastos compartidos confirmados ya están conciliados: COP 30.000 + COP 100.000 + COP 50.000 = COP 180.000 asignados y POSTED al único ciclo activo de las fechas respectivas. La consulta previa de gastos productivos sin asignar devolvió cero movimientos y COP 0.
 - La revalidación no cierra el producto. Bloqueantes actuales: (1) publicar en Render el commit validado, (2) ejecutar sincronización autenticada posterior al despliegue y verificar `cost_detail` e importes conciliados, (3) cerrar balance/flujo/indicadores y ventas Biofloc con cobros, (4) pruebas E2E autenticadas, (5) respaldo y prueba de restauración, (6) resolver decisiones de negocio pendientes sin inferirlas, incluida la naturaleza del movimiento de COP 200.000 «capital de energia».
+
+
+---
+
+## Continuación de auditoría — 24/12/2026 (11:50 COT)
+
+### Cambios implementados en esta continuación
+
+- **Selección multiempresa en autenticación:** el login ya no toma silenciosamente la primera membresía. Si un usuario pertenece a varias empresas, exige seleccionar una.
+- **Cambio de empresa:** se añadió el endpoint autenticado `POST /api/v1/auth/switch-business`; `/auth/me` y el login devuelven las empresas a las que pertenece el usuario.
+- **Creación de empresa adicional:** se añadió `POST /api/v1/businesses`, restringido al propietario. Crea la empresa y la membresía OWNER dentro de la misma transacción y registra eventos de auditoría para ambas entidades.
+- **Traslados de caja/banco idempotentes:** ahora exigen `idempotency_key`, generan claves distintas y deterministas para las dos piernas del traslado, serializan reintentos concurrentes con advisory lock y devuelven el traslado existente si se repite la misma solicitud. Reutilizar la clave con datos distintos responde 409.
+- **Alcance de Biofloc por empresa:** la sincronización manual y programada quedan limitadas a una empresa. Se puede fijar `BIOFLOC_AQUACONTA_BUSINESS_ID`; si no se configura, el sistema solo permite la integración cuando existe una única empresa propietaria activa. Así se evita copiar el mismo ERP productivo a empresas distintas por usar credenciales globales.
+- **Corrección en Biofloc ERP:** el servicio de costos separa `biofloc_insumos` de `otros_costos_directos` para que el desglose no muestre dos veces los insumos Biofloc. El indicador de gastos del estanque no asignados ahora excluye los gastos ya vinculados a un lote. Commit `dcb9858cfded60b162f865133207dd14033fb41b`, despliegue Render LIVE.
+
+### Validación multiempresa y datos reales
+
+- Neon mantiene aplicadas las migraciones hasta `0028`; esta continuación no requiere una migración adicional.
+- En producción existe una empresa y una membresía propietaria. Por tanto, el aislamiento entre dos empresas no puede declararse probado con dos empresas reales de producción.
+- La migración smoke test de CI crea dos empresas de prueba y comprueba que referencias cruzadas entre empresas en documentos, préstamos, sincronizaciones y reversiones de caja sean rechazadas. También existen triggers de integridad de tenant para las tablas financieras críticas.
+- El nuevo flujo de selección/cambio/creación de empresa está implementado en código, pero aún necesita despliegue y prueba E2E autenticada con una segunda empresa real o de prueba.
+- La sincronización programada de Biofloc usa credenciales globales; por eso permanece deliberadamente cerrada para varias empresas si no se define `BIOFLOC_AQUACONTA_BUSINESS_ID`. La integración multiempresa con credenciales independientes por empresa todavía no existe.
+
+### Conciliación financiera consultada en Neon
+
+- Caja: **$50.000**.
+- Banco: **$48.055**.
+- Disponible combinado por movimientos: **$98.055**.
+- Hay una cuenta por cobrar parcial de $30.000 con $10.000 recibidos y $20.000 pendientes.
+- Hay mano de obra de $30.000 con $10.000 pagados y $20.000 pendientes.
+- El movimiento de **$200.000 «capital de energia»** permanece registrado como ingreso de otra categoría. No se reclasificó: falta confirmar si fue aporte de capital, ingreso operativo u otra naturaleza.
+- No hay comprobantes de partida doble POSTED en la base actual; por tanto, el motor de comprobantes no es la fuente de los saldos operativos y no debe presentarse como balance general completo.
+
+### Despliegue y CI al corte de esta revisión
+
+- La API de AquaConta está desplegada en el commit `f6a126a`; incluye la sincronización forzada de detalle de costos.
+- El despliegue web de ese commit falló por un error TypeScript en el nuevo selector multiempresa. Se corrigió en `030e9df`; falta que el CI y el build de Render validen esa corrección y los commits posteriores.
+- El CI del commit `f6a126a` tuvo backend exitoso, pero frontend fallido. No se debe marcar la versión multiempresa como desplegada hasta que el CI y ambos servicios estén LIVE en el mismo commit.
+- El último registro de sincronización anterior al despliegue nuevo seguía sin `cost_detail`. Falta abrir AquaConta con sesión autenticada y entrar a **Ciclos productivos** para disparar la sincronización forzada y comprobar que el detalle recibido concilie con inventario.
+
+### Respaldo y recuperación
+
+- El proyecto Neon está en el plan Free y tiene una ventana de recuperación PITR de **6 horas**.
+- No hay snapshots manuales ni calendario de snapshots configurado.
+- No se ha ejecutado una restauración de prueba. No se puede declarar probado el plan de recuperación.
+- La política de retención y el destino de respaldos externos siguen pendientes de aprobación; no se modificó la configuración de retención sin una decisión explícita.
+
+### Bloqueos que permanecen
+
+1. Validar el CI y desplegar API y web en el mismo commit corregido.
+2. Ejecutar la sincronización autenticada de Biofloc y comprobar `cost_detail`, detalle por categoría y conciliación con inventario.
+3. Confirmar la naturaleza del movimiento de $200.000 antes de reclasificarlo.
+4. Probar selección, cambio y creación de empresa con una segunda empresa sin mezclar datos.
+5. Definir credenciales Biofloc por empresa o fijar el negocio autorizado mediante `BIOFLOC_AQUACONTA_BUSINESS_ID`.
+6. Aprobar una política de respaldos y completar una restauración de prueba.
+7. Completar pruebas E2E autenticadas; el CI actual cubre pruebas backend, migraciones y compilación frontend, no un recorrido E2E de usuario completo.
