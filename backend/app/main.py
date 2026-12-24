@@ -1474,11 +1474,12 @@ def cycle_financial_summary(
                     FROM financial_transactions t
                     JOIN financial_categories c ON c.id=t.category_id
                     WHERE t.business_id=%s AND t.cycle_external_id IS NOT NULL
-                      AND t.status<>'CANCELLED' AND date_trunc('month',t.transaction_date)::date<=%s
+                      AND (t.status<>'CANCELLED' OR t.cancelled_at::date>=(%s::date + INTERVAL '1 month')::date)
+                      AND date_trunc('month',t.transaction_date)::date<=%s
                     GROUP BY t.cycle_external_id,date_trunc('month',t.transaction_date)::date
                     ORDER BY t.cycle_external_id,period_month
                     """,
-                    (identity["business_id"],period_month),
+                    (identity["business_id"],period_month,period_month),
                 )
                 financial_rows=cursor.fetchall()
                 cursor.execute(
@@ -2770,10 +2771,10 @@ def cancel_simple_finance_transaction(
                 }
                 cursor.execute(
                     """UPDATE financial_transactions
-                       SET status='CANCELLED',updated_at=now()
+                       SET status='CANCELLED',cancelled_at=now(),cancelled_by=%s,updated_at=now()
                        WHERE id=%s AND business_id=%s
-                       RETURNING id,status,updated_at""",
-                    (transaction_id, identity["business_id"]),
+                       RETURNING id,status,cancelled_at,cancelled_by,updated_at""",
+                    (identity["user_id"],transaction_id, identity["business_id"]),
                 )
                 updated = cursor.fetchone()
                 cursor.execute(
@@ -2991,11 +2992,12 @@ def simple_finance_summary(
                                AND m.movement_type='EXPENSE' AND m.movement_date<=%s::date
                            ),0) END ELSE 0 END),0) AS payable
                        FROM financial_transactions
-                       WHERE business_id=%s AND status<>'CANCELLED'
+                       WHERE business_id=%s
+                         AND (status<>'CANCELLED' OR (%s::date IS NOT NULL AND cancelled_at::date>%s::date))
                          AND (%s::date IS NULL OR transaction_date<=%s::date)
                          AND (%s::date IS NULL OR date_trunc('month',transaction_date)::date=%s::date)
                          AND (%s::text IS NULL OR cycle_external_id=%s)""",
-                    (as_of,as_of,as_of,as_of,identity["business_id"],as_of,as_of,
+                    (as_of,as_of,as_of,as_of,identity["business_id"],as_of,as_of,as_of,as_of,
                      month_start,month_start,cycle_external_id,cycle_external_id),
                 )
                 totals = cursor.fetchone()
@@ -3044,7 +3046,7 @@ def simple_finance_summary(
         "as_of": as_of.isoformat() if as_of else None,
         "historical_note": (
             "Los saldos de caja y las obligaciones se reconstruyen con movimientos fechados hasta el corte. "
-            "Las transacciones canceladas se excluyen según su estado actual porque el modelo aún no conserva la fecha de cancelación."
+            "Las cancelaciones se aplican desde su fecha efectiva registrada en el historial."
             if as_of else None
         ),
     }
