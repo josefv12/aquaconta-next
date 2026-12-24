@@ -900,6 +900,7 @@ def test_finance_trend_uses_one_query_and_returns_twelve_months(monkeypatch):
         calls.append((args, kwargs))
         return connection
 
+    monkeypatch.setattr(main_module, "database_url", lambda: "postgresql://test")
     monkeypatch.setattr(main_module.psycopg, "connect", fake_connect)
 
     result = main_module.simple_finance_trend(
