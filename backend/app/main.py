@@ -2920,16 +2920,16 @@ def loan_monthly_rate(annual_rate: Decimal) -> Decimal:
     return (Decimal("1") + annual_rate / Decimal("100")) ** (Decimal("1") / Decimal("12")) - Decimal("1")
 
 
-def build_loan_schedule(loan: dict[str, Any]) -> list[dict[str, Any]]:
-    """Build all unpaid contractual installments, preserving the original due dates."""
+def build_loan_schedule(loan: dict[str, Any], as_of: date | None = None) -> list[dict[str, Any]]:
+    """Build the original monthly schedule, including historical unpaid installments."""
     monthly_rate = loan_monthly_rate(Decimal(str(loan["annual_interest_rate"])))
     principal_balance = Decimal(str(loan["outstanding_balance"]))
     installments_count = int(loan["installments_count"])
     grace_months = int(loan["grace_period_months"])
     start = loan["start_date"]
     grace_interest_due = Decimal(str(loan.get("grace_interest_pending", "0"))).quantize(Decimal("0.01"))
-    today = date.today()
-    months_elapsed = max(0, (today.year-start.year)*12 + today.month-start.month - (1 if today.day < start.day else 0))
+    as_of = as_of or date.today()
+    months_elapsed = max(0, (as_of.year-start.year)*12 + as_of.month-start.month - (1 if as_of.day < start.day else 0))
     completed_periods = min(installments_count, max(0, months_elapsed - grace_months))
     remaining_periods = installments_count - completed_periods
     if remaining_periods == 0:
