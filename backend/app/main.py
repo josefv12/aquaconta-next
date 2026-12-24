@@ -2921,7 +2921,7 @@ def settle_simple_finance_transaction(
         with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
                 cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(uuid4())))
-                                # Serialize retries for this business/idempotency key before touching the balance.
+                # Serialize retries for this business/idempotency key before touching the balance.
                 cursor.execute(
                     "SELECT pg_advisory_xact_lock(hashtext(%s))",
                     (str(identity["business_id"]) + ":" + str(request.idempotency_key),),
