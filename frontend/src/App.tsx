@@ -568,7 +568,7 @@ type CycleFinancialView = {
 type BioflocCycle = {
   source_id:string;
   lot:{id:number;codigo:string;estanque_id:number;fecha_siembra:string;fecha_estimada_cosecha?:string;cantidad_sembrada:number;estado?:{nombre?:string};especie?:{nombre_comun?:string}};
-  costs:{finanzas?:{gastos_directos_lote?:string;ingresos_lote?:string;utilidad?:string|null};eficiencia?:{costo_alimentacion?:string|null;costo_por_kg?:string|null};productividad?:{peso_cosechado_kg?:string|null}}|null;
+  costs:{finanzas?:{gastos_directos_lote?:string;ingresos_lote?:string;utilidad?:string|null};eficiencia?:{costo_alimentacion?:string|null;costo_por_kg?:string|null};productividad?:{peso_cosechado_kg?:string|null};cost_detail?:{costo_directo_lote?:string;detalle?:unknown[];conciliacion_biofloc?:unknown[]}|null}|null;
   finance?:CycleFinancialView;
   synced_at:string;
 };
@@ -617,7 +617,8 @@ function BioflocCyclesPage({token}:{token:string}){
       const latest=statusData.runs?.[0] as BioflocSyncRun|undefined;
       const lastAttempt=latest?.finished_at??latest?.started_at;
       const ageMs=lastAttempt?Date.now()-new Date(lastAttempt).getTime():Number.POSITIVE_INFINITY;
-      const stale=!latest||(latest.status==="RUNNING"?ageMs>15*60*1000:ageMs>6*60*60*1000);
+      const costsMissing=nextCycles.length>0&&nextCycles.some(c=>!c.costs?.cost_detail);
+      const stale=costsMissing||!latest||(latest.status==="RUNNING"?ageMs>15*60*1000:ageMs>6*60*60*1000);
       if(allowAutoSync&&stale&&!syncing){
         setSyncing(true);
         setNotice("Actualizando automáticamente los datos de Biofloc…");
