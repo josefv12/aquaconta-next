@@ -3012,7 +3012,7 @@ def list_simple_cash_movements(
         with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
-                    """SELECT id,transaction_id,movement_type,cash_location,amount,movement_date,description
+                    """SELECT id,transaction_id,movement_type,cash_location,amount,movement_date,description,reversal_of_movement_id
                        FROM simple_cash_movements
                        WHERE business_id=%s
                          AND (%s::text IS NULL OR cash_location=%s)
