@@ -763,6 +763,9 @@ def test_finance_summary_exposes_cash_flow_separately_from_accrual_totals():
 
     source = inspect.getsource(simple_finance_summary)
     assert "AS cash_collections" in source
+    assert "AS cash_financing_inflows" in source
+    assert "m.transaction_id IS NOT NULL" in source
+    assert "m.description LIKE 'Desembolso de préstamo:%'" in source
     assert "AS cash_disbursements" in source
     assert 'totals["net_cash_flow"]' in source
     assert "date_trunc('month',m.movement_date)::date=%s::date" in source
