@@ -1,0 +1,336 @@
+# Auditoría exhaustiva de requisitos — AquaConta Next
+**Fecha:** 2026-12-24  
+**Repositorio:** `josefv12/aquaconta-next`  
+**Rama revisada:** `main`  
+**Commit de referencia:** `809151fdec76b280bd2f02103360c1fe4f013c70`  
+**Base de datos:** Neon PostgreSQL 17, proyecto `aquaconta-next`, rama principal `main`  
+**Despliegue revisado:** API Render `dep-dcmic6tckfvc73f7ltog`; web `dep-dcmickjtqb8s738fhc6g`
+
+## 1. Alcance y método
+
+Se comparó el documento de requisitos entregado por el propietario con:
+- Código del backend FastAPI y frontend React/TypeScript.
+- Rutas y formularios activos, componentes sin uso y navegación.
+- Las 25 migraciones PostgreSQL, restricciones, índices y triggers relevantes.
+- Datos de producción consultados en Neon en modo lectura.
+- Integración Biofloc ERP, su API y la última sincronización registrada.
+- Pruebas automatizadas, workflow CI, estado de Render, métricas y logs disponibles.
+- Configuración de proyecto Neon y ramas.
+
+**Límite de la auditoría:** no se ejecutaron flujos autenticados de extremo a extremo en staging ni pruebas de escritura en producción. No se pudo consultar la protección de la rama GitHub porque la API devolvió 403 por permisos. Las conclusiones distinguen el código inspeccionado de los comportamientos que no se pudieron probar en ejecución.
+
+## 2. Dictamen ejecutivo
+
+**AquaConta Next tiene una base técnica real y desplegada, pero todavía no cumple el SRS como producto financiero piscícola terminado.** Autenticación básica, movimientos, cobros/pagos parciales, caja/banco, préstamos, presupuestos, gastos compartidos, ciclos sincronizados y proyecciones por ciclo existen. CI está verde y los dos servicios de Render aparecen live.
+
+Sin embargo, hay brechas de severidad alta en el núcleo de negocio:
+1. Los costos productivos de Biofloc no se integran como costos financieros reconocidos por ciclo.
+2. La interfaz presenta resultados de ciclos aun cuando Biofloc declara que los costos están incompletos.
+3. Los estados financieros completos y los indicadores solicitados no están implementados en la interfaz activa.
+4. La bitácora de auditoría no cubre las tablas del modelo financiero simplificado que realmente usa la aplicación.
+5. No existe un flujo de cosecha/venta financiero completo.
+6. La relación entre movimientos, terceros y ciclos no tiene integridad suficiente.
+7. La integración carece de ejecución desatendida y de configuración de credenciales por empresa.
+8. Hay inconsistencias de asignación de gastos compartidos en los datos actuales.
+
+**Conclusión:** no recomiendo considerar el sistema listo para decisiones de rentabilidad por ciclo ni para operar como sistema financiero completo hasta resolver los hallazgos P0 y P1.
+
+## 3. Matriz de requisitos funcionales
+
+| Requisito | Estado | Evidencia y brecha |
+|---|---|---|
+| RF-01 Panel financiero general | Parcial | Muestra ingresos, egresos, dinero disponible y resultado. No muestra activos corrientes, deuda total, capital de trabajo, cuentas por cobrar/pagar, ciclos activos, costos acumulados ni rentabilidad consolidada. El gráfico mensual es un placeholder. |
+| RF-02 Gestión financiera por ciclo | Parcial / no confiable | Existe ficha por ciclo con acumulado, mes y proyección. Los resultados no incluyen automáticamente costos directos de Biofloc y no se oculta el resultado cuando el costo está incompleto. |
+| RF-03 Bitácora mensual | Parcial | Hay historial de ingresos/gastos y filtro por mes. No hay filtros completos por cuenta, tercero, categoría y ciclo en la interfaz activa. El dinero disponible que acompaña a un mes consultado es el saldo actual, no necesariamente el saldo al cierre de ese mes. |
+| RF-04 Ingresos, egresos y medios de pago | Parcial / bastante avanzado | Registra causación y cobros/pagos separados; admite pagos parciales; caja/banco y transferencias existen. No hay control de tercero normalizado ni ciclo validado. Las transferencias no tienen clave de idempotencia. |
+| RF-05 Cuentas por cobrar y pagar | Parcial | Se modelan como transacciones de ingreso/gasto con pendiente y pagos parciales. Fecha de vencimiento y tercero son opcionales, no hay antigüedad de cartera ni estado vencido. |
+| RF-06 Préstamos y deudas | Parcial | Capital, tasa E.A., número de cuotas, gracia diferida, cronograma y pago por cuota existen. No contempla los tipos de gracia solicitados (gracia total, solo capital, interés capitalizado); no presenta estado vencido y permite solicitar cuotas fuera de secuencia. |
+| RF-07 Costos productivos e integración Biofloc | No cumple completamente | Se sincronizan lotes, compras, ventas y snapshots analíticos. El costo directo informado no se integra al resultado financiero; el usuario queda obligado a registrar de nuevo costos para que afecten la rentabilidad. |
+| RF-08 Gastos generales y distribución | Parcial | Hay reparto igualitario y manual, con control de suma. Los datos actuales tienen una asignación reemplazada sin sucesor y un gasto compartido sin distribución publicada. |
+| RF-09 Cosechas y ventas | Parcial / insuficiente | Biofloc se consulta y se sincroniza la colección de ventas, pero no existe un flujo activo de venta en AquaConta con kg, precio/kg, comprador, pago parcial y saldo. Las ventas sincronizadas no se convierten en cartera/ingreso financiero. |
+| RF-10 Historial de ciclos | Parcial | Los lotes sincronizados se conservan y se muestran con su estado. Falta una ficha histórica completa con conciliación financiera y costos completos para cada ciclo. |
+| RF-11 Estados financieros | No cumple | La interfaz activa no ofrece balance general completo ni estado de flujo de efectivo por periodo. El informe activo es un resumen de ingresos/gastos y resultados por ciclo. |
+| RF-12 Indicadores financieros | No cumple | No se encontraron indicadores implementados de liquidez corriente, capital de trabajo, endeudamiento, márgenes, ROI del ciclo ni punto de equilibrio. Se muestra FCA desde Biofloc, pero no el conjunto financiero solicitado. |
+
+## 4. Matriz de módulos propuestos
+
+La navegación activa contiene 11 opciones: Resumen, Ciclos productivos, Movimientos, Cuentas por cobrar, Cuentas por pagar, Terceros, Gastos compartidos, Caja y bancos, Préstamos, Informes financieros y Presupuestos.
+
+| Módulo propuesto | Estado |
+|---|---|
+| Panel financiero general | Parcial |
+| Gestión de ciclos | Parcial |
+| Ingresos y egresos | Implementado en versión simplificada |
+| Caja y bancos | Implementado en versión simplificada |
+| Cuentas por cobrar | Parcial |
+| Cuentas por pagar | Parcial |
+| Deudas y préstamos | Parcial |
+| Costos productivos | Parcial; no integrados al resultado financiero |
+| Cosechas y ventas | No hay flujo financiero específico |
+| Estados financieros | No implementado en la interfaz activa |
+| Indicadores financieros | No implementado |
+| Historial de ciclos | Parcial, dentro de Ciclos productivos |
+| Usuarios y permisos | Autenticación y roles básicos; administración de usuarios no implementada |
+
+## 5. Hallazgos críticos (P0)
+
+### P0-01 — El costo directo de Biofloc no entra en el resultado financiero del ciclo
+
+**Archivos:** `backend/app/main.py`, funciones `_sync_biofloc_impl`, `cycle_financial_summary`; `frontend/src/App.tsx`, `BioflocCyclesPage` y `SimpleReportsPage`.
+
+La sincronización guarda un snapshot `cycle_costs` que contiene datos como alimentación, biometrías, mortalidades, FCA y finanzas. Sin embargo, `cycle_financial_summary` calcula `production_cost` desde `financial_transactions` y categorías de AquaConta, más asignaciones compartidas. El costo directo de Biofloc se extrae para mostrarlo y para determinar si el costo está completo, pero no se incorpora al cálculo de costos del ciclo.
+
+La interfaz dice expresamente que el costo directo de Biofloc es informativo y que no se suma a contabilidad hasta que se registre manualmente en AquaConta. Eso contradice RF-07 y el principio de no duplicar registros: el costo de alimento/insumos consumidos debe reconocerse desde la fuente productiva sin pedir una segunda captura manual.
+
+**Efecto:** un ciclo puede mostrar costos y resultado inferiores a los reales. El sistema todavía no puede contestar de forma confiable cuánto cuesta producir la tilapia.
+
+**Corrección de arquitectura recomendada:** implementar un puente de costos productivos con identificador de origen, versión/fecha de origen, lote, categoría, importe, estado de completitud e idempotencia. Reconocer el consumo como costo del ciclo sin volver a registrar el desembolso de compra como otro gasto. Separar claramente costo devengado de salida de efectivo.
+
+### P0-02 — La interfaz presenta resultados de ciclos incompletos como cifras normales
+
+**Archivos:** `backend/app/main.py`, `cycle_financial_summary`; `frontend/src/App.tsx`, `SimpleReportsPage` y `BioflocCyclesPage.financeCard`.
+
+El backend devuelve `result_complete=false` y `result_unavailable_reason` cuando Biofloc no tiene costos completos. La interfaz no usa ese indicador al pintar el resultado acumulado ni mensual: muestra el valor calculado con los registros que sí conoce, sin advertir claramente que faltan costos.
+
+En la proyección, el backend devuelve `projected_operating_result=null` cuando los costos están incompletos, pero `SimpleReportsPage` pasa ese valor por una función monetaria que convierte valores nulos/ausentes en cero. Si se guarda una proyección en esas condiciones, el usuario podría ver COP 0 como resultado proyectado en vez de “no disponible por costos incompletos”.
+
+**Corrección:** no mostrar utilidad/margen como cifra definitiva cuando `result_complete=false`. Mostrar “resultado incompleto” y la causa; distinguir cero real de dato desconocido.
+
+### P0-03 — El registro de auditoría no cubre el modelo financiero activo
+
+**Evidencia:** migración `database/migrations/0008_audit_trail.sql`; catálogo de triggers en Neon.
+
+La migración 0008 conecta `write_audit_event()` a tablas del modelo anterior: `third_parties`, `chart_accounts`, `cash_accounts`, `vouchers`, `financial_documents`, `payments`, `loans`, `budgets` y `expense_allocation_batches`.
+
+En Neon no hay triggers de auditoría para las tablas activas `financial_transactions`, `simple_cash_movements`, `simple_loans`, `simple_loan_payments` ni `simple_cash_accounts`. La cancelación de una transacción crea un evento manual, pero las inserciones y pagos normales no tienen esa cobertura.
+
+La consulta de producción encontró eventos de auditoría para cuentas contables, cuentas de caja del modelo anterior y lotes de asignación; no encontró eventos para transacciones financieras simplificadas ni movimientos de caja simplificados.
+
+**Efecto:** no se puede reconstruir de manera uniforme quién creó/cambió cada ingreso, gasto, pago, movimiento, préstamo o saldo inicial. Incumple RNF-06.
+
+**Corrección:** añadir auditoría append-only a las tablas activas, establecer `app.user_id` y `app.request_id` en cada transacción de escritura y probar actor, antes/después y reversión. La auditoría de los detalles de asignación también debe quedar trazada.
+
+### P0-04 — No están implementados el balance general ni los indicadores financieros requeridos
+
+La interfaz activa `SimpleReportsPage` muestra ingresos reconocidos, egresos reconocidos, gastos compartidos, resultado y dinero disponible. No muestra activos corrientes, inventario/otros activos, patrimonio, pasivos completos, capital de trabajo ni balance general. Tampoco hay indicadores de liquidez, endeudamiento, margen bruto/neto, rentabilidad sobre inversión o punto de equilibrio.
+
+Existen rutas y componentes del sistema contable anterior que calculan reportes desde comprobantes/partida doble, pero los componentes están marcados como no usados y la interfaz activa no consume esos reportes. No deben contarse como cumplimiento del SRS actual.
+
+**Corrección:** diseñar el motor financiero simplificado para soportar activos, pasivos, patrimonio, resultados y flujos, manteniendo la interfaz cotidiana y sin exponer códigos contables al usuario.
+
+## 6. Hallazgos altos (P1)
+
+### P1-01 — El módulo de ventas no cierra el ciclo entre cosecha, venta y cartera
+
+La sincronización solicita `/api/v1/ventas/` de Biofloc, pero la colección no aparece en los registros activos de la última sincronización. El código de AquaConta guarda las ventas sincronizadas, pero no las convierte en ingresos/cuentas por cobrar ni existe un formulario financiero con kilos, precio/kg, comprador, pago recibido y saldo pendiente.
+
+En la base consultada no hay registros de ventas importados. La interfaz de movimientos solo permite capturar un importe y una descripción genérica.
+
+### P1-02 — Gastos compartidos: anomalía histórica y distribución pendiente
+
+Estado leído en Neon:
+- Existe un gasto de energía de COP 50.000 del 2026-11-14 marcado como compartido, pero no tiene lote de asignación publicado.
+- Existe un lote de asignación de COP 100.000 vinculado a un gasto del 2026-11-02 que está marcado `is_shared_expense=false`. Ese lote pasó de POSTED a REPLACED y no tiene sucesor. No existe actualmente una asignación POSTED asociada a ese gasto.
+
+La consulta no permite determinar por qué se creó esa asignación histórica ni quién la reemplazó: los eventos de ese lote tienen `actor_user_id=NULL`.
+
+**Acción recomendada:** revisar el gasto de COP 50.000 y decidir su distribución; investigar el historial del lote de COP 100.000. No borrar la fila ni reconstruir la distribución sin confirmación. La aplicación debe impedir que un gasto no marcado como compartido sea distribuido.
+
+### P1-03 — Referencias a ciclos y terceros no normalizadas
+
+`financial_transactions` almacena `cycle_external_id`, `tank_external_id` y `third_party_name` como texto. El formulario permite escribir el código de ciclo manualmente. No hay validación contra el último snapshot de Biofloc ni una relación normalizada con `third_parties`.
+
+El módulo Terceros existe, pero el formulario activo de movimientos no selecciona un tercero registrado: guarda un nombre libre. Esto impide garantizar consistencia, agrupar cartera por cliente/proveedor y evitar variantes de escritura.
+
+**Corrección:** selector de ciclo desde los lotes sincronizados, validación backend, referencia estable al ciclo externo y relación con tercero registrado. Mantener el nombre histórico como snapshot si se requiere conservar el texto original.
+
+### P1-04 — Cuentas por cobrar/pagar carecen de vencimiento operativo
+
+El modelo tiene `due_date`, pero el formulario lo deja opcional y no hay estado OVERDUE, antigüedad de cartera ni alertas. En los seis movimientos financieros existentes, ninguno tiene vencimiento ni tercero asociado.
+
+**Corrección:** exigir vencimiento cuando la operación sea a crédito o permitir “sin vencimiento” de forma explícita; calcular vencido/no vencido sin alterar la fecha de origen y añadir reportes de antigüedad.
+
+### P1-05 — Préstamos: falta estado vencido, tipos de gracia y control de secuencia
+
+El modelo solo tiene una modalidad de gracia: no se paga durante la gracia y los intereses se difieren. No representa las modalidades solicitadas de gracia total, gracia de capital con intereses corrientes, interés acumulado o interés capitalizado. La tasa se captura como E.A.; no se modelan otras periodicidades.
+
+El cronograma actual del préstamo de herramienta deja una segunda cuota con vencimiento 2026-12-14. A fecha de auditoría 2026-12-24, esa cuota está vencida, pero el estado del préstamo continúa ACTIVE y la UI muestra “Activo”.
+
+El endpoint valida el importe exacto de la cuota seleccionada, pero no obliga a pagar la primera cuota pendiente antes de la siguiente. La interfaz permite pulsar pagar en cualquier cuota pendiente. Pagar fuera de orden puede cambiar el saldo y los intereses recalculados de forma no prevista.
+
+**Corrección:** estados derivados VENCIDO/AL DÍA/PAGADO; tipos de gracia explícitos; periodicidad; política documentada para abonos extraordinarios y pagos anticipados; validación de secuencia o tratamiento formal de prepago y reamortización.
+
+### P1-06 — Transferencias entre caja y banco no son idempotentes
+
+`POST /api/v1/finance/cash-transfers` inserta dos movimientos (salida y entrada), pero no recibe ni persiste una clave de idempotencia ni un identificador común de transferencia. Si se reintenta la solicitud por timeout o doble clic, puede duplicarse el traslado.
+
+Los movimientos se almacenan como INCOME/EXPENSE ordinarios y no tienen un `transfer_id` que los agrupe. Esto dificulta excluirlos de manera inequívoca de ingresos/gastos y de un futuro estado de flujo.
+
+**Corrección:** identificador de transferencia, clave idempotente, dos lados atómicos y exclusión explícita de ingresos/egresos operativos.
+
+### P1-07 — El resumen mensual muestra el saldo actual, no el saldo al cierre del mes
+
+`SimpleReportsPage` llama a `/api/v1/finance/summary?month=AAAA-MM` sin `as_of`. El endpoint filtra ingresos/gastos por mes, pero calcula caja/banco con todos los movimientos hasta ahora. Al consultar un mes histórico, “Dinero disponible” sigue siendo el saldo actual, no el saldo de cierre de ese mes.
+
+**Corrección:** definir claramente saldo actual versus saldo al cierre del periodo; para históricos enviar `as_of` como último día del mes seleccionado.
+
+### P1-08 — Sincronización Biofloc: ejecución desatendida y reintento
+
+No hay un Cron Job activo. El refresco automático ocurre al abrir Ciclos productivos cuando la última ejecución tiene más de seis horas. Render informa que ambos servicios están en plan Free, por lo que la ejecución desatendida requiere scheduler externo o infraestructura compatible.
+
+Además, el frontend calcula `stale` por antigüedad: una ejecución FAILED reciente no vuelve a intentarse hasta que transcurran seis horas. Un fallo debe permitir reintento controlado, con backoff y protección contra concurrencia.
+
+La configuración Biofloc se lee de variables globales (`BIOFLOC_API_URL`, usuario y contraseña). El endpoint programado falla de forma segura si detecta más de una empresa propietaria activa. No habilitar multiempresa con conexiones distintas hasta implementar credenciales por tenant.
+
+### P1-09 — El dashboard tiene controles sin acción y contenido fijo
+
+En `App.tsx`:
+- El selector de empresa no tiene `onClick`.
+- Configuración y Centro de ayuda son botones sin acción.
+- Buscar, Actividad y el filtro de fecha no ejecutan ninguna función.
+- El gráfico “Movimiento de dinero” es un placeholder, no una gráfica histórica.
+- La etiqueta “SIN MOVIMIENTOS REGISTRADOS” está escrita de forma fija, no depende de los datos.
+- El panel solo tiene cuatro métricas, por debajo de RF-01.
+
+**Corrección:** conectar los controles o retirarlos hasta que estén implementados; generar gráficas con datos reales; calcular estado del periodo dinámicamente.
+
+### P1-10 — Administración de usuarios y selección de empresa no implementadas
+
+La API tiene setup inicial, login y `/auth/me`; no se encontraron endpoints activos para crear usuarios, cambiar roles, desactivar usuarios, restablecer contraseña o administrar membresías. La base tiene una empresa, un usuario y un rol OWNER. El login elige una sola membresía (prioriza OWNER) y no hay selector funcional de empresa.
+
+La autenticación y validación de membresía existen; la administración funcional solicitada por RF-13 no está terminada.
+
+### P1-11 — Riesgo de recuperación y exposición de Neon
+
+Metadatos de Neon consultados:
+- `history_retention_seconds=21600` (6 horas).
+- Rama principal `main`: `protected=false`.
+- Lista de IP permitidas vacía; `block_public_connections=false`.
+- Proyecto bajo suscripción Free.
+
+No se encontró en el repositorio un procedimiento de backup/restauración ni evidencia de una prueba de restauración. No se debe asumir que el historial de seis horas sustituye una política de respaldo probada.
+
+**Corrección:** verificar la retención y recuperación disponibles en el plan, establecer respaldos exportables y pruebas periódicas de restore; restringir acceso de red cuando la topología lo permita; proteger la rama productiva.
+
+### P1-12 — Dos modelos financieros conviven en el mismo producto
+
+El backend conserva rutas y tablas del modelo contable anterior (comprobantes, plan de cuentas, documentos, pagos, cuentas y periodos contables) además de las rutas simplificadas que usa la interfaz activa. En frontend hay componentes antiguos marcados con `void`, mientras que la navegación activa utiliza `SimpleFinancePage`, `SimpleCashPage`, `SimpleLoansPage` y `SimpleReportsPage`.
+
+El modelo anterior no debe confundirse con cumplimiento de la interfaz simple. Mantener ambos modelos sin una política de deprecación crea riesgo de doble fuente de verdad, endpoints sobrantes y mantenimiento innecesario.
+
+**Corrección:** documentar el modelo activo, bloquear o deprecar rutas antiguas no utilizadas tras verificar que no tengan consumidores, y mantener solo las estructuras necesarias para datos históricos/migraciones.
+
+## 7. Estado de datos de producción consultados
+
+La consulta de solo lectura encontró:
+- 1 empresa, 1 usuario activo y 1 membresía OWNER.
+- 6 transacciones financieras simplificadas: 2 ingresos y 4 gastos.
+- 0 de esas 6 transacciones tiene ciclo asociado.
+- 0 tiene fecha de vencimiento y 0 tiene tercero asociado.
+- 7 movimientos de caja/banco.
+- Saldos configurados desde cero el 2026-10-14: caja COP 50.000 y banco COP 48.055.
+- 1 préstamo simplificado: capital original COP 100.000, capital pendiente COP 50.000, dos cuotas; la primera está registrada con COP 50.000 de capital y COP 1.945 de intereses.
+- 1 ciclo sincronizado desde Biofloc; su snapshot financiero indica `costos_completos=false`, `gastos_directos_lote=0.00` y motivo `COSTOS_INCOMPLETOS_SIN_PRORRATEOS`.
+- 3 compras sincronizadas; no hay registros activos de ventas en la última sincronización consultada.
+- 0 proyecciones guardadas.
+- 1 lote de asignación de gasto en estado REPLACED y sin sucesor; no hay lotes de asignación POSTED.
+- Las 25 migraciones están registradas en Neon.
+
+**Posible clasificación a confirmar:** existe un ingreso de COP 200.000 descrito como “capital de energia” y clasificado como “Otros ingresos”. Si representa aporte de capital del propietario y no ingreso operativo, está mal clasificado para el estado de resultados. No se modificó porque la descripción por sí sola no prueba la naturaleza de la operación.
+
+## 8. Requisitos no funcionales
+
+| Requisito | Estado | Observación |
+|---|---|---|
+| RNF-01 Autenticación | Parcial/implementado | Login JWT y validación de membresía por solicitud. |
+| RNF-02 Hash seguro de contraseñas | Implementado | Bcrypt con factor 12. |
+| RNF-03 Roles y permisos | Parcial | OWNER/ADMIN/ACCOUNTANT/VIEWER y protección de escritura; no hay administración de usuarios ni matriz de permisos en UI. |
+| RNF-04 PostgreSQL | Implementado | Neon PostgreSQL 17. |
+| RNF-05 Integridad financiera | Parcial | Hay constraints, idempotencia en cobros y reversos, triggers tenant. Faltan auditoría de modelo simple, idempotencia de transferencias y validaciones de ciclos. |
+| RNF-06 Trazabilidad | No cumple | Triggers de auditoría no cubren las tablas financieras activas. |
+| RNF-07 Responsive | Parcial | CSS responsive presente; no se ejecutó matriz de pruebas en dispositivos reales. |
+| RNF-08 Sincronización confiable | Parcial | Upsert, bloqueo asesor y tombstones; no hay scheduler, reintento temprano de FAILED ni credenciales por empresa. |
+| RNF-09 Copias y recuperación | No verificado / riesgo alto | Retención Neon reportada de 6h y sin restore drill documentado. |
+| RNF-10 Consultas históricas | Parcial | Hay filtros mensuales, reversos y cancelación con fecha efectiva; saldo histórico del informe mensual no se calcula al cierre de mes. |
+| RNF-11 Rendimiento | No verificado | No hay pruebas de carga. Las métricas HTTP de Render consultadas no devolvieron series suficientes para concluir rendimiento. |
+| RNF-12 Saldos consistentes | Parcial | Saldos actuales conciliados; `cash_location` es texto y no una FK a cuenta; transferencias no idempotentes. |
+
+## 9. Seguridad, infraestructura y pruebas
+
+### Aspectos positivos verificados
+- Passwords con bcrypt (12 rounds).
+- JWT HS256 con secreto obligatorio de al menos 48 caracteres y TTL predeterminado de 12 horas.
+- La API revalida usuario activo y membresía/rol en cada solicitud.
+- CORS limitado al dominio frontend de Render.
+- Nueve triggers de integridad multiempresa instalados.
+- Migraciones 0001–0025 aplicadas.
+- La sincronización Biofloc usa bloqueo asesor por empresa.
+- CI 290 terminó SUCCESS: backend, compilación Python, pruebas PostgreSQL y build frontend aprobados.
+- Los despliegues API y web aparecen LIVE y los eventos de deploy terminaron Succeeded.
+
+### Riesgos y vacíos
+- El token se guarda en `localStorage`; una vulnerabilidad XSS podría exponerlo. No se verificó CSP ni una política completa de cabeceras.
+- No se encontró limitación de intentos de login/rate limiting.
+- No hay endpoint de revocación de JWT ni recuperación/cambio de contraseña.
+- Neon no tiene allowlist de IP configurada y las conexiones públicas no están bloqueadas.
+- La rama Neon `main` no está protegida. La protección de GitHub no se pudo verificar por permisos.
+- No se encontró `package-lock.json`, `pnpm-lock.yaml` ni `yarn.lock`; CI ejecuta `npm install`, no `npm ci`.
+- El workflow ejecuta pruebas backend y build frontend, pero no pruebas de componentes frontend, Playwright/Cypress ni flujos HTTP E2E.
+- Hay 37 funciones de prueba en `test_simple_finance_models.py`, además de pruebas de autenticación, reglas contables y migraciones. Muchas pruebas del modelo simple validan modelos/reglas o inspeccionan código fuente; no sustituyen pruebas de API con PostgreSQL y usuario autenticado.
+- La consulta de logs de error/warning de Render en el intervalo disponible no devolvió filas; eso no equivale a una certificación de disponibilidad. Las métricas HTTP no aportaron series utilizables para un SLO.
+
+## 10. Plan de corrección recomendado
+
+### Fase 0 — Integridad y no mostrar resultados engañosos
+1. Bloquear presentación de utilidad/margen cuando costos Biofloc estén incompletos.
+2. Integrar costos consumidos desde Biofloc al motor financiero con trazabilidad e idempotencia, separando costo de consumo y salida de caja.
+3. Conciliar el gasto compartido de COP 50.000 y el lote histórico REPLACED de COP 100.000; corregir solo tras confirmar la operación.
+4. Añadir auditoría a todas las tablas del modelo financiero simplificado.
+5. Confirmar clasificación del ingreso de COP 200.000 descrito como “capital de energia”.
+
+### Fase 1 — Cerrar los flujos de negocio
+6. Construir venta/cosecha con kg, precio/kg, cliente, fecha, cobro y cartera; integrar las ventas Biofloc sin duplicar.
+7. Vincular transacciones a terceros registrados y ciclos seleccionados desde Biofloc.
+8. Implementar vencimientos, cartera por antigüedad y alertas.
+9. Completar préstamos: tipos de gracia, estados vencidos, prepago y orden de cuotas.
+10. Implementar estados financieros e indicadores.
+11. Completar panel general, gráficas y navegación; conectar o retirar controles inertes.
+12. Implementar administración de usuarios y roles.
+
+### Fase 2 — Integración y operación confiable
+13. Programador externo para sincronización desatendida.
+14. Reintentos seguros cuando una sincronización falla; comprobar completitud de cada colección antes de tombstones.
+15. Credenciales y configuración Biofloc por empresa antes de habilitar multiempresa real.
+16. Agregar identificador/idempotencia a transferencias.
+17. Validar las referencias a ciclos y cuentas desde backend y base de datos.
+
+### Fase 3 — Seguridad y calidad
+18. Política de backup/restore con prueba de restauración.
+19. Restringir acceso de Neon y proteger rama principal.
+20. Agregar lockfile, npm ci, auditoría de dependencias y análisis estático.
+21. Agregar pruebas de API, E2E autenticadas y pruebas financieras de extremo a extremo en staging.
+22. Ejecutar pruebas responsive, accesibilidad y carga.
+
+## 11. Qué se hizo durante esta auditoría
+
+- Lectura del repositorio y comparación con el SRS.
+- Consultas de solo lectura a Neon.
+- Inspección de triggers, constraints, índices y migraciones.
+- Inspección de la sincronización y endpoints de Biofloc ERP.
+- Revisión de workflow CI y despliegues Render.
+- Identificación y documentación de hallazgos.
+
+**No se hicieron escrituras en Neon ni cambios de lógica de aplicación.** El único cambio que debe realizarse al cerrar esta auditoría es guardar este informe en el repositorio. No se alteraron importes, pagos, asignaciones ni saldos de producción.
+
+## 12. Criterio de aceptación para declarar AquaConta terminada
+
+AquaConta no debe declararse terminada hasta que:
+- Costos productivos completos de Biofloc se integren una sola vez al ciclo y el sistema diferencie dato incompleto de cero.
+- Los resultados por ciclo se concilien con transacciones, gastos compartidos y costos directos.
+- Ventas, cartera y cobros se conecten sin duplicación.
+- Caja, bancos, préstamos y movimientos tengan auditoría e idempotencia donde corresponde.
+- Balance, flujo de efectivo e indicadores estén implementados y probados.
+- Usuarios, roles, seguridad, backups y recuperación estén operativos.
+- Los flujos críticos pasen pruebas E2E autenticadas en staging y el despliegue de producción se valide.
+
+**Dictamen final:** AquaConta Next es una base funcional en desarrollo, no un sistema financiero completo todavía. La prioridad no es agregar más pantallas: es cerrar el motor de costos, integridad, auditoría y resultados para que las cifras que muestra sean confiables.
