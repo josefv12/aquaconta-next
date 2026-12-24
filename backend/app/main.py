@@ -2921,7 +2921,7 @@ def loan_monthly_rate(annual_rate: Decimal) -> Decimal:
 
 
 def build_loan_schedule(loan: dict[str, Any]) -> list[dict[str, Any]]:
-    """Build unpaid installments from the current capital and remaining deferred grace interest."""
+    """Original fixed monthly installment count; grace interest is paid once, separately."""
     monthly_rate = loan_monthly_rate(Decimal(str(loan["annual_interest_rate"])))
     principal_balance = Decimal(str(loan["outstanding_balance"]))
     installments_count = int(loan["installments_count"])
@@ -2934,16 +2934,24 @@ def build_loan_schedule(loan: dict[str, Any]) -> list[dict[str, Any]]:
     else:
         fixed_installment = principal_balance / installments_count
     fixed_installment = fixed_installment.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    # Future schedule is based on remaining capital. A prior principal prepayment
+    # is reflected, but the original installment count is never silently extended.
     scheduled = []
     today = date.today()
     months_elapsed = max(0, (today.year-start.year)*12 + today.month-start.month - (1 if today.day < start.day else 0))
-    unpaid_count = max(0, installments_count - max(0, months_elapsed - grace_months))
-    for index in range(unpaid_count):
-        installment_number = installments_count - unpaid_count + index + 1
+    completed_periods = min(installments_count, max(0, months_elapsed - grace_months))
+    remaining_periods = installments_count - completed_periods
+    for index in range(remaining_periods):
+        installment_number = completed_periods + index + 1
         due = add_calendar_months(start, grace_months + installment_number)
         interest = (principal_balance * monthly_rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        capital = (fixed_installment - interest).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        if index == unpaid_count - 1 or capital > principal_balance:
+        if monthly_rate:
+            remaining_factor=(Decimal("1")+monthly_rate)**remaining_periods
+            current_payment=(principal_balance*monthly_rate*remaining_factor/(remaining_factor-Decimal("1"))).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
+        else:
+            current_payment=(principal_balance/remaining_periods).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
+        capital = (current_payment - interest).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if index == remaining_periods - 1 or capital > principal_balance:
             capital = principal_balance
         closing = max(Decimal("0"), principal_balance - capital).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         deferred_due = grace_interest_due if index == 0 else Decimal("0.00")
