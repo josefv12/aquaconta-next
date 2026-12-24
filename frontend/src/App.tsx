@@ -1307,7 +1307,7 @@ function SimpleReportsPage({token}:{token:string}){
         <div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Perspectiva</th><th>Ingresos</th><th>Costos de producción</th><th>Gastos operativos</th><th>Gastos compartidos</th><th>Resultado</th></tr></thead><tbody>
           <tr><td>Acumulado</td><td>{cop(cycle.accumulated?.income)}</td><td>{cop(cycle.accumulated?.production_cost)}</td><td>{cop(cycle.accumulated?.operating_expenses)}</td><td>{cop(cycle.accumulated?.allocated_shared_expenses)}</td><td>{cop(cycle.accumulated?.result_after_shared_allocations)}</td></tr>
           <tr><td>Mensual</td><td>{cop(cycle.monthly?.income)}</td><td>{cop(cycle.monthly?.production_cost)}</td><td>{cop(cycle.monthly?.operating_expenses)}</td><td>{cop(cycle.monthly?.allocated_shared_expenses)}</td><td>{cop(cycle.monthly?.result_after_shared_allocations)}</td></tr>
-          {cycle.projected&&<tr><td>Proyectado</td><td>{cop(cycle.projected?.expected_revenue)}</td><td>{cop(cycle.projected?.remaining_costs)}</td><td>—</td><td>Incluidos en acumulado</td><td>{cop(cycle.projected?.projected_operating_result)}</td></tr>}
+          {cycle.projected&&<tr><td>Proyección desde hoy</td><td>{cop(cycle.projected?.future_revenue)}</td><td>{cop(cycle.projected?.remaining_costs)}</td><td>—</td><td>Sin nuevas asignaciones estimadas</td><td>{cop(cycle.projected?.projected_operating_result)}</td></tr>}
         </tbody></table></div>
         <p className="template-footnote">Costo directo de Biofloc informativo: {cop(cycle.biofloc_direct_cost)}. No se suma al resultado financiero hasta que esté registrado como movimiento/costo en AquaConta.</p>
       </section>)}
