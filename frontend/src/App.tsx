@@ -1167,7 +1167,7 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false }: { token
     {showForm&&<section className="panel voucher-form-panel"><div className="panel-heading"><div><h2>Nuevo ingreso o gasto</h2><p>Los campos marcados son necesarios para guardar la operación.</p></div></div>
       <form onSubmit={save} className="voucher-form">
         <div className="form-grid">
-          <label>Tipo de movimiento<select value={type} disabled={!!filter} onChange={e=>setType(e.target.value as "INCOME"|"EXPENSE")}><option value="EXPENSE">Gasto</option><option value="INCOME">Ingreso</option></select></label>
+          <label>Tipo de movimiento<select value={type} disabled={!!filter} onChange={e=>{setType(e.target.value as "INCOME"|"EXPENSE");setQuantityKg("");setUnitPricePerKg("");setAmount("");}}><option value="EXPENSE">Gasto</option><option value="INCOME">Ingreso</option></select></label>
           <label>Concepto<select value={category} onChange={e=>{setCategory(e.target.value);setQuantityKg("");setUnitPricePerKg("");setAmount("");}} required>{categories.filter(c=>c.category_type===type).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
           <label className="document-description">Descripción<input value={description} onChange={e=>setDescription(e.target.value)} minLength={3} required placeholder="Ej. Compra de alimento del ciclo"/></label>
           <label>Valor total (COP)<input type="number" min="1" step="0.01" value={amount} onChange={e=>setAmount(e.target.value)} readOnly={isFishSale} required/>{isFishSale&&<small>Se calcula automáticamente con kilos × precio por kg.</small>}</label>
