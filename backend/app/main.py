@@ -1600,12 +1600,17 @@ def _sync_biofloc_impl(identity: dict[str, str]) -> dict[str, Any]:
             # Read-only inventory snapshot; Biofloc remains the inventory owner.
             inventory_stock=get_collection("/api/v1/productos/stock")
             cycle_costs=[]
+            cycle_costs_snapshot_complete=True
             for lot in lots:
                 lot_id=lot.get("id")
                 if lot_id is None:
+                    cycle_costs_snapshot_complete=False
                     continue
                 response=client.get(f"/api/v1/analisis/lotes/{lot_id}",headers=headers)
                 if response.status_code == 404:
+                    # A missing per-lot analysis is not proof that previously synced
+                    # financial data was deleted; preserve the last known snapshot.
+                    cycle_costs_snapshot_complete=False
                     continue
                 response.raise_for_status()
                 cycle_snapshot=response.json()
@@ -1678,6 +1683,8 @@ def _sync_biofloc_impl(identity: dict[str, str]) -> dict[str, Any]:
                 # Each entity collection is a complete snapshot. Mark absent records
                 # only after all source collections were fetched and upserted successfully.
                 for entity,_items in source_sets:
+                    if entity == "cycle_costs" and not cycle_costs_snapshot_complete:
+                        continue
                     cursor.execute(
                         """
                         UPDATE integration_source_records
