@@ -1526,7 +1526,6 @@ function App() {
     if (!token) { setMonthlyTrend([]); return; }
     let cancelled = false;
     const headers = { Authorization: `Bearer ${token}` };
-    const current = new Date();
     const periods = Array.from({length:12},(_,index)=>{
       const d = new Date(Date.UTC(reportYear, reportMonth - 1 - (11-index), 1));
       return { year:d.getUTCFullYear(), month:d.getUTCMonth()+1, label:new Intl.DateTimeFormat("es-CO",{month:"short",timeZone:"UTC"}).format(d) };
