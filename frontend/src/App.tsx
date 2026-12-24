@@ -413,10 +413,14 @@ function ThirdPartiesPage({ token }: { token: string }) {
       const response=await fetch(`${import.meta.env.VITE_API_URL}/api/v1/third-parties`,{headers:{Authorization:`Bearer ${token}`}});
       if(!response.ok)throw new Error("No fue posible cargar los terceros.");
       const data=await response.json();setRows(data.third_parties);
-    }catch(reason){setError(reason instanceof Error?reason.message:"Error de conexión.");}
+    }catch(reason){
+      const message=reason instanceof Error?reason.message:"Error de conexión.";
+      setError(message);
+      throw reason instanceof Error?reason:new Error(message);
+    }
     finally{setLoading(false);}
   }
-  useEffect(()=>{void load();},[token]);
+  useEffect(()=>{void load().catch(()=>{});},[token]);
   async function save(event:FormEvent<HTMLFormElement>){
     event.preventDefault();setSaving(true);setError("");
     try{
