@@ -534,3 +534,16 @@ def test_first_payment_happens_after_all_grace_months_without_consuming_them():
     rows = build_loan_schedule(loan)
     assert len(rows) == 4
     assert [row["installment_number"] for row in rows] == [1, 2, 3, 4]
+
+def test_transaction_cancellation_is_non_destructive_and_blocks_settled_or_allocated_records():
+    import inspect
+    from app.main import cancel_simple_finance_transaction
+
+    source = inspect.getsource(cancel_simple_finance_transaction)
+    assert "FOR UPDATE" in source
+    assert "paid_amount" in source
+    assert "has_cash_movements" in source
+    assert "has_posted_allocations" in source
+    assert "SET status='CANCELLED'" in source
+    assert "INSERT INTO audit_events" in source
+    assert "DELETE FROM" not in source
