@@ -2921,7 +2921,7 @@ def loan_monthly_rate(annual_rate: Decimal) -> Decimal:
 
 
 def build_loan_schedule(loan: dict[str, Any]) -> list[dict[str, Any]]:
-    """Fixed payment count. Grace interest is accrued separately and charged with installment one."""
+    """Build unpaid installments from the current capital and remaining deferred grace interest."""
     monthly_rate = loan_monthly_rate(Decimal(str(loan["annual_interest_rate"])))
     principal_balance = Decimal(str(loan["outstanding_balance"]))
     installments_count = int(loan["installments_count"])
@@ -2935,17 +2935,21 @@ def build_loan_schedule(loan: dict[str, Any]) -> list[dict[str, Any]]:
         fixed_installment = principal_balance / installments_count
     fixed_installment = fixed_installment.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     scheduled = []
-    for index in range(installments_count):
-        due = add_calendar_months(start, grace_months + index + 1)
+    today = date.today()
+    months_elapsed = max(0, (today.year-start.year)*12 + today.month-start.month - (1 if today.day < start.day else 0))
+    unpaid_count = max(0, installments_count - max(0, months_elapsed - grace_months))
+    for index in range(unpaid_count):
+        installment_number = installments_count - unpaid_count + index + 1
+        due = add_calendar_months(start, grace_months + installment_number)
         interest = (principal_balance * monthly_rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         capital = (fixed_installment - interest).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        if index == installments_count - 1 or capital > principal_balance:
+        if index == unpaid_count - 1 or capital > principal_balance:
             capital = principal_balance
         closing = max(Decimal("0"), principal_balance - capital).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         deferred_due = grace_interest_due if index == 0 else Decimal("0.00")
         amount = (capital + interest + deferred_due).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         scheduled.append({
-            "installment_number": index + 1,
+            "installment_number": installment_number,
             "due_date": due.isoformat(),
             "opening_balance": str(principal_balance.quantize(Decimal("0.01"))),
             "principal_amount": str(capital),
