@@ -1518,31 +1518,28 @@ function App() {
   useEffect(() => {
     if (!token) { setMonthlyTrend([]); return; }
     let cancelled = false;
-    const headers = { Authorization: `Bearer ${token}` };
-    const periods = Array.from({length:12},(_,index)=>{
-      const d = new Date(Date.UTC(reportYear, reportMonth - 1 - (11-index), 1));
-      return { year:d.getUTCFullYear(), month:d.getUTCMonth()+1, label:new Intl.DateTimeFormat("es-CO",{month:"short",timeZone:"UTC"}).format(d) };
-    });
-    (async()=>{
-      const rows:{label:string;income:number;expense:number}[]=[];
-      // Keep database concurrency bounded: Neon/Render starter instances cannot
-      // reliably serve twelve simultaneous independent summary connections.
-      for(let offset=0;offset<periods.length;offset+=2){
-        const batch=periods.slice(offset,offset+2);
-        const batchRows=await Promise.all(batch.map(async period=>{
-          const monthKey = `${period.year}-${String(period.month).padStart(2,"0")}`;
-          const endDay = new Date(Date.UTC(period.year,period.month,0)).getUTCDate();
-          const asOf = `${monthKey}-${String(endDay).padStart(2,"0")}`;
-          const response = await fetch(`${import.meta.env.VITE_API_URL}/api/v1/finance/summary?month=${monthKey}&as_of=${asOf}`,{headers});
-          if(!response.ok) throw new Error("No fue posible cargar el historial mensual.");
-          const payload = await response.json();
-          return {label:period.label,income:Number(payload.summary?.income_recognized??0),expense:Number(payload.summary?.expenses_recognized??0)};
-        }));
-        rows.push(...batchRows);
-      }
-      if(!cancelled)setMonthlyTrend(rows);
-    })().catch(()=>{if(!cancelled)setMonthlyTrend([]);});
-    return ()=>{cancelled=true;};
+    const endMonth = `${reportYear}-${String(reportMonth).padStart(2,"0")}`;
+    fetch(`${import.meta.env.VITE_API_URL}/api/v1/finance/trend?end_month=${endMonth}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then(async response => {
+        if (!response.ok) throw new Error("No fue posible cargar el historial mensual.");
+        return response.json() as Promise<{periods:{month:string;income:string;expense:string}[]}>;
+      })
+      .then(data => {
+        const rows = data.periods.map(period => {
+          const [year, month] = period.month.split("-").map(Number);
+          const monthDate = new Date(Date.UTC(year, month - 1, 1));
+          return {
+            label: new Intl.DateTimeFormat("es-CO", { month: "short", timeZone: "UTC" }).format(monthDate),
+            income: Number(period.income),
+            expense: Number(period.expense),
+          };
+        });
+        if (!cancelled) setMonthlyTrend(rows);
+      })
+      .catch(() => { if (!cancelled) setMonthlyTrend([]); });
+    return () => { cancelled = true; };
   }, [token, reportYear, reportMonth]);
 
   if (!session) return <AuthPage onAuthenticated={handleAuthenticated} />;
