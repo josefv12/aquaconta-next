@@ -3329,3 +3329,83 @@ def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict
                     (loan_id,total_amount,principal_amount,interest_amount,grace_interest_amount,
                      request.installment_number,request.payment_date,request.cash_location,
                      request.description or "Pago de préstamo"),
+                )
+                if interest_amount + grace_interest_amount > 0:
+                    cursor.execute(
+                        """SELECT id FROM financial_categories
+                           WHERE business_id=%s AND name='Intereses y financiación' AND category_type='EXPENSE' AND is_active=TRUE
+                           LIMIT 1""",
+                        (identity["business_id"],),
+                    )
+                    interest_category = cursor.fetchone()
+                    if not interest_category:
+                        cursor.execute(
+                            """INSERT INTO financial_categories(business_id,name,category_type,is_default)
+                               VALUES (%s,'Intereses y financiación','EXPENSE',TRUE) RETURNING id""",
+                            (identity["business_id"],),
+                        )
+                        interest_category = cursor.fetchone()
+                    cursor.execute(
+                        """INSERT INTO financial_transactions(
+                             business_id,category_id,transaction_type,description,amount,transaction_date,
+                             status,paid_amount,third_party_name)
+                           VALUES (%s,%s,'EXPENSE',%s,%s,%s,'PAID',%s,%s)""",
+                        (identity["business_id"],interest_category["id"],"Intereses del préstamo: "+loan["description"],
+                         quantized_money(interest_amount+grace_interest_amount),request.payment_date,quantized_money(interest_amount+grace_interest_amount),None),
+                    )
+                total_cash_outflow = total_amount
+                cursor.execute(
+                    """INSERT INTO simple_cash_movements(business_id,movement_type,cash_location,amount,movement_date,description)
+                       VALUES (%s,'EXPENSE',%s,%s,%s,%s)""",
+                    (identity["business_id"],request.cash_location,total_cash_outflow,request.payment_date,request.description or "Pago de préstamo (capital e intereses)"),
+                )
+    except HTTPException:
+        raise
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="No fue posible registrar el pago del préstamo") from exc
+    return {"outstanding_balance":str(balance),"grace_interest_pending":str(quantized_money(loan["grace_interest_pending"]-grace_interest_amount)),"status":"PAID" if balance==0 and loan["grace_interest_pending"]-grace_interest_amount==0 else "ACTIVE"}
+
+
+@app.get("/api/v1/finance/budgets/{budget_id}/performance",tags=["simple-finance"])
+def simple_budget_performance(budget_id: UUID,identity: dict[str,str] = Depends(current_identity)) -> dict[str,Any]:
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """SELECT b.name,b.year,c.name AS category_name,bl.month,bl.cycle_external_id,
+                              bl.amount AS budget_amount,
+                              (COALESCE(SUM(t.amount),0)+COALESCE(shared.allocated_amount,0))::numeric(18,2) AS actual_amount,
+                              (bl.amount-(COALESCE(SUM(t.amount),0)+COALESCE(shared.allocated_amount,0)))::numeric(18,2) AS remaining_amount
+                       FROM simple_budgets b JOIN simple_budget_lines bl ON bl.budget_id=b.id
+                       JOIN financial_categories c ON c.id=bl.category_id
+                       LEFT JOIN financial_transactions t ON t.business_id=b.business_id
+                         AND t.category_id=bl.category_id AND t.transaction_type='EXPENSE'
+                         AND t.status<>'CANCELLED' AND EXTRACT(YEAR FROM t.transaction_date)=b.year
+                         AND EXTRACT(MONTH FROM t.transaction_date)=bl.month
+                         AND (bl.cycle_external_id IS NULL OR t.cycle_external_id=bl.cycle_external_id)
+                       LEFT JOIN LATERAL (
+                         SELECT COALESCE(SUM(a.amount),0)::numeric(18,2) AS allocated_amount
+                         FROM expense_allocations a
+                         JOIN expense_allocation_batches batch ON batch.id=a.batch_id
+                         JOIN integration_source_records expense ON expense.id=batch.source_record_id
+                         JOIN financial_categories mapped_category
+                           ON mapped_category.business_id=batch.business_id
+                          AND lower(mapped_category.name)=lower(expense.payload->>'categoria')
+                         WHERE batch.business_id=b.business_id AND batch.status='POSTED'
+                           AND expense.source_system='AQUACONTA'
+                           AND expense.source_entity='expenses'
+                           AND mapped_category.id=bl.category_id
+                           AND EXTRACT(YEAR FROM (expense.payload->>'fecha')::date)=b.year
+                           AND EXTRACT(MONTH FROM (expense.payload->>'fecha')::date)=bl.month
+                           AND (bl.cycle_external_id IS NULL OR a.cycle_external_id=bl.cycle_external_id)
+                       ) shared ON TRUE
+                       WHERE b.id=%s AND b.business_id=%s
+                       GROUP BY b.name,b.year,c.name,bl.month,bl.cycle_external_id,bl.amount,shared.allocated_amount
+                       ORDER BY bl.month,c.name""",
+                    (budget_id,identity["business_id"]),
+                )
+                rows=cursor.fetchall()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="No fue posible calcular la ejecución del presupuesto") from exc
+    if not rows: raise HTTPException(status_code=404,detail="Presupuesto no encontrado o sin líneas")
+    return {"performance":rows}
