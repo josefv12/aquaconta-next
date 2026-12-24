@@ -1296,20 +1296,38 @@ def sync_biofloc(identity: dict[str, str] = Depends(current_identity)) -> dict[s
                         cursor.execute(
                             """
                             INSERT INTO integration_source_records(
-                              business_id,source_system,source_entity,source_external_id,payload,source_updated_at
+                              business_id,source_system,source_entity,source_external_id,payload,source_updated_at,
+                              last_seen_sync_run_id,source_deleted_at
                             )
-                            VALUES (%s,'BIOFLOC_ERP',%s,%s,%s,%s)
+                            VALUES (%s,'BIOFLOC_ERP',%s,%s,%s,%s,%s,NULL)
                             ON CONFLICT (business_id,source_system,source_entity,source_external_id)
                             DO UPDATE SET payload=EXCLUDED.payload,
                               source_updated_at=COALESCE(EXCLUDED.source_updated_at,integration_source_records.source_updated_at),
+                              last_seen_sync_run_id=EXCLUDED.last_seen_sync_run_id,
+                              source_deleted_at=NULL,
                               synced_at=now()
                             """,
                             (
                                 identity["business_id"],entity,str(source_id),Jsonb(payload),
-                                source_updated_at,
+                                source_updated_at,run_id,
                             ),
                         )
                         records_written+=1
+
+                # Each entity collection is a complete snapshot. Mark absent records
+                # only after all source collections were fetched and upserted successfully.
+                for entity,_items in source_sets:
+                    cursor.execute(
+                        """
+                        UPDATE integration_source_records
+                        SET source_deleted_at=now()
+                        WHERE business_id=%s AND source_system='BIOFLOC_ERP'
+                          AND source_entity=%s
+                          AND last_seen_sync_run_id IS DISTINCT FROM %s
+                          AND source_deleted_at IS NULL
+                        """,
+                        (identity["business_id"],entity,run_id),
+                    )
 
                 # AquaConta no importa ni distribuye gastos desde Biofloc.
                 # La sincronización conserva únicamente datos operativos y costos productivos.
@@ -1358,6 +1376,7 @@ def biofloc_cycles(identity: dict[str, str] = Depends(current_identity)) -> dict
                     FROM integration_source_records
                     WHERE business_id=%s AND source_system='BIOFLOC_ERP'
                       AND source_entity IN ('lots','cycle_costs')
+                      AND source_deleted_at IS NULL
                     ORDER BY source_entity,source_external_id
                     """,
                     (identity["business_id"],),
@@ -1402,6 +1421,7 @@ def cycle_financial_summary(
                     SELECT source_external_id,payload
                     FROM integration_source_records
                     WHERE business_id=%s AND source_system='BIOFLOC_ERP' AND source_entity='lots'
+                      AND source_deleted_at IS NULL
                     ORDER BY source_external_id
                     """,
                     (identity["business_id"],),
@@ -1444,6 +1464,7 @@ def cycle_financial_summary(
                     SELECT source_external_id,payload
                     FROM integration_source_records
                     WHERE business_id=%s AND source_system='BIOFLOC_ERP' AND source_entity='cycle_costs'
+                      AND source_deleted_at IS NULL
                     """,
                     (identity["business_id"],),
                 )
