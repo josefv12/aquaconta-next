@@ -401,6 +401,19 @@ def test_cycle_summary_allocation_cutoff_includes_entire_selected_month():
     assert "AND (r.payload->>'fecha')::date<=%s" not in source
 
 
+def test_simple_finance_summary_supports_historical_cutoff_without_current_paid_amounts():
+    import inspect
+    from app.main import simple_finance_summary
+
+    source=inspect.getsource(simple_finance_summary)
+    assert "as_of: date | None = None" in source
+    assert "m.movement_date<=%s::date" in source
+    assert "a.opening_date<=%s::date" in source
+    assert "opening_balance_configured=TRUE" in source
+    assert "fecha')::date<=%s::date" in source
+    assert "no conserva la fecha de cancelación" in source
+
+
 def test_write_permissions_reject_read_only_roles():
     with pytest.raises(HTTPException) as error:
         require_write_role({"role": "VIEWER"})
