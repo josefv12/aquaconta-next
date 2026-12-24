@@ -1537,7 +1537,7 @@ function App() {
             {(session.businesses?.length ?? 1) > 1 || session.user.role === "OWNER" ? <ChevronDown size={15} /> : null}
           </button>
           {businessMenuOpen && (session.user.role === "OWNER" || (session.businesses?.length ?? 0) > 1) && <div className="business-menu">
-            {session.businesses?.length > 1 && session.businesses.map(item => <button key={item.id} className={item.id === session.business.id ? "business-menu-item active" : "business-menu-item"} disabled={switchingBusiness || item.id === session.business.id} onClick={() => void switchBusiness(item.id)}>
+            {(session.businesses?.length ?? 0) > 1 && session.businesses?.map(item => <button key={item.id} className={item.id === session.business.id ? "business-menu-item active" : "business-menu-item"} disabled={switchingBusiness || item.id === session.business.id} onClick={() => void switchBusiness(item.id)}>
               <strong>{item.name}</strong><small>{item.role === "OWNER" ? "Propietario" : item.role}</small>
             </button>)}
             {session.user.role === "OWNER" && <form className="business-create-form" onSubmit={createBusiness}>
