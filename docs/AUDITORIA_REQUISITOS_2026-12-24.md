@@ -284,8 +284,8 @@ La consulta de solo lectura encontró:
 ### Fase 0 — Integridad y no mostrar resultados engañosos
 1. Bloquear presentación de utilidad/margen cuando costos Biofloc estén incompletos.
 2. Integrar costos consumidos desde Biofloc al motor financiero con trazabilidad e idempotencia, separando costo de consumo y salida de caja.
-3. Conciliar el gasto compartido de COP 50.000 y el lote histórico REPLACED de COP 100.000; corregir solo tras confirmar la operación.
-4. Añadir auditoría a todas las tablas del modelo financiero simplificado.
+3. Conciliar el gasto compartido de COP 50.000 y conservar sin reactivar el lote histórico REPLACED de COP 100.000.
+4. Añadir auditoría a todas las tablas del modelo financiero simplificado y a los detalles de distribución.
 5. Confirmar clasificación del ingreso de COP 200.000 descrito como “capital de energia”.
 
 ### Fase 1 — Cerrar los flujos de negocio
@@ -320,7 +320,7 @@ La consulta de solo lectura encontró:
 - Revisión de workflow CI y despliegues Render.
 - Identificación y documentación de hallazgos.
 
-**No se hicieron escrituras en Neon ni cambios de lógica de aplicación.** Este informe quedó guardado en el repositorio. No se alteraron importes, pagos, asignaciones ni saldos de producción.
+Durante la auditoría inicial no se hicieron escrituras en Neon. En la fase de ejecución posterior sí se aplicaron migraciones de auditoría y se registró una distribución de gasto compartido documentada en el apartado 13. No se modificaron importes originales, pagos, saldos iniciales ni movimientos de caja.
 
 ## 12. Criterio de aceptación para declarar AquaConta terminada
 
@@ -334,3 +334,38 @@ AquaConta no debe declararse terminada hasta que:
 - Los flujos críticos pasen pruebas E2E autenticadas en staging y el despliegue de producción se valide.
 
 **Dictamen final:** AquaConta Next es una base funcional en desarrollo, no un sistema financiero completo todavía. La prioridad no es agregar más pantallas: es cerrar el motor de costos, integridad, auditoría y resultados para que las cifras que muestra sean confiables.
+
+
+## 13. Ejecución de correcciones — 24 de diciembre de 2026
+
+### 13.1 Correcciones aplicadas y verificadas en Neon
+- Migración `0026_simple_finance_audit_coverage` aplicada: triggers de auditoría en `financial_transactions`, `simple_cash_movements`, `simple_cash_accounts`, `simple_loans` y `simple_loan_payments`.
+- Migración `0027_expense_allocation_detail_audit` aplicada: auditoría también sobre `expense_allocations`, resolviendo el negocio mediante el lote de distribución.
+- Las operaciones simplificadas principales establecen `app.user_id` y `app.request_id`; la reversión de movimientos también conserva contexto de actor.
+- La interfaz distingue «Resultado de movimientos registrados» de rentabilidad productiva y muestra «Pendiente» cuando el costo del ciclo no está completo.
+- El gasto compartido `pago energia` de COP 50.000 (14/11/2026) quedó distribuido y contabilizado como asignación: 100% al ciclo `LT-0000-20261014`, único ciclo activo en la fecha del gasto. Se conservó el movimiento original y se generó trazabilidad de INSERT/UPDATE del lote y del detalle.
+- El lote anterior de COP 100.000 para `pago recibo` sigue `REPLACED`; la transacción ya no está marcada como compartida. No se reactivó ni se duplicó.
+
+### 13.2 Integración de costo consumido Biofloc
+- Se identificó que AquaConta consultaba el endpoint analítico de Biofloc, pero no consultaba el endpoint dedicado `/api/v1/lotes/{id}/costos`. Se actualizó la sincronización para traer ambos y conservar el detalle de consumo.
+- El motor financiero ahora valida que la suma del detalle coincida con `costo_directo_lote`, que las conciliaciones de inventario estén en cero, que alimento y alevinos tengan costo y que no existan costos manuales de producción potencialmente duplicados en AquaConta.
+- Solo si las comprobaciones pasan se suma el costo Biofloc al acumulado y al mes correspondiente. La salida de caja no se inventa: el consumo se reconoce como costo productivo, separado del pago de compras.
+- Consulta directa de la base Biofloc de producción para el lote 2:
+  - Alimento consumido: COP 402.286,50 (114,939 kg).
+  - Alevinos: COP 330.000,00.
+  - Insumos Biofloc: COP 404.551,40.
+  - Otros costos directos registrados: COP 0,00.
+  - Costo directo calculado: COP 1.136.837,90.
+  - Octubre: COP 449.465,50; noviembre: COP 285.421,20; diciembre: COP 401.951,20.
+  - Conciliación de consumos Biofloc: bicarbonato 20,9400; melaza 151,2500; probiótico 0,3957; sal marina 29,6900. Las salidas de inventario coinciden con las aplicaciones (diferencia 0,0000 en los cuatro productos).
+- Estos importes provienen de consumo/salidas de inventario, no del total de compras. La nueva lógica aún requiere CI, despliegue y una sincronización real posterior para confirmar que el snapshot llega a AquaConta y que el resultado se calcula con la respuesta del endpoint.
+
+### 13.3 Estado de validación y pendientes
+- Los builds frontend de las ejecuciones observadas terminaron correctamente.
+- Se detectó un error de indentación en el contexto de auditoría de las rutas financieras; fue corregido en el commit `b1b937822fa8b0b072d15e4ae35c8639e8fcfecb`. La ejecución CI correspondiente estaba pendiente al actualizar este informe; no se declara aprobada hasta ver el resultado.
+- Las últimas versiones de API y web aún no se habían confirmado como desplegadas en Render en el momento de esta actualización.
+- Ventas/cartera siguen pendientes de un flujo que solicite modalidad contado o crédito, vencimiento cuando corresponda y conciliación de recaudos. Biofloc tenía 0 ventas sincronizadas al momento de la consulta.
+- No se reclasificó el ingreso de COP 200.000 «capital de energia»: falta confirmar si fue aporte de capital o ingreso operativo.
+- Los estados financieros completos, indicadores, vencimientos/antigüedad, idempotencia de traslados, administración de usuarios, backups/restore y pruebas E2E siguen pendientes.
+
+**Estado de esta ejecución:** se corrigió la protección de resultados incompletos, se amplió la auditoría, se distribuyó el gasto compartido confirmado y se incorporó la fuente de costos consumidos. AquaConta todavía no se declara terminado: falta validar la nueva sincronización en producción y cerrar los flujos financieros y pruebas enumerados.
