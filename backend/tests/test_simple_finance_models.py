@@ -755,3 +755,39 @@ def test_reconciled_legacy_first_loan_payment_leaves_only_second_installment():
     assert schedule[0]["due_date"] == "2026-12-14"
     assert schedule[0]["opening_balance"] == "50000.00"
     assert schedule[0]["closing_balance"] == "0.00"
+
+
+def test_finance_summary_exposes_cash_flow_separately_from_accrual_totals():
+    import inspect
+    from app.main import simple_finance_summary
+
+    source = inspect.getsource(simple_finance_summary)
+    assert "AS cash_collections" in source
+    assert "AS cash_disbursements" in source
+    assert 'totals["net_cash_flow"]' in source
+    assert "m.movement_date<=%s::date" not in source  # date predicates remain parameterized
+    assert "date_trunc('month',m.movement_date)::date=%s::date" in source
+    assert "m.movement_type IN ('INCOME','EXPENSE')" in source
+
+
+def test_loan_schedule_reconciles_principal_and_interest_for_every_installment():
+    loan = {
+        "principal_amount": Decimal("100000.00"),
+        "outstanding_balance": Decimal("100000.00"),
+        "annual_interest_rate": Decimal("26"),
+        "installments_count": 2,
+        "grace_period_months": 0,
+        "grace_interest_pending": Decimal("0"),
+        "start_date": date(2026, 10, 14),
+    }
+
+    schedule = build_loan_schedule(loan)
+    assert len(schedule) == 2
+    assert sum(Decimal(row["principal_amount"]) for row in schedule) == Decimal("100000.00")
+    assert all(
+        Decimal(row["installment_amount"])
+        == Decimal(row["principal_amount"]) + Decimal(row["interest_amount"])
+        + Decimal(row["grace_interest_amount"])
+        for row in schedule
+    )
+    assert Decimal(schedule[-1]["closing_balance"]) == Decimal("0.00")
