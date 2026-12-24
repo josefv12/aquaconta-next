@@ -78,3 +78,29 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
         ).fetchone()
         assert unique_reversal_index is not None
         assert "UNIQUE" in unique_reversal_index[0]
+
+        business_a = connection.execute(
+            "INSERT INTO businesses(name) VALUES ('Tenant A test') RETURNING id"
+        ).fetchone()[0]
+        business_b = connection.execute(
+            "INSERT INTO businesses(name) VALUES ('Tenant B test') RETURNING id"
+        ).fetchone()[0]
+        foreign_party = connection.execute(
+            """
+            INSERT INTO third_parties(business_id,party_type,legal_name)
+            VALUES (%s,'CUSTOMER','Foreign tenant test')
+            RETURNING id
+            """,
+            (business_b,),
+        ).fetchone()[0]
+        with pytest.raises(psycopg.errors.RaiseException):
+            with connection.transaction():
+                connection.execute(
+                    """
+                    INSERT INTO financial_documents(
+                      business_id,document_type,third_party_id,issue_date,description,
+                      original_amount,balance_amount
+                    ) VALUES (%s,'RECEIVABLE',%s,'2026-12-24','Tenant isolation test',100,100)
+                    """,
+                    (business_a,foreign_party),
+                )
