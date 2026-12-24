@@ -2921,25 +2921,20 @@ def loan_monthly_rate(annual_rate: Decimal) -> Decimal:
 
 
 def build_loan_schedule(loan: dict[str, Any]) -> list[dict[str, Any]]:
-    """Fixed original installment count; grace interest is accrued separately, never capitalized."""
-    from decimal import ROUND_HALF_UP
-
+    """Fixed payment count. Grace interest is accrued separately and charged with installment one."""
+    monthly_rate = loan_monthly_rate(Decimal(str(loan["annual_interest_rate"])))
     principal_balance = Decimal(str(loan["outstanding_balance"]))
-    annual_rate = Decimal(str(loan["annual_interest_rate"]))
-    monthly_rate = loan_monthly_rate(annual_rate)
     installments_count = int(loan["installments_count"])
     grace_months = int(loan["grace_period_months"])
     start = loan["start_date"]
-    scheduled = []
-    grace_interest_total = (Decimal(str(loan.get("grace_interest_pending", 0))) if grace_months else Decimal("0.00"))
-
+    grace_interest_due = Decimal(str(loan.get("grace_interest_pending", "0"))).quantize(Decimal("0.01"))
     if monthly_rate:
         factor = (Decimal("1") + monthly_rate) ** installments_count
         fixed_installment = principal_balance * monthly_rate * factor / (factor - Decimal("1"))
     else:
         fixed_installment = principal_balance / installments_count
     fixed_installment = fixed_installment.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-
+    scheduled = []
     for index in range(installments_count):
         due = add_calendar_months(start, grace_months + index + 1)
         interest = (principal_balance * monthly_rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
@@ -2947,16 +2942,16 @@ def build_loan_schedule(loan: dict[str, Any]) -> list[dict[str, Any]]:
         if index == installments_count - 1 or capital > principal_balance:
             capital = principal_balance
         closing = max(Decimal("0"), principal_balance - capital).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        grace_interest_due = grace_interest_total if index == 0 else Decimal("0.00")
-        installment_total = capital + interest + grace_interest_due
+        deferred_due = grace_interest_due if index == 0 else Decimal("0.00")
+        amount = (capital + interest + deferred_due).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         scheduled.append({
             "installment_number": index + 1,
             "due_date": due.isoformat(),
             "opening_balance": str(principal_balance.quantize(Decimal("0.01"))),
             "principal_amount": str(capital),
             "interest_amount": str(interest),
-            "grace_interest_amount": str(grace_interest_due),
-            "installment_amount": str(installment_total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
+            "grace_interest_amount": str(deferred_due),
+            "installment_amount": str(amount),
             "closing_balance": str(closing),
         })
         principal_balance = closing
