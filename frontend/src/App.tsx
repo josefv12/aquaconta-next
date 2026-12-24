@@ -19,6 +19,12 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 
+function todayInBogota(): string {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
 const navigation = [
   {
     label: "GENERAL",
@@ -1041,7 +1047,7 @@ function SimpleFinancePage({ token, filter }: { token: string; filter?: "INCOME"
   const [category,setCategory]=useState("");
   const [description,setDescription]=useState("");
   const [amount,setAmount]=useState("");
-  const [transactionDate,setTransactionDate]=useState(new Date().toISOString().slice(0,10));
+  const [transactionDate,setTransactionDate]=useState(todayInBogota());
   const [dueDate,setDueDate]=useState("");
   const [cycle,setCycle]=useState("");
   const [thirdParty,setThirdParty]=useState("");
@@ -1052,7 +1058,7 @@ function SimpleFinancePage({ token, filter }: { token: string; filter?: "INCOME"
   const [settling,setSettling]=useState<SimpleTransaction|null>(null);
   const [settlementAmount,setSettlementAmount]=useState("");
   const [cashLocation,setCashLocation]=useState<"CASH"|"BANK">("BANK");
-  const [movementDate,setMovementDate]=useState(new Date().toISOString().slice(0,10));
+  const [movementDate,setMovementDate]=useState(todayInBogota());
   const [month,setMonth]=useState("");
   const api=import.meta.env.VITE_API_URL;
   const headers={Authorization:"Bearer "+token,"Content-Type":"application/json"};
@@ -1247,7 +1253,7 @@ function SimpleBudgetsPage({token}:{token:string}){
   </section>;
 }
 function SimpleReportsPage({token}:{token:string}){
-  const [month,setMonth]=useState(new Date().toISOString().slice(0,7));const [data,setData]=useState<{income_recognized:string;expenses_recognized:string;receivable:string;payable:string;shared_expenses?:string}|null>(null);const [cash,setCash]=useState<{cash_location:string;balance:string}[]>([]);const [error,setError]=useState("");
+  const [month,setMonth]=useState(todayInBogota().slice(0,7));const [data,setData]=useState<{income_recognized:string;expenses_recognized:string;receivable:string;payable:string;shared_expenses?:string}|null>(null);const [cash,setCash]=useState<{cash_location:string;balance:string}[]>([]);const [error,setError]=useState("");
   useEffect(()=>{fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/summary?month="+month,{headers:{Authorization:"Bearer "+token}}).then(async r=>{if(!r.ok)throw new Error("No fue posible cargar el informe.");const d=await r.json();setData(d.summary);setCash(d.cash_balances);}).catch(e=>setError(e instanceof Error?e.message:"Error"));},[token,month]);
   const cop=(v:string|number)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:0}).format(Number(v||0));
   const income=Number(data?.income_recognized||0),expense=Number(data?.expenses_recognized||0);
