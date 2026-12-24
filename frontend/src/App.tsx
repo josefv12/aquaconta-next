@@ -1111,9 +1111,8 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
   useEffect(()=>{if(filter){setType(filter);setShowForm(false);setSettling(null);}else if(salesOnly){setType("INCOME");setShowForm(false);setSettling(null);}},[filter,salesOnly]);
   useEffect(()=>{if(openSharedExpense){setType("EXPENSE");setIsSharedExpense(true);setShowForm(true);setSettling(null);}},[openSharedExpense]);
   const selectedCategory=categories.find(c=>c.id===category);
-  useEffect(()=>{if(salesOnly){const saleCategory=categories.find(c=>c.category_type==="INCOME"&&c.name==="Venta de pescado");if(saleCategory)setCategory(saleCategory.id);}},[salesOnly,categories]);
   const isFishSale=type==="INCOME"&&selectedCategory?.name==="Venta de pescado";
-  useEffect(()=>{const match=categories.find(c=>c.category_type===type);if(match)setCategory(match.id);},[type,categories]);
+  useEffect(()=>{const match=salesOnly?categories.find(c=>c.category_type==="INCOME"&&c.name==="Venta de pescado"):categories.find(c=>c.category_type===type);if(match)setCategory(match.id);},[type,categories,salesOnly]);
   async function save(e:FormEvent){
     e.preventDefault();setSaving(true);setError("");setNotice("");
     try{
