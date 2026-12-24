@@ -344,6 +344,8 @@ AquaConta no debe declararse terminada hasta que:
 - Las operaciones simplificadas principales establecen `app.user_id` y `app.request_id`; la reversión de movimientos también conserva contexto de actor.
 - La interfaz distingue «Resultado de movimientos registrados» de rentabilidad productiva y muestra «Pendiente» cuando el costo del ciclo no está completo.
 - El gasto compartido `pago energia` de COP 50.000 (14/11/2026) quedó distribuido y contabilizado como asignación: 100% al ciclo `LT-0000-20261014`, único ciclo activo en la fecha del gasto. Se conservó el movimiento original y se generó trazabilidad de INSERT/UPDATE del lote y del detalle.
+- El análisis de gastos productivos sin asignar se amplió: son COP 130.000 en total (COP 30.000 de mano de obra del 30/10 y COP 100.000 de energía del 02/11). Ambos permanecen sin ciclo; el gasto de COP 100.000 no está marcado como compartido y no se reactivó su lote histórico REPLACED.
+- La comprobación de integridad separa el acumulado histórico del mes seleccionado: los gastos no asignados de octubre/noviembre bloquean el acumulado, pero no bloquean por sí solos el resultado mensual de diciembre si el detalle de costos de ese mes concilia.
 - El lote anterior de COP 100.000 para `pago recibo` sigue `REPLACED`; la transacción ya no está marcada como compartida. No se reactivó ni se duplicó.
 
 ### 13.2 Integración de costo consumido Biofloc
@@ -362,7 +364,7 @@ AquaConta no debe declararse terminada hasta que:
 
 ### 13.3 Estado de validación y pendientes
 - Los builds frontend de las ejecuciones observadas terminaron correctamente.
-- Se detectó un error de indentación en el contexto de auditoría de las rutas financieras; fue corregido en el commit `b1b937822fa8b0b072d15e4ae35c8639e8fcfecb`. La ejecución CI correspondiente estaba pendiente al actualizar este informe; no se declara aprobada hasta ver el resultado.
+- Se detectó un error de indentación en el contexto de auditoría de las rutas financieras; fue corregido en el commit `b1b937822fa8b0b072d15e4ae35c8639e8fcfecb`. La ejecución CI correspondiente estaba pendiente al actualizar este informe; la ejecución 307, con las migraciones 0026 y 0027 y sus pruebas de auditoría, terminó correctamente. Los cambios posteriores de cálculo mensual requieren su propia ejecución CI.
 - Las últimas versiones de API y web aún no se habían confirmado como desplegadas en Render en el momento de esta actualización.
 - Ventas/cartera siguen pendientes de un flujo que solicite modalidad contado o crédito, vencimiento cuando corresponda y conciliación de recaudos. Biofloc tenía 0 ventas sincronizadas al momento de la consulta.
 - No se reclasificó el ingreso de COP 200.000 «capital de energia»: falta confirmar si fue aporte de capital o ingreso operativo.
