@@ -20,6 +20,8 @@ AquaConta es una herramienta para entender y controlar las finanzas de una pisc�
 - Los pagos parciales conservan el saldo restante.
 - Los abonos a préstamos reducen el capital pendiente. Los intereses pagados se registran como gasto independiente.
 - Las compras de inventario sincronizadas desde Biofloc no se convierten automáticamente en gastos: el costo se reconoce cuando el insumo se consume.
+- Las existencias de alimento e insumos visibles en AquaConta son un espejo informativo del inventario de Biofloc. No representan una segunda bodega ni generan movimientos financieros.
+- La sincronización del inventario no registra pagos, compras, gastos ni costos productivos. El consumo y su costo se toman de los registros de Biofloc y no vuelven a descontarse en AquaConta.
 - Los gastos generales se asignan por partes iguales a los ciclos activos en la fecha de distribución.
 - Los gastos compartidos se incluyen en los informes y en el resultado de los ciclos.
 - Los informes separan el resultado financiero del dinero disponible.
