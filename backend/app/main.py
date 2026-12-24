@@ -2992,16 +2992,7 @@ def create_simple_loan(request: SimpleLoanInput,identity: dict[str,str] = Depend
     else:
         factor=(Decimal("1")+monthly_rate)**request.installments_count
         installment=(request.principal_amount*monthly_rate*factor/(factor-Decimal("1"))).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
-    regular_payment_total = Decimal("0")
-    balance_estimate = quantized_money(request.principal_amount)
-    for period in range(request.installments_count):
-        interest_estimate=(balance_estimate*monthly_rate).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
-        principal_estimate=(installment-interest_estimate).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
-        if period == request.installments_count-1 or principal_estimate > balance_estimate:
-            principal_estimate=balance_estimate
-        regular_payment_total += principal_estimate + interest_estimate
-        balance_estimate=max(Decimal("0"),balance_estimate-principal_estimate)
-    estimated_total=(regular_payment_total+grace_interest).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
+    estimated_total = (installment * request.installments_count + grace_interest).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
     try:
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
