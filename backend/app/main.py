@@ -2978,7 +2978,7 @@ def list_simple_loans(identity: dict[str,str] = Depends(current_identity)) -> di
                 cursor.execute(
                     """SELECT id,lender_name,description,principal_amount,annual_interest_rate,start_date,
                               installments_count,has_grace_period,grace_period_months,first_payment_date,
-                              outstanding_balance,status
+                              grace_interest_pending,outstanding_balance,status
                        FROM simple_loans WHERE business_id=%s ORDER BY start_date DESC""",
                     (identity["business_id"],),
                 )
