@@ -1687,23 +1687,27 @@ def cycle_financial_summary(
 
         biofloc_cost_to_period=Decimal("0.00")
         biofloc_cost_to_month=Decimal("0.00")
-        if biofloc_costs_complete:
+        if source_cost_detail_complete:
             period_end=date(year,month,calendar.monthrange(year,month)[1])
             for detail_item in detail_rows:
                 try:
                     detail_date=date.fromisoformat(str(detail_item.get("fecha",""))[:10])
                     detail_amount=Decimal(str(detail_item.get("costo_total") or "0")).quantize(Decimal("0.01"))
                 except (ValueError,TypeError,ArithmeticError):
+                    source_cost_detail_complete=False
                     biofloc_costs_complete=False
+                    biofloc_month_complete=False
                     biofloc_costs_reason="BIOFLOC_COST_DETAIL_INVALID_DATE_OR_AMOUNT"
+                    biofloc_month_reason=biofloc_costs_reason
                     break
                 if detail_date<=period_end:
                     biofloc_cost_to_period+=detail_amount
                 if detail_date.year==year and detail_date.month==month:
                     biofloc_cost_to_month+=detail_amount
-        if biofloc_costs_complete:
+        if source_cost_detail_complete and biofloc_costs_complete:
             accumulated["production_cost"]+=biofloc_cost_to_period
             accumulated["operating_result"]-=biofloc_cost_to_period
+        if source_cost_detail_complete and biofloc_month_complete:
             monthly["production_cost"]+=biofloc_cost_to_month
             monthly["operating_result"]-=biofloc_cost_to_month
         if projection:
