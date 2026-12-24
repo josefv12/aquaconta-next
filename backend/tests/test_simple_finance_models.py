@@ -473,5 +473,6 @@ def test_grace_interest_is_deferred_without_capitalizing_principal():
     assert len(rows) == 2
     assert rows[0]["opening_balance"] == "1000000.00"
     assert rows[0]["grace_interest_amount"] == "0.00"
+    assert rows[0]["due_date"] == "2027-02-01"
     assert rows[0]["closing_balance"] == "500000.00"
     assert rows[1]["closing_balance"] == "0.00"
