@@ -710,7 +710,7 @@ type BioflocExpenseRow = {
   allocations:{cycle_external_id:string;amount:string;percentage:string}[];
 };
 type AllocationDraft={cycle_external_id:string;amount:string};
-function SharedExpensesPage({token}:{token:string}){
+function SharedExpensesPage({token,onRegister}:{token:string;onRegister:()=>void}){
   const [expenses,setExpenses]=useState<BioflocExpenseRow[]>([]);
   const [cycles,setCycles]=useState<{code:string;tank:number|null}[]>([]);
   const [loading,setLoading]=useState(true);const [allocating,setAllocating]=useState("");
@@ -761,7 +761,7 @@ function SharedExpensesPage({token}:{token:string}){
   }
   const manualTotal=manualRows.reduce((sum,row)=>sum+Number(row.amount||0),0);
   return <section className="vouchers-page">
-    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> COSTOS INDIRECTOS</div><h1>Gastos compartidos</h1><p className="subtitle">Distribuye únicamente los gastos que marcaste como compartidos al registrarlos en AquaConta.</p></div></div>
+    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> COSTOS INDIRECTOS</div><h1>Gastos compartidos</h1><p className="subtitle">Registra un gasto en AquaConta, márcalo como compartido y después distribúyelo entre los ciclos.</p></div><button className="primary-action" onClick={onRegister}>+ Registrar gasto compartido</button></div>
     {notice&&<div className="success-message">{notice}</div>}{error&&<div className="inline-error">{error}</div>}
     <div className="notice"><div className="notice-icon"><Wallet size={18}/></div><div><strong>Distribución igual y trazable</strong><p>Los gastos generales se reparten entre ciclos activos. Los gastos de estanque se limitan a ciclos del mismo estanque. Los centavos se concilian exactamente. Los ajustes manuales conservan las versiones anteriores.</p></div></div>
     <section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Gastos disponibles para distribuir</h2><p>Solo gastos registrados en AquaConta y marcados expresamente como compartidos. Distribuir no registra un pago.</p></div><span className="period-label">{expenses.length} REGISTROS</span></div>
@@ -1392,7 +1392,7 @@ function App() {
         </header>
 
         <div className="content">
-          {active === "Ciclos productivos" ? <BioflocCyclesPage token={token ?? ""} /> : active === "Movimientos" ? <SimpleFinancePage token={token ?? ""} /> : active === "Cuentas por cobrar" ? <SimpleFinancePage token={token ?? ""} filter="INCOME" /> : active === "Cuentas por pagar" ? <SimpleFinancePage token={token ?? ""} filter="EXPENSE" /> : active === "Caja y bancos" ? <SimpleCashPage token={token ?? ""} /> : active === "Gastos compartidos" ? <SharedExpensesPage token={token ?? ""} /> : active === "Terceros" ? <ThirdPartiesPage token={token ?? ""} /> : active === "Presupuestos" ? <SimpleBudgetsPage token={token ?? ""} /> : active === "Préstamos" ? <SimpleLoansPage token={token ?? ""} /> : active === "Informes financieros" ? <SimpleReportsPage token={token ?? ""} /> : active !== "Resumen" ? (
+          {active === "Ciclos productivos" ? <BioflocCyclesPage token={token ?? ""} /> : active === "Movimientos" ? <SimpleFinancePage token={token ?? ""} /> : active === "Cuentas por cobrar" ? <SimpleFinancePage token={token ?? ""} filter="INCOME" /> : active === "Cuentas por pagar" ? <SimpleFinancePage token={token ?? ""} filter="EXPENSE" /> : active === "Caja y bancos" ? <SimpleCashPage token={token ?? ""} /> : active === "Gastos compartidos" ? <SharedExpensesPage token={token ?? ""} onRegister={()=>setActive("Movimientos")} /> : active === "Terceros" ? <ThirdPartiesPage token={token ?? ""} /> : active === "Presupuestos" ? <SimpleBudgetsPage token={token ?? ""} /> : active === "Préstamos" ? <SimpleLoansPage token={token ?? ""} /> : active === "Informes financieros" ? <SimpleReportsPage token={token ?? ""} /> : active !== "Resumen" ? (
             <section className="module-placeholder">
               <div className="eyebrow"><span className="live-dot" /> AQUACONTA</div>
               <h1>{active}</h1>
