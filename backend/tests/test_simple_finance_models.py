@@ -547,3 +547,16 @@ def test_transaction_cancellation_is_non_destructive_and_blocks_settled_or_alloc
     assert "SET status='CANCELLED'" in source
     assert "INSERT INTO audit_events" in source
     assert "DELETE FROM" not in source
+
+
+def test_cash_settlement_reversal_is_append_only_and_updates_paid_balance():
+    import inspect
+    from app.main import reverse_simple_cash_movement
+
+    source = inspect.getsource(reverse_simple_cash_movement)
+    assert "FOR UPDATE OF m" in source
+    assert "reversal_of_movement_id" in source
+    assert "amount" in source and "-%s" in source
+    assert "UPDATE financial_transactions SET paid_amount=%s,status=%s" in source
+    assert "INSERT INTO audit_events" in source
+    assert "DELETE FROM" not in source
