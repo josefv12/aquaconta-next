@@ -79,6 +79,17 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
         assert unique_reversal_index is not None
         assert "UNIQUE" in unique_reversal_index[0]
 
+        idempotency_index = connection.execute(
+            """
+            SELECT indexdef FROM pg_indexes
+            WHERE schemaname='public'
+              AND indexname='uq_simple_cash_movements_business_idempotency'
+            """
+        ).fetchone()
+        assert idempotency_index is not None
+        assert "UNIQUE" in idempotency_index[0]
+        assert "idempotency_key" in idempotency_index[0]
+
         cancellation_columns = connection.execute(
             """
             SELECT column_name
