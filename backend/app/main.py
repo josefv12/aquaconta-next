@@ -2877,11 +2877,14 @@ def update_simple_cash_account(
                 ):
                     raise HTTPException(status_code=409,detail="No puedes cambiar el saldo inicial después de registrar movimientos. Contacta soporte para corregirlo.")
                 cursor.execute(
-                    """INSERT INTO simple_cash_accounts(business_id,account_type,name,opening_balance,opening_date)
-                       VALUES (%s,%s,%s,%s,%s)
+                    """INSERT INTO simple_cash_accounts(
+                           business_id,account_type,name,opening_balance,opening_date,opening_balance_configured
+                       )
+                       VALUES (%s,%s,%s,%s,%s,TRUE)
                        ON CONFLICT (business_id,account_type) DO UPDATE
-                       SET name=EXCLUDED.name,opening_balance=EXCLUDED.opening_balance,opening_date=EXCLUDED.opening_date
-                       RETURNING id,account_type,name,opening_balance,opening_date""",
+                       SET name=EXCLUDED.name,opening_balance=EXCLUDED.opening_balance,
+                           opening_date=EXCLUDED.opening_date,opening_balance_configured=TRUE
+                       RETURNING id,account_type,name,opening_balance,opening_date,opening_balance_configured""",
                     (identity["business_id"],account_type,request.name.strip(),quantized_money(request.opening_balance),request.opening_date),
                 )
                 row=cursor.fetchone()
@@ -3250,16 +3253,12 @@ def simple_budget_performance(budget_id: UUID,identity: dict[str,str] = Depends(
                          FROM expense_allocations a
                          JOIN expense_allocation_batches batch ON batch.id=a.batch_id
                          JOIN integration_source_records expense ON expense.id=batch.source_record_id
-                         JOIN integration_source_records category_source
-                           ON category_source.business_id=batch.business_id
-                          AND category_source.source_system='BIOFLOC_ERP'
-                          AND category_source.source_entity='expense_categories'
-                          AND category_source.source_external_id=expense.payload->>'categoria_id'
                          JOIN financial_categories mapped_category
                            ON mapped_category.business_id=batch.business_id
-                          AND lower(mapped_category.name)=lower(category_source.payload->>'nombre')
+                          AND lower(mapped_category.name)=lower(expense.payload->>'categoria')
                          WHERE batch.business_id=b.business_id AND batch.status='POSTED'
-                           AND expense.source_system='BIOFLOC_ERP' AND expense.source_entity='expenses'
+                           AND expense.source_system='AQUACONTA'
+                           AND expense.source_entity='expenses'
                            AND mapped_category.id=bl.category_id
                            AND EXTRACT(YEAR FROM (expense.payload->>'fecha')::date)=b.year
                            AND EXTRACT(MONTH FROM (expense.payload->>'fecha')::date)=bl.month
