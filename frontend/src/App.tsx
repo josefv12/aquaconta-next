@@ -713,7 +713,7 @@ type AllocationDraft={cycle_external_id:string;amount:string};
 function SharedExpensesPage({token}:{token:string}){
   const [expenses,setExpenses]=useState<BioflocExpenseRow[]>([]);
   const [cycles,setCycles]=useState<{code:string;tank:number|null}[]>([]);
-  const [loading,setLoading]=useState(true);const [allocating,setAllocating]=useState("");
+  const [loading,setLoading]=useState(true);const [allocating,setAllocating]=useState("");const [syncing,setSyncing]=useState(false);
   const [editingId,setEditingId]=useState("");const [manualRows,setManualRows]=useState<AllocationDraft[]>([]);
   const [error,setError]=useState("");const [notice,setNotice]=useState("");
   const money=(value:string|number|undefined)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value||0));
@@ -732,6 +732,17 @@ function SharedExpensesPage({token}:{token:string}){
     finally{setLoading(false);}
   }
   useEffect(()=>{void load();},[token]);
+  async function syncBiofloc(){
+    setSyncing(true);setError("");setNotice("");
+    try{
+      const response=await fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/sync",{method:"POST",headers:{Authorization:"Bearer "+token}});
+      const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible sincronizar Biofloc.");
+      const expenseCount=Number(data.entities?.expenses??0);
+      setNotice("Sincronización completada. "+expenseCount+" gastos recibidos desde Biofloc. Revisa su clasificación y distribución.");
+      await load();
+    }catch(reason){setError(reason instanceof Error?reason.message:"Error durante la sincronización.");}
+    finally{setSyncing(false);}
+  }
   async function allocate(id:string){
     setAllocating(id);setError("");setNotice("");
     try{
@@ -761,11 +772,11 @@ function SharedExpensesPage({token}:{token:string}){
   }
   const manualTotal=manualRows.reduce((sum,row)=>sum+Number(row.amount||0),0);
   return <section className="vouchers-page">
-    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> COSTOS INDIRECTOS</div><h1>Gastos compartidos</h1><p className="subtitle">Distribuye gastos generales y de estanque entre ciclos de Biofloc.</p></div></div>
+    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> COSTOS INDIRECTOS</div><h1>Gastos compartidos</h1><p className="subtitle">Sincroniza los gastos de Biofloc y distribuye los costos generales entre ciclos.</p></div><button className="primary-action" onClick={syncBiofloc} disabled={syncing}>{syncing?"Sincronizando…":"↻ Sincronizar gastos"}</button></div>
     {notice&&<div className="success-message">{notice}</div>}{error&&<div className="inline-error">{error}</div>}
     <div className="notice"><div className="notice-icon"><Wallet size={18}/></div><div><strong>Distribución igual y trazable</strong><p>Los gastos generales se reparten entre ciclos activos. Los gastos de estanque se limitan a ciclos del mismo estanque. Los centavos se concilian exactamente. Los ajustes manuales conservan las versiones anteriores.</p></div></div>
     <section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Gastos sincronizados</h2><p>Origen: Biofloc ERP · La distribución reparte el gasto entre ciclos; no registra un pago.</p></div><span className="period-label">{expenses.length} REGISTROS</span></div>
-      {loading?<div className="table-empty">Cargando gastos…</div>:expenses.length===0?<div className="table-empty"><strong>No hay gastos sincronizados</strong><p>Sincroniza Biofloc desde Ciclos productivos para cargar los gastos.</p></div>:<div className="shared-expense-list">{expenses.map(expense=><article className="shared-expense-row" key={expense.source_external_id}>
+      {loading?<div className="table-empty">Cargando gastos…</div>:expenses.length===0?<div className="table-empty"><strong>No hay gastos sincronizados</strong><p>Usa «Sincronizar gastos» para traer los registros de Biofloc. Si sigue en cero, revisa que el gasto esté registrado allí y no asociado directamente a un lote.</p></div>:<div className="shared-expense-list">{expenses.map(expense=><article className="shared-expense-row" key={expense.source_external_id}>
         <div className="shared-expense-main"><div><strong>{expense.payload.descripcion}</strong><span>{new Date(expense.payload.fecha+"T12:00:00").toLocaleDateString("es-CO")} · {expense.payload.proveedor||"Sin proveedor"} · {expense.payload.estanque_id?"Estanque "+expense.payload.estanque_id:expense.payload.lote_id?"Costo directo de lote":"Gasto general"}</span></div><b>{money(expense.payload.valor)}</b></div>
         {expense.payload.lote_id?<div className="expense-allocation-note">Costo asociado directamente al lote; no requiere distribución.</div>:expense.allocation_status==="POSTED"?<div className="expense-allocation-detail"><span className="posted-tag">{expense.allocation_method==="MANUAL"?"Distribución manual":"Distribuido por partes iguales"}</span><span>Total asignado {money(expense.allocated_total??"0")}</span><div>{expense.allocations.map(a=><span key={a.cycle_external_id}>{a.cycle_external_id}: <b>{money(a.amount)}</b> ({Number(a.percentage).toFixed(2)}%)</span>)}</div><button className="secondary-action" onClick={()=>startManual(expense)}>Ajustar distribución</button></div>:<div className="expense-allocation-actions"><span>Sin distribuir</span><div><button className="secondary-action" onClick={()=>allocate(expense.source_external_id)} disabled={allocating===expense.source_external_id}>{allocating===expense.source_external_id?"Distribuyendo…":"Distribuir por partes iguales"}</button><button className="secondary-action" onClick={()=>startManual(expense)}>Distribución manual</button></div></div>}
         {editingId===expense.source_external_id&&<form className="manual-allocation-form" onSubmit={event=>saveManual(event,expense)}><div className="manual-allocation-heading"><strong>Distribución manual</strong><span>La suma debe ser {money(expense.payload.valor)}</span></div>{manualRows.map((row,index)=><div className="manual-allocation-row" key={index}><label>Ciclo<select value={row.cycle_external_id} onChange={e=>setManualRows(current=>current.map((item,i)=>i===index?{...item,cycle_external_id:e.target.value}:item))} required><option value="">Seleccionar ciclo</option>{cycles.filter(c=>expense.payload.estanque_id==null||c.tank===expense.payload.estanque_id).map(c=><option key={c.code} value={c.code}>{c.code} · Estanque {c.tank??"—"}</option>)}</select></label><label>Valor asignado<input type="number" min="0.01" step="0.01" value={row.amount} onChange={e=>setManualRows(current=>current.map((item,i)=>i===index?{...item,amount:e.target.value}:item))} required/></label>{manualRows.length>1&&<button type="button" className="remove-line" onClick={()=>setManualRows(current=>current.filter((_,i)=>i!==index))}>×</button>}</div>)}<div className="manual-allocation-footer"><button type="button" className="secondary-action" onClick={()=>setManualRows(current=>[...current,{cycle_external_id:"",amount:""}])}>+ Agregar ciclo</button><span className={Math.round(manualTotal*100)===Math.round(Number(expense.payload.valor)*100)?"balanced":"unbalanced"}>Distribuido: {money(manualTotal)}</span><button className="primary-action" disabled={allocating===expense.source_external_id||Math.round(manualTotal*100)!==Math.round(Number(expense.payload.valor)*100)||manualRows.some(row=>!row.cycle_external_id||Number(row.amount)<=0)}>{allocating===expense.source_external_id?"Guardando…":"Guardar distribución"}</button><button type="button" className="secondary-action" onClick={()=>setEditingId("")}>Cancelar</button></div></form>}
