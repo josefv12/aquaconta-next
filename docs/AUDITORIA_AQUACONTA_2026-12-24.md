@@ -90,3 +90,13 @@ No se considera cerrada la auditoría: los cambios desplegados y los checks de i
 - La interfaz conserva la misma clave cuando el intento falla y la limpia después de una respuesta exitosa.
 - CI del commit de reparación `c66299114c615211ba6342b229ae8382239b7c7e`: backend (pytest + compileall) y frontend (build) completados con éxito.
 - La publicación de este commit en Render todavía no aparece confirmada; no usar la función hasta que API y frontend estén desplegados con el mismo commit.
+
+
+### Resumen financiero con fecha de corte
+- El endpoint `GET /api/v1/finance/summary` admite ahora `as_of=AAAA-MM-DD`.
+- Para ese corte, reconstruye CxC/CxP a partir de liquidaciones registradas hasta la fecha, no del `paid_amount` actual.
+- Caja/banco excluye movimientos posteriores al corte y respeta la fecha de vigencia del saldo inicial.
+- Las asignaciones compartidas también se filtran por fecha del gasto.
+- El endpoint devuelve una nota explícita: las transacciones canceladas se excluyen según su estado actual porque todavía no se guarda fecha de cancelación; por ello no se debe interpretar el reporte histórico como reconstrucción íntegra de cancelaciones retroactivas.
+- Pruebas CI del commit `9bbfc3ba192edd2fca85a8eb233ca2819f2de23d`: backend (pytest y compileall) y frontend (build) exitosos.
+- La API y el frontend todavía no muestran despliegues Render del nuevo commit en la última verificación; el cambio está en main y aprobado por CI, no certificado en producción.
