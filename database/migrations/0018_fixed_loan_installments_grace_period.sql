@@ -37,3 +37,14 @@ ALTER TABLE simple_loans
 INSERT INTO schema_migrations(version,name)
 VALUES ('0018','fixed_loan_installments_and_deferred_grace_interest')
 ON CONFLICT (version) DO NOTHING;
+
+-- Keep each scheduled payment linked to its quota and preserve grace interest separately.
+ALTER TABLE simple_loan_payments
+  ADD COLUMN IF NOT EXISTS installment_number INTEGER
+    CHECK (installment_number BETWEEN 1 AND 360),
+  ADD COLUMN IF NOT EXISTS grace_interest_amount NUMERIC(18,2) NOT NULL DEFAULT 0
+    CHECK (grace_interest_amount >= 0);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_simple_loan_payments_installment
+  ON simple_loan_payments(loan_id,installment_number)
+  WHERE installment_number IS NOT NULL;
