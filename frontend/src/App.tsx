@@ -1627,7 +1627,7 @@ function App() {
             <span className="notice-tag">CONFIGURACIÓN INICIAL</span>
           </div>
 
-          <div className="section-heading"><div><h2>Vista general</h2><p>Indicadores del periodo seleccionado</p></div><span className="period-label">SIN MOVIMIENTOS REGISTRADOS</span></div>
+          <div className="section-heading"><div><h2>Vista general</h2><p>Indicadores del periodo seleccionado</p></div><span className="period-label">{dashboard && (Number(dashboard.income_recognized)>0 || Number(dashboard.expenses_recognized)>0 || dashboard.cash_balances.some(account=>Number(account.balance)!==0)) ? "ACTIVIDAD REGISTRADA" : "SIN ACTIVIDAD EN EL PERIODO"}</span></div>
 
           <div className="metrics-grid">
             {[
