@@ -3061,7 +3061,7 @@ def get_simple_loan_detail(loan_id: UUID,identity: dict[str,str] = Depends(curre
         "loan":loan,"schedule":schedule,"payments":payments,
         "summary":{
             "principal_amount":str(loan["principal_amount"]),
-            "grace_interest_pending":str(grace_interest),
+            "grace_interest_pending":str(loan["grace_interest_pending"]),
             "monthly_interest_rate":str(monthly_rate),
             "scheduled_total":str(schedule_total),
             "total_to_pay":str(total_to_pay),
