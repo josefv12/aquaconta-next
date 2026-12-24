@@ -1479,6 +1479,9 @@ def cycle_financial_summary(
         projection=projections.get(code)
         direct_cost=cost_snapshots.get(row["source_external_id"],{})
         projected=None
+        biofloc_finances=direct_cost.get("finanzas") or {}
+        biofloc_costs_complete=bool(biofloc_finances.get("costos_completos",False))
+        biofloc_costs_reason=biofloc_finances.get("costos_completos_motivo") or biofloc_finances.get("utilidad_motivo")
         if projection:
             expected_revenue=projection["expected_harvest_kg"]*projection["expected_sale_price_kg"]
             # The configured harvest value represents total cycle revenue. Subtract
@@ -1498,16 +1501,20 @@ def cycle_financial_summary(
                 "remaining_biofloc_cost":str(projection["remaining_biofloc_cost"]),
                 "remaining_labor_cost":str(projection["remaining_labor_cost"]),
                 "remaining_other_cost":str(projection["remaining_other_cost"]),
-                "projected_operating_result":str(projected_result),
+                "projected_operating_result":str(projected_result) if biofloc_costs_complete else None,
+                "result_complete":biofloc_costs_complete,
+                "result_unavailable_reason":None if biofloc_costs_complete else biofloc_costs_reason or "BIOFLOC_COSTS_INCOMPLETE",
                 "notes":projection["notes"],
             }
         result.append({
             "cycle_external_id":code,
             "lot":lot,
-            "accumulated":{**{key:str(value) for key,value in accumulated.items()},"allocated_shared_expenses":str(accumulated_allocated),"result_after_shared_allocations":str(accumulated["operating_result"]-accumulated_allocated)},
-            "monthly":{**{key:str(value) for key,value in monthly.items()},"allocated_shared_expenses":str(monthly_allocated),"result_after_shared_allocations":str(monthly["operating_result"]-monthly_allocated)},
+            "accumulated":{**{key:str(value) for key,value in accumulated.items()},"allocated_shared_expenses":str(accumulated_allocated),"result_after_shared_allocations":str(accumulated["operating_result"]-accumulated_allocated),"result_complete":biofloc_costs_complete,"result_unavailable_reason":None if biofloc_costs_complete else biofloc_costs_reason or "BIOFLOC_COSTS_INCOMPLETE"},
+            "monthly":{**{key:str(value) for key,value in monthly.items()},"allocated_shared_expenses":str(monthly_allocated),"result_after_shared_allocations":str(monthly["operating_result"]-monthly_allocated),"result_complete":biofloc_costs_complete,"result_unavailable_reason":None if biofloc_costs_complete else biofloc_costs_reason or "BIOFLOC_COSTS_INCOMPLETE"},
             "projected":projected,
-            "biofloc_direct_cost":str((direct_cost.get("finanzas") or {}).get("gastos_directos_lote","0")),
+            "biofloc_costs_complete":biofloc_costs_complete,
+            "biofloc_costs_reason":biofloc_costs_reason,
+            "biofloc_direct_cost":str(biofloc_finances.get("gastos_directos_lote","0")),
             "biofloc_unallocated_tank_cost":str(direct_cost.get("costos_estanque_no_asignados","0")),
         })
     return {"period":{"year":year,"month":month},"cycles":result,"count":len(result)}
