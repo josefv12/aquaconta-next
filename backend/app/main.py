@@ -2996,12 +2996,16 @@ def create_simple_loan(request: SimpleLoanInput,identity: dict[str,str] = Depend
     monthly_rate=loan_monthly_rate(request.annual_interest_rate)
     first_payment_date=add_calendar_months(request.start_date,request.grace_period_months+1)
     grace_interest=(request.principal_amount*monthly_rate*request.grace_period_months).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
-    if request.annual_interest_rate == 0:
-        installment=(request.principal_amount/request.installments_count).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
-    else:
-        factor=(Decimal("1")+monthly_rate)**request.installments_count
-        installment=(request.principal_amount*monthly_rate*factor/(factor-Decimal("1"))).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
-    estimated_total = (installment * request.installments_count + grace_interest).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
+    preview_schedule=build_loan_schedule({
+        "principal_amount":quantized_money(request.principal_amount),
+        "outstanding_balance":quantized_money(request.principal_amount),
+        "annual_interest_rate":request.annual_interest_rate,
+        "installments_count":request.installments_count,
+        "grace_period_months":request.grace_period_months,
+        "grace_interest_pending":grace_interest,
+        "start_date":request.start_date,
+    })
+    estimated_total=sum((Decimal(item["installment_amount"]) for item in preview_schedule),Decimal("0")).quantize(Decimal("0.01"))
     try:
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
