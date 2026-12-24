@@ -8,7 +8,7 @@ import re
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Literal
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 from zoneinfo import ZoneInfo
 
 import bcrypt
@@ -3472,6 +3472,7 @@ class SimpleCashTransferRequest(BaseModel):
     destination: Literal["CASH","BANK"]
     amount: Decimal = Field(gt=0)
     movement_date: date
+    idempotency_key: UUID
     description: str = Field(default="Traslado entre cuentas",min_length=3,max_length=240)
 
     @model_validator(mode="after")
@@ -3541,10 +3542,50 @@ def create_simple_cash_transfer(
 ) -> dict[str,Any]:
     require_write_role(identity)
     amount=quantized_money(request.amount)
+    source_key=uuid5(request.idempotency_key,"source")
+    destination_key=uuid5(request.idempotency_key,"destination")
+    source_description=f"Traslado a {request.destination}: {request.description}"
+    destination_description=f"Traslado desde {request.source}: {request.description}"
     try:
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
-                cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(uuid4())))
+                cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(request.idempotency_key)))
+                cursor.execute(
+                    "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
+                    (f"{identity['business_id']}:{request.idempotency_key}",),
+                )
+                cursor.execute(
+                    """SELECT id,idempotency_key,movement_type,cash_location,amount,movement_date,description
+                       FROM simple_cash_movements
+                       WHERE business_id=%s AND idempotency_key IN (%s,%s)""",
+                    (identity["business_id"],source_key,destination_key),
+                )
+                existing=cursor.fetchall()
+                if existing:
+                    by_key={str(row["idempotency_key"]):row for row in existing}
+                    source_existing=by_key.get(str(source_key))
+                    destination_existing=by_key.get(str(destination_key))
+                    if (
+                        len(existing)!=2
+                        or not source_existing
+                        or not destination_existing
+                        or source_existing["movement_type"]!="EXPENSE"
+                        or source_existing["cash_location"]!=request.source
+                        or source_existing["amount"]!=amount
+                        or source_existing["movement_date"]!=request.movement_date
+                        or source_existing["description"]!=source_description
+                        or destination_existing["movement_type"]!="INCOME"
+                        or destination_existing["cash_location"]!=request.destination
+                        or destination_existing["amount"]!=amount
+                        or destination_existing["movement_date"]!=request.movement_date
+                        or destination_existing["description"]!=destination_description
+                    ):
+                        raise HTTPException(status_code=409,detail="La clave de idempotencia ya fue utilizada para otro traslado")
+                    return {
+                        "transfer":{"amount":str(amount),"source":request.source,"destination":request.destination,"movement_date":request.movement_date},
+                        "movements":[source_existing,destination_existing],
+                        "replayed":True,
+                    }
                 cursor.execute(
                     """INSERT INTO simple_cash_accounts(business_id,account_type,name)
                        VALUES (%s,'CASH','Caja principal'),(%s,'BANK','Cuenta bancaria principal')
@@ -3577,20 +3618,22 @@ def create_simple_cash_transfer(
                     raise HTTPException(status_code=422,detail="El traslado supera el saldo disponible en la cuenta de origen")
                 cursor.execute(
                     """INSERT INTO simple_cash_movements(
-                         business_id,transaction_id,movement_type,cash_location,amount,movement_date,description)
-                       VALUES (%s,NULL,'EXPENSE',%s,%s,%s,%s),(%s,NULL,'INCOME',%s,%s,%s,%s)
-                       RETURNING id,movement_type,cash_location,amount,movement_date,description""",
-                    (identity["business_id"],request.source,amount,request.movement_date,
-                     f"Traslado a {request.destination}: {request.description}",
-                     identity["business_id"],request.destination,amount,request.movement_date,
-                     f"Traslado desde {request.source}: {request.description}"),
+                         business_id,transaction_id,movement_type,cash_location,amount,movement_date,description,idempotency_key)
+                       VALUES (%s,NULL,'EXPENSE',%s,%s,%s,%s,%s),(%s,NULL,'INCOME',%s,%s,%s,%s,%s)
+                       RETURNING id,idempotency_key,movement_type,cash_location,amount,movement_date,description""",
+                    (identity["business_id"],request.source,amount,request.movement_date,source_description,source_key,
+                     identity["business_id"],request.destination,amount,request.movement_date,destination_description,destination_key),
                 )
                 movements=cursor.fetchall()
     except HTTPException:
         raise
     except psycopg.Error as exc:
         raise HTTPException(status_code=503,detail="No fue posible registrar el traslado") from exc
-    return {"transfer":{"amount":str(amount),"source":request.source,"destination":request.destination,"movement_date":request.movement_date},"movements":movements}
+    return {
+        "transfer":{"amount":str(amount),"source":request.source,"destination":request.destination,"movement_date":request.movement_date},
+        "movements":movements,
+        "replayed":False,
+    }
 
 
 @app.get("/api/v1/finance/cash-accounts", tags=["simple-finance"])
