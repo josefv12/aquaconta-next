@@ -3049,7 +3049,7 @@ def get_simple_loan_detail(loan_id: UUID,identity: dict[str,str] = Depends(curre
                 if not loan:
                     raise HTTPException(status_code=404,detail="Préstamo no encontrado")
                 cursor.execute(
-                    """SELECT id,amount,principal_amount,interest_amount,payment_date,cash_location,description
+                    """SELECT id,amount,principal_amount,interest_amount,grace_interest_amount,installment_number,payment_date,cash_location,description
                        FROM simple_loan_payments WHERE loan_id=%s ORDER BY payment_date DESC,created_at DESC""",
                     (loan_id,),
                 )
@@ -3060,7 +3060,8 @@ def get_simple_loan_detail(loan_id: UUID,identity: dict[str,str] = Depends(curre
         raise HTTPException(status_code=503,detail="No fue posible consultar el detalle del préstamo") from exc
 
     unpaid_grace_interest = Decimal(str(loan["grace_interest_pending"]))
-    schedule=build_loan_schedule(loan) if loan["outstanding_balance"]>0 else []
+    paid_installments={int(payment["installment_number"]) for payment in payments if payment["installment_number"] is not None}
+    schedule=build_loan_schedule(loan,paid_installments) if loan["outstanding_balance"]>0 else []
     monthly_rate=loan_monthly_rate(Decimal(str(loan["annual_interest_rate"])))
     schedule_total=sum((Decimal(item["installment_amount"]) for item in schedule),Decimal("0"))
     total_to_pay=(schedule_total + (Decimal(str(loan["grace_interest_pending"])) if not schedule else Decimal("0"))).quantize(Decimal("0.01"))
