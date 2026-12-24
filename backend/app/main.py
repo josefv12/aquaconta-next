@@ -1518,6 +1518,21 @@ def scheduled_biofloc_sync(
     )
 
 
+def _biofloc_source_record_id(entity: str, payload: dict[str, Any]) -> Any:
+    """Resolve stable IDs from each Biofloc read-only source collection."""
+    source_id = payload.get("id")
+    if source_id is not None:
+        return source_id
+    if entity == "inventory_stock":
+        return payload.get("producto_id")
+    source_id = payload.get("lote_id")
+    if source_id is not None:
+        return source_id
+    if entity == "cycle_costs":
+        return (payload.get("lote") or {}).get("id")
+    return None
+
+
 def _sync_biofloc_impl(identity: dict[str, str]) -> dict[str, Any]:
     require_write_role(identity)
     base_url,email,password=biofloc_settings()
@@ -1588,11 +1603,7 @@ def _sync_biofloc_impl(identity: dict[str, str]) -> dict[str, Any]:
                 cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(uuid4())))
                 for entity,items in source_sets:
                     for payload in items:
-                        source_id=payload.get("id")
-                        if source_id is None:
-                            source_id=payload.get("lote_id")
-                        if source_id is None and entity=="cycle_costs":
-                            source_id=(payload.get("lote") or {}).get("id")
+                        source_id=_biofloc_source_record_id(entity,payload)
                         if source_id is None:
                             raise ValueError(f"Biofloc {entity} record has no stable identifier")
                         source_updated_at=payload.get("updated_at")
