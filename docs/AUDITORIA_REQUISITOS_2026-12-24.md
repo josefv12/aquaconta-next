@@ -484,3 +484,13 @@ El despliegue no equivale a una sincronización de negocio. El último registro 
 ### Dictamen actualizado
 
 El código y los dos despliegues de AquaConta quedaron publicados y el CI está aprobado. La integridad de movimientos, la selección de empresa, la creación de empresas y la idempotencia de traslados cuentan con pruebas backend o de compilación. No se declara cerrada la auditoría integral hasta completar la sincronización autenticada, confirmar el movimiento de $200.000, ejecutar una restauración de respaldo y probar la gestión de usuarios/E2E con una segunda empresa.
+
+
+### Addendum — respaldo y restauración verificados (24/12/2026, 11:56 COT)
+
+- Se creó el snapshot manual `aquaconta-restore-validation-2026-12-24` desde la rama productiva.
+- Se restauró en una rama separada de prueba, sin reemplazar ni modificar la rama productiva.
+- La comparación entre producción y restauración coincidió en: 1 empresa, 1 membresía, 6 movimientos financieros, 7 movimientos de caja/banco, 1 préstamo, 1 pago de préstamo, 16 registros de integración, 52 eventos de auditoría y 28 migraciones.
+- La restauración se considera **probada** para esta copia.
+- El snapshot temporal vence el **31/12/2026 a las 17:00 UTC**.
+- Sigue sin existir una programación automática de snapshots y PITR permanece en 6 horas. La copia manual no sustituye una política continua de respaldos.
