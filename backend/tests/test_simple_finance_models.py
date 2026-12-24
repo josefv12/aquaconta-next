@@ -560,3 +560,16 @@ def test_cash_settlement_reversal_is_append_only_and_updates_paid_balance():
     assert "UPDATE financial_transactions SET paid_amount=%s,status=%s" in source
     assert "INSERT INTO audit_events" in source
     assert "DELETE FROM" not in source
+
+
+def test_biofloc_sync_marks_removed_source_records_without_deleting_history():
+    import inspect
+    from app.main import sync_biofloc, biofloc_cycles
+
+    sync_source = inspect.getsource(sync_biofloc)
+    cycles_source = inspect.getsource(biofloc_cycles)
+    assert "last_seen_sync_run_id" in sync_source
+    assert "source_deleted_at=now()" in sync_source
+    assert "source_deleted_at=NULL" in sync_source
+    assert "source_deleted_at IS NULL" in cycles_source
+    assert "DELETE FROM integration_source_records" not in sync_source
