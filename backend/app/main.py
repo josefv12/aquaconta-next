@@ -52,6 +52,11 @@ class SetupRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: str = Field(min_length=5, max_length=254)
     password: str = Field(min_length=1, max_length=72)
+    business_id: UUID | None = None
+
+
+class BusinessSwitchRequest(BaseModel):
+    business_id: UUID
 
 
 def database_url() -> str:
@@ -252,15 +257,15 @@ def login(request: LoginRequest) -> dict[str, Any]:
                     JOIN business_memberships m ON m.user_id=u.id
                     JOIN businesses b ON b.id=m.business_id
                     WHERE lower(u.email)=%s
-                    ORDER BY CASE WHEN m.role='OWNER' THEN 0 ELSE 1 END
-                    LIMIT 1
+                    ORDER BY CASE WHEN m.role='OWNER' THEN 0 ELSE 1 END,b.name
                     """,
                     (email,),
                 )
-                user = cursor.fetchone()
+                memberships = cursor.fetchall()
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail="Could not access account records") from exc
 
+    user = memberships[0] if memberships else None
     if (
         not user
         or not user["is_active"]
@@ -269,12 +274,28 @@ def login(request: LoginRequest) -> dict[str, Any]:
     ):
         raise HTTPException(status_code=401, detail="Email or password is incorrect")
 
+    businesses = [
+        {"id": str(row["business_id"]), "name": row["business_name"], "role": str(row["role"])}
+        for row in memberships
+    ]
+    if request.business_id is not None:
+        selected_id = str(request.business_id)
+        user = next((row for row in memberships if str(row["business_id"]) == selected_id), None)
+        if user is None:
+            raise HTTPException(status_code=403, detail="You are not a member of the selected business")
+    elif len(memberships) > 1:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "BUSINESS_SELECTION_REQUIRED", "businesses": businesses},
+        )
+
     token = issue_token(user["id"], user["business_id"], user["role"])
     return {
         "access_token": token,
         "token_type": "bearer",
         "user": {"id": str(user["id"]), "full_name": user["full_name"], "email": user["email"], "role": user["role"]},
         "business": {"id": str(user["business_id"]), "name": user["business_name"], "currency": "COP", "timezone": "America/Bogota"},
+        "businesses": businesses,
     }
 
 
