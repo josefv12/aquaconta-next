@@ -644,6 +644,22 @@ def test_biofloc_sync_acquires_and_releases_business_scoped_lock(monkeypatch):
     assert "pg_advisory_unlock" in connection.statements[1]
 
 
+def test_biofloc_sync_rejects_a_business_outside_the_configured_integration_scope(monkeypatch):
+    business_id = str(uuid4())
+    other_business_id = str(uuid4())
+    monkeypatch.setattr(
+        main_module,
+        "_resolve_biofloc_integration_owner",
+        lambda: {"business_id": business_id, "user_id": str(uuid4())},
+    )
+    identity = {"user_id": str(uuid4()), "business_id": other_business_id, "role": "OWNER"}
+
+    with pytest.raises(HTTPException) as error:
+        sync_biofloc(identity)
+
+    assert error.value.status_code == 403
+
+
 def test_biofloc_sync_rejects_concurrent_run_for_same_business(monkeypatch):
     connection = _FakeAdvisoryLockConnection(acquired=False)
     calls = []
