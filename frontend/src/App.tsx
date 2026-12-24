@@ -1168,7 +1168,8 @@ function SimpleCashPage({token}:{token:string}){
   const [loading,setLoading]=useState(true);const [error,setError]=useState("");const [notice,setNotice]=useState("");
   const [month,setMonth]=useState("");const [saving,setSaving]=useState(false);
   const [transferOpen,setTransferOpen]=useState(false);const [transferSource,setTransferSource]=useState<"CASH"|"BANK">("BANK");const [transferDestination,setTransferDestination]=useState<"CASH"|"BANK">("CASH");const [transferAmount,setTransferAmount]=useState("");const [transferDate,setTransferDate]=useState(todayInBogota());const [transferDescription,setTransferDescription]=useState("Traslado entre cuentas");
-  const [opening,setOpening]=useState<Record<string,{name:string;opening_balance:string;opening_date:string;opening_balance_configured:boolean}>>({});\n  const [reverseTarget,setReverseTarget]=useState<string|null>(null);const [reverseReason,setReverseReason]=useState("");const [reverseDate,setReverseDate]=useState(todayInBogota());
+  const [opening,setOpening]=useState<Record<string,{name:string;opening_balance:string;opening_date:string;opening_balance_configured:boolean}>>({});
+  const [reverseTarget,setReverseTarget]=useState<string|null>(null);const [reverseReason,setReverseReason]=useState("");const [reverseDate,setReverseDate]=useState(todayInBogota());
   const headers={Authorization:"Bearer "+token,"Content-Type":"application/json"};
   const cop=(v:string|number)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:0}).format(Number(v||0));
   async function load(){setLoading(true);try{const suffix=month?"?month="+month:"";
