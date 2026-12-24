@@ -1871,11 +1871,19 @@ def adjust_biofloc_expense_allocation(
                     """,
                     (identity["business_id"],),
                 )
-                lots={str(row["payload"].get("codigo") or row["source_external_id"]):row["payload"] for row in cursor.fetchall()}
+                lot_rows=cursor.fetchall()
+                lots={str(row["payload"].get("codigo") or row["source_external_id"]):row["payload"] for row in lot_rows}
+                eligible=cycles_active_for_expense(
+                    payload,
+                    [{"source_external_id":row["source_external_id"],"payload":row["payload"]} for row in lot_rows],
+                )
+                eligible_ids={cycle["cycle_external_id"] for cycle in eligible}
                 for item in request.allocations:
                     lot=lots.get(item.cycle_external_id)
                     if not lot:
                         raise HTTPException(status_code=422,detail=f"Cycle {item.cycle_external_id} is not present in Biofloc")
+                    if item.cycle_external_id not in eligible_ids:
+                        raise HTTPException(status_code=422,detail=f"Cycle {item.cycle_external_id} was not active on the expense date")
                     if payload.get("estanque_id") is not None and str(lot.get("estanque_id"))!=str(payload.get("estanque_id")):
                         raise HTTPException(status_code=422,detail="Tank expense can only be assigned to cycles in the same tank")
                 cursor.execute(
