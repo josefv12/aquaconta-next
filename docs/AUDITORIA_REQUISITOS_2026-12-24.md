@@ -379,3 +379,18 @@ AquaConta no debe declararse terminada hasta que:
 - Los estados financieros completos y los indicadores adicionales (liquidez, endeudamiento, márgenes y punto de equilibrio) siguen pendientes. Ya se muestra vencimiento y estado vencido, pero faltan reportes de antigüedad por rangos. También siguen pendientes la idempotencia de traslados, administración de usuarios, backups/restore y pruebas E2E.
 
 **Estado de esta ejecución:** se corrigió la protección de resultados incompletos, se amplió la auditoría, se distribuyó el gasto compartido confirmado y se incorporó la fuente de costos consumidos. AquaConta todavía no se declara terminado: falta desplegar la versión validada, ejecutar una sincronización real, conciliar los COP 130.000 sin asignar y cerrar los estados financieros y pruebas enumerados.
+
+
+### 13.5 Conciliación confirmada de gastos compartidos (2026-12-24)
+- El usuario confirmó que los gastos de COP 30.000 (mano de obra, 2026-10-30) y COP 100.000 (energía, 2026-11-02) son generales y deben distribuirse.
+- La consulta de lotes Biofloc mostró un solo lote activo en ambas fechas: `LT-0000-20261014`, estanque `2`. Por la regla de reparto igualitario, la asignación histórica es 100% a ese lote en ambos casos.
+- Se actualizaron ambos movimientos para marcar `is_shared_expense=true`, sin cambiar importe, fecha, categoría ni estado de pago.
+- Se creó y contabilizó un lote de distribución EQUAL para COP 30.000 y otro para COP 100.000. El segundo enlaza con `supersedes_batch_id` al lote histórico `REPLACED`, preservándolo sin reactivarlo ni borrarlo.
+- El gasto de energía de COP 50.000 del 2026-11-14 ya tenía distribución POSTED del 100% al mismo lote.
+- Verificación posterior: los tres gastos están marcados como compartidos, sus asignaciones POSTED suman COP 180.000 y la consulta de gastos productivos sin asignar devuelve 0 movimientos / COP 0. Se generaron eventos de auditoría para las actualizaciones de movimientos, inserciones de lotes/detalles y contabilización, con actor y request_id.
+- La distribución resuelve la conciliación de gastos compartidos; no certifica por sí sola la rentabilidad completa del ciclo.
+
+### 13.6 Despliegue y sincronización de costos
+- CI 340 (commit `5f56857e1ab99d93292179a9f7be86fa50067a91`) terminó correctamente.
+- Render API y web AquaConta muestran deploy `LIVE` en ese commit. El backend de Biofloc también muestra deploy `LIVE` en `0a21ac73061e30e5238477ae54453e476a11dd1a`.
+- La última sincronización registrada en Neon sigue siendo 2026-12-24 12:04 UTC, anterior a la confirmación de despliegue de la ruta de costos de Biofloc. El snapshot actual de `cycle_costs` no contiene `cost_detail`. Por tanto, falta ejecutar una sincronización posterior y validar el detalle de costos consumidos y su conciliación antes de habilitar rentabilidad definitiva.
