@@ -179,12 +179,14 @@ def test_loan_payment_requires_positive_amount_and_cash_or_bank():
         principal_amount=Decimal("250000"),
         interest_amount=Decimal("15000"),
         grace_interest_amount=Decimal("5000"),
+        installment_number=1,
         payment_date=date(2026, 12, 22),
         cash_location="CASH",
     )
     interest_only = SimpleLoanPaymentInput(
         principal_amount=Decimal("0"),
         interest_amount=Decimal("15000"),
+        installment_number=1,
         payment_date=date(2026, 12, 22),
         cash_location="CASH",
     )
@@ -198,6 +200,7 @@ def test_loan_payment_requires_positive_amount_and_cash_or_bank():
         SimpleLoanPaymentInput(
             principal_amount=Decimal("250000"),
             interest_amount=Decimal("-1"),
+            installment_number=1,
             payment_date=date(2026, 12, 22),
             cash_location="CASH",
         )
@@ -206,6 +209,7 @@ def test_loan_payment_requires_positive_amount_and_cash_or_bank():
         SimpleLoanPaymentInput(
             principal_amount=Decimal("0"),
             interest_amount=Decimal("0"),
+            installment_number=1,
             payment_date=date(2026, 12, 22),
             cash_location="CASH",
         )
@@ -515,4 +519,24 @@ def test_grace_interest_is_added_to_first_payment_not_principal():
     assert rows[0]["grace_interest_amount"] == "10000.00"
     assert rows[0]["opening_balance"] == "1000000.00"
     assert rows[1]["grace_interest_amount"] == "0.00"
+    assert rows[-1]["closing_balance"] == "0.00"
+
+
+
+def test_loan_schedule_skips_already_paid_installment_numbers():
+    from app.main import build_loan_schedule
+
+    loan = {
+        "principal_amount": Decimal("1000000"),
+        "outstanding_balance": Decimal("500000"),
+        "annual_interest_rate": Decimal("0"),
+        "installments_count": 3,
+        "grace_period_months": 0,
+        "grace_interest_pending": Decimal("0"),
+        "start_date": date(2026, 12, 1),
+    }
+    rows = build_loan_schedule(loan, paid_installments={1})
+    assert [row["installment_number"] for row in rows] == [2, 3]
+    assert rows[0]["due_date"] == "2027-02-01"
+    assert rows[0]["principal_amount"] == "250000.00"
     assert rows[-1]["closing_balance"] == "0.00"
