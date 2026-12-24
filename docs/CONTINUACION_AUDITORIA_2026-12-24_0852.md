@@ -103,11 +103,11 @@ La sincronización automática por empresa sigue siendo el siguiente bloque crí
 - Frontend Render: deploy `dep-dcmickjtqb8s738fhc6g`, commit `d81794f`, estado `live`.
 - CI 279 terminó **success**: pruebas backend, migraciones PostgreSQL, compileall y build frontend aprobados.
 
-### Pendientes que requieren una decisión o dato real
-1. Registrar los importes y fechas reales de apertura de caja y banco. El sistema permite hacerlo, pero esos valores no se pueden inferir de los movimientos históricos.
-2. Aprobar un plan pago de Render si se requiere sincronización Biofloc en segundo plano cada seis horas, incluso cuando nadie abra el sistema.
-3. Antes de habilitar varias empresas con conexiones Biofloc distintas, implementar credenciales y configuración por empresa. La ruta programada actual falla de forma segura si detecta más de una empresa propietaria activa.
-4. Ejecutar pruebas autenticadas completas en un entorno de staging con credenciales aisladas para pagos, préstamos, transferencias y reversos. No se hicieron escrituras de prueba en la información real de Neon.
+### Pendientes que requieren decisión o infraestructura
+1. La sincronización Biofloc desatendida cada seis horas requiere un programador externo; el plan gratuito de Render no admite Cron Jobs. El refresco al abrir el módulo ya está implementado.
+2. Antes de habilitar varias empresas con conexiones Biofloc distintas, implementar credenciales y configuración por empresa. La ruta programada falla de forma segura si detecta más de una empresa propietaria activa.
+3. Ejecutar pruebas autenticadas completas en staging con credenciales aisladas para pagos, préstamos, transferencias y reversos. No se hicieron escrituras de prueba sobre los datos reales de Neon.
+4. Los saldos iniciales ya están configurados en cero desde 2026-10-14; no requieren más intervención.
 
 No se añadieron módulos tributarios ni legales. No se alteraron importes, pagos, préstamos ni movimientos de producción durante esta ronda.
 
@@ -134,7 +134,7 @@ No se añadieron módulos tributarios ni legales. No se alteraron importes, pago
 - Neon verificado: migración máxima `0025`, 25 migraciones; ningún pago de préstamo quedó sin número de cuota.
 - El préstamo conserva capital pendiente COP 50.000 y dos cuotas originales; la primera queda identificada como pagada y solo resta la cuota 2, con vencimiento 2026-12-14.
 - Se añadió una prueba para garantizar que, al reconocer la cuota 1 pagada, el cronograma reconstruya únicamente la cuota 2.
-- CI 285: frontend build aprobado; backend pytest y compileall aprobados; el job estaba en su fase final de limpieza al registrar esta nota.
+- CI 285 terminó **success**: backend pytest, PostgreSQL 17 con las 25 migraciones desde cero, compileall y frontend build aprobados.
 
 ### Conciliación de movimientos y datos
 - Caja y banco siguen conciliando con COP 50.000 y COP 48.055 respectivamente, a partir de saldo inicial cero y siete movimientos.
