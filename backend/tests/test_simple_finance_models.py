@@ -455,7 +455,7 @@ def test_loan_monthly_rate_converts_effective_annual_rate():
     from app.main import loan_monthly_rate
 
     monthly = loan_monthly_rate(Decimal("26"))
-    assert monthly.quantize(Decimal("0.000001")) == Decimal("0.019427")
+    assert monthly.quantize(Decimal("0.000001")) == Decimal("0.019446")
 
 
 def test_grace_interest_is_deferred_without_capitalizing_principal():
