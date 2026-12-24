@@ -803,3 +803,21 @@ def test_company_budget_does_not_double_count_shared_expense_allocations():
     assert "AND bl.cycle_external_id IS NOT NULL" in source
     assert "SUM(t.amount)" in source
     assert "SUM(a.amount)" in source
+
+
+@pytest.mark.parametrize(
+    ("entity", "payload", "expected"),
+    [
+        ("lots", {"id": 17}, 17),
+        ("cycle_costs", {"lote_id": 18}, 18),
+        ("cycle_costs", {"lote": {"id": 19}}, 19),
+        ("inventory_stock", {"producto_id": 23}, 23),
+        ("inventory_stock", {"id": 24, "producto_id": 23}, 24),
+    ],
+)
+def test_biofloc_sync_resolves_stable_source_identifiers(entity, payload, expected):
+    assert main_module._biofloc_source_record_id(entity, payload) == expected
+
+
+def test_biofloc_sync_rejects_inventory_without_product_identifier():
+    assert main_module._biofloc_source_record_id("inventory_stock", {"codigo": "ALI-01"}) is None
