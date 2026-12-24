@@ -28,7 +28,7 @@ function todayInBogota(): string {
 const navigation = [
   {
     label: "GENERAL",
-    items: [{ name: "Resumen", icon: LayoutDashboard }, { name: "Ciclos productivos", icon: Fish }, { name: "Ventas", icon: ShoppingBag }],
+    items: [{ name: "Resumen", icon: LayoutDashboard }, { name: "Ciclos productivos", icon: Fish }, { name: "Ventas", icon: Fish }],
   },
   {
     label: "FINANZAS",
