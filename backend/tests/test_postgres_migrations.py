@@ -26,7 +26,6 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
     migrations = sorted(migration_dir.glob("[0-9][0-9][0-9][0-9]_*.sql"))
     assert len(migrations) == 22, "Update this smoke test when adding a migration"
 
-    with psycopg.connect(TEST_DATABASE_URL) as connection:
     for migration in migrations:
         subprocess.run(
             ["psql", TEST_DATABASE_URL, "-v", "ON_ERROR_STOP=1", "-f", str(migration)],
@@ -39,7 +38,7 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
         applied = connection.execute(
             "SELECT version FROM schema_migrations ORDER BY version"
         ).fetchall()
-        assert len(applied) == 21
+        assert len(applied) == 22
         assert applied[0][0] == "0001"
         assert applied[-1][0] == "0022"
 
