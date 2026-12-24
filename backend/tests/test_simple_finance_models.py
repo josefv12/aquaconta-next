@@ -137,18 +137,20 @@ def test_loan_rejects_invalid_principal_and_interest_rate():
         principal_amount=Decimal("10000000"),
         annual_interest_rate=Decimal("18.5"),
         start_date=date(2026, 12, 1),
-        maturity_date=date(2027, 12, 1),
+        installments_count=12,
     )
 
     assert valid.annual_interest_rate == Decimal("18.5")
     assert valid.cash_location == "BANK"
+    assert valid.installments_count == 12
+    assert valid.grace_period_months == 0
 
     cash_loan = SimpleLoanInput(
         lender_name="Cooperativa",
         description="Capital de trabajo",
         principal_amount=Decimal("5000000"),
         start_date=date(2026, 12, 1),
-        maturity_date=date(2027, 12, 1),
+        installments_count=6,
         cash_location="CASH",
     )
     assert cash_loan.cash_location == "CASH"
@@ -159,7 +161,7 @@ def test_loan_rejects_invalid_principal_and_interest_rate():
             description="Capital de trabajo",
             principal_amount=Decimal("0"),
             start_date=date(2026, 12, 1),
-            maturity_date=date(2027, 12, 1),
+            installments_count=12,
         )
 
     with pytest.raises(ValidationError):
@@ -176,6 +178,7 @@ def test_loan_payment_requires_positive_amount_and_cash_or_bank():
     payment = SimpleLoanPaymentInput(
         principal_amount=Decimal("250000"),
         interest_amount=Decimal("15000"),
+        grace_interest_amount=Decimal("5000"),
         payment_date=date(2026, 12, 22),
         cash_location="CASH",
     )
@@ -188,6 +191,7 @@ def test_loan_payment_requires_positive_amount_and_cash_or_bank():
 
     assert payment.cash_location == "CASH"
     assert payment.interest_amount == Decimal("15000")
+    assert payment.grace_interest_amount == Decimal("5000")
     assert interest_only.principal_amount == Decimal("0")
 
     with pytest.raises(ValidationError):
@@ -396,3 +400,78 @@ def test_cash_account_endpoint_exposes_initial_balance_configuration_state():
 
     source = inspect.getsource(get_simple_cash_accounts)
     assert "opening_balance_configured" in source
+
+
+
+def test_loan_grace_period_is_optional_and_requires_month_count():
+    no_grace = SimpleLoanInput(
+        lender_name="Banco",
+        description="Capital de trabajo",
+        principal_amount=Decimal("1000000"),
+        annual_interest_rate=Decimal("12"),
+        start_date=date(2026, 12, 1),
+        installments_count=12,
+        has_grace_period=False,
+        grace_period_months=0,
+    )
+    assert not no_grace.has_grace_period
+
+    with_grace = SimpleLoanInput(
+        lender_name="Banco",
+        description="Capital de trabajo",
+        principal_amount=Decimal("1000000"),
+        annual_interest_rate=Decimal("12"),
+        start_date=date(2026, 12, 1),
+        installments_count=12,
+        has_grace_period=True,
+        grace_period_months=3,
+    )
+    assert with_grace.grace_period_months == 3
+
+    with pytest.raises(ValidationError):
+        SimpleLoanInput(
+            lender_name="Banco",
+            description="Capital de trabajo",
+            principal_amount=Decimal("1000000"),
+            start_date=date(2026, 12, 1),
+            installments_count=12,
+            has_grace_period=True,
+            grace_period_months=0,
+        )
+
+    with pytest.raises(ValidationError):
+        SimpleLoanInput(
+            lender_name="Banco",
+            description="Capital de trabajo",
+            principal_amount=Decimal("1000000"),
+            start_date=date(2026, 12, 1),
+            installments_count=3,
+            has_grace_period=True,
+            grace_period_months=3,
+        )
+
+
+def test_loan_monthly_rate_converts_effective_annual_rate():
+    from app.main import loan_monthly_rate
+
+    monthly = loan_monthly_rate(Decimal("26"))
+    assert monthly.quantize(Decimal("0.000001")) == Decimal("0.019427")
+
+
+def test_grace_interest_is_deferred_without_capitalizing_principal():
+    from app.main import build_loan_schedule
+
+    loan = {
+        "principal_amount": Decimal("1000000"),
+        "outstanding_balance": Decimal("1000000"),
+        "annual_interest_rate": Decimal("0"),
+        "installments_count": 2,
+        "grace_period_months": 1,
+        "start_date": date(2026, 12, 1),
+    }
+    rows = build_loan_schedule(loan)
+    assert len(rows) == 2
+    assert rows[0]["opening_balance"] == "1000000.00"
+    assert rows[0]["grace_interest_amount"] == "0.00"
+    assert rows[0]["closing_balance"] == "500000.00"
+    assert rows[1]["closing_balance"] == "0.00"
