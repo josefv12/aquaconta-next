@@ -838,3 +838,81 @@ def test_biofloc_inventory_snapshot_accepts_valid_or_initial_empty_snapshot(item
 def test_biofloc_inventory_snapshot_rejects_empty_snapshot_when_active_records_exist():
     with pytest.raises(ValueError, match="empty inventory snapshot"):
         main_module._validate_biofloc_inventory_snapshot([], 3)
+
+
+def test_finance_trend_rejects_invalid_month_before_database_access(monkeypatch):
+    def fail_connect(*args, **kwargs):
+        raise AssertionError("Database must not be accessed for an invalid month")
+
+    monkeypatch.setattr(main_module.psycopg, "connect", fail_connect)
+
+    with pytest.raises(HTTPException) as error:
+        main_module.simple_finance_trend(
+            end_month="2026-13",
+            identity={"business_id": str(uuid4()), "user_id": str(uuid4()), "role": "OWNER"},
+        )
+
+    assert error.value.status_code == 422
+
+
+def test_finance_trend_uses_one_query_and_returns_twelve_months(monkeypatch):
+    business_id = str(uuid4())
+    rows = [
+        {"month": "2026-01", "income": Decimal("0"), "expense": Decimal("0")},
+        {"month": "2026-12", "income": Decimal("30000"), "expense": Decimal("151945")},
+    ]
+
+    class FakeCursor:
+        def __init__(self):
+            self.query = ""
+            self.params = ()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, query, params):
+            self.query = query
+            self.params = params
+
+        def fetchall(self):
+            return rows
+
+    class FakeConnection:
+        def __init__(self):
+            self.cursor_instance = FakeCursor()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def cursor(self):
+            return self.cursor_instance
+
+    connection = FakeConnection()
+    calls = []
+
+    def fake_connect(*args, **kwargs):
+        calls.append((args, kwargs))
+        return connection
+
+    monkeypatch.setattr(main_module.psycopg, "connect", fake_connect)
+
+    result = main_module.simple_finance_trend(
+        end_month="2026-12",
+        identity={"business_id": business_id, "user_id": str(uuid4()), "role": "OWNER"},
+    )
+
+    assert len(calls) == 1
+    assert "generate_series" in connection.cursor_instance.query
+    assert connection.cursor_instance.params[2] == business_id
+    assert result["periods"][0]["month"] == "2026-01"
+    assert result["periods"][-1] == {
+        "month": "2026-12",
+        "income": "30000",
+        "expense": "151945",
+    }
