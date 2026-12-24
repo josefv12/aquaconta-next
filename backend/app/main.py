@@ -3234,6 +3234,32 @@ def get_simple_cash_accounts(identity: dict[str,str] = Depends(current_identity)
     return {"accounts":rows}
 
 
+def validate_opening_balance_update(
+    current: dict[str, Any] | None,
+    first_movement_date: date | None,
+    requested_balance: Decimal,
+    requested_date: date,
+) -> None:
+    if first_movement_date is not None and requested_date > first_movement_date:
+        raise HTTPException(
+            status_code=409,
+            detail="La fecha inicial debe ser igual o anterior al primer movimiento registrado.",
+        )
+    if (
+        current
+        and current.get("opening_balance_configured", False)
+        and first_movement_date is not None
+        and (
+            current["opening_balance"] != requested_balance
+            or current["opening_date"] != requested_date
+        )
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="No puedes modificar un saldo inicial ya aplicado a movimientos existentes.",
+        )
+
+
 @app.put("/api/v1/finance/cash-accounts/{account_type}", tags=["simple-finance"])
 def update_simple_cash_account(
     account_type: Literal["CASH","BANK"],
@@ -3245,22 +3271,25 @@ def update_simple_cash_account(
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
-                    """SELECT opening_balance,opening_date FROM simple_cash_accounts
+                    """SELECT opening_balance,opening_date,opening_balance_configured
+                       FROM simple_cash_accounts
                        WHERE business_id=%s AND account_type=%s FOR UPDATE""",
                     (identity["business_id"],account_type),
                 )
                 current=cursor.fetchone()
                 cursor.execute(
-                    """SELECT EXISTS(SELECT 1 FROM simple_cash_movements
-                       WHERE business_id=%s AND cash_location=%s) AS has_movements""",
+                    """SELECT MIN(movement_date) AS first_movement_date
+                       FROM simple_cash_movements
+                       WHERE business_id=%s AND cash_location=%s""",
                     (identity["business_id"],account_type),
                 )
-                has_movements=cursor.fetchone()["has_movements"]
-                if has_movements and (not current or
-                    current["opening_balance"] != quantized_money(request.opening_balance)
-                    or current["opening_date"] != request.opening_date
-                ):
-                    raise HTTPException(status_code=409,detail="No puedes cambiar el saldo inicial después de registrar movimientos. Contacta soporte para corregirlo.")
+                first_movement_date=cursor.fetchone()["first_movement_date"]
+                validate_opening_balance_update(
+                    current,
+                    first_movement_date,
+                    quantized_money(request.opening_balance),
+                    request.opening_date,
+                )
                 cursor.execute(
                     """INSERT INTO simple_cash_accounts(
                            business_id,account_type,name,opening_balance,opening_date,opening_balance_configured
