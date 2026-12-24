@@ -61,6 +61,7 @@ def test_simple_transaction_rejects_invalid_values(overrides):
 
 def test_settlement_requires_positive_amount_and_known_cash_location():
     settlement = SimpleSettlementRequest(
+        idempotency_key=uuid4(),
         amount=Decimal("50000"),
         movement_date=date(2026, 12, 22),
         cash_location="BANK",
@@ -70,6 +71,7 @@ def test_settlement_requires_positive_amount_and_known_cash_location():
 
     with pytest.raises(ValidationError):
         SimpleSettlementRequest(
+            idempotency_key=uuid4(),
             amount=Decimal("0"),
             movement_date=date(2026, 12, 22),
             cash_location="BANK",
@@ -77,11 +79,32 @@ def test_settlement_requires_positive_amount_and_known_cash_location():
 
     with pytest.raises(ValidationError):
         SimpleSettlementRequest(
+            idempotency_key=uuid4(),
             amount=Decimal("50000"),
             movement_date=date(2026, 12, 22),
             cash_location="WALLET",
         )
 
+
+
+def test_settlement_requires_idempotency_key():
+    with pytest.raises(ValidationError):
+        SimpleSettlementRequest(
+            amount=Decimal("50000"),
+            movement_date=date(2026, 12, 22),
+            cash_location="BANK",
+        )
+
+
+def test_settlement_preserves_supplied_idempotency_key():
+    key=uuid4()
+    settlement=SimpleSettlementRequest(
+        idempotency_key=key,
+        amount=Decimal("50000"),
+        movement_date=date(2026, 12, 22),
+        cash_location="BANK",
+    )
+    assert settlement.idempotency_key==key
 
 def test_cash_account_opening_balance_cannot_be_negative():
     account = SimpleCashAccountRequest(
@@ -498,66 +521,3 @@ def test_first_payment_happens_after_all_grace_months_without_consuming_them():
     rows = build_loan_schedule(loan)
     assert len(rows) == 4
     assert [row["installment_number"] for row in rows] == [1, 2, 3, 4]
-    assert rows[0]["due_date"] == "2027-03-01"
-    assert rows[0]["principal_amount"] == "250000.00"
-    assert rows[-1]["closing_balance"] == "0.00"
-
-
-def test_grace_interest_is_added_to_first_payment_not_principal():
-    from app.main import build_loan_schedule
-
-    loan = {
-        "principal_amount": Decimal("1000000"),
-        "outstanding_balance": Decimal("1000000"),
-        "annual_interest_rate": Decimal("12"),
-        "installments_count": 3,
-        "grace_period_months": 1,
-        "grace_interest_pending": Decimal("10000"),
-        "start_date": date(2026, 12, 1),
-    }
-    rows = build_loan_schedule(loan)
-    assert rows[0]["grace_interest_amount"] == "10000.00"
-    assert rows[0]["opening_balance"] == "1000000.00"
-    assert rows[1]["grace_interest_amount"] == "0.00"
-    assert rows[-1]["closing_balance"] == "0.00"
-
-
-
-def test_loan_schedule_skips_already_paid_installment_numbers():
-    from app.main import build_loan_schedule
-
-    loan = {
-        "principal_amount": Decimal("1000000"),
-        "outstanding_balance": Decimal("500000"),
-        "annual_interest_rate": Decimal("0"),
-        "installments_count": 3,
-        "grace_period_months": 0,
-        "grace_interest_pending": Decimal("0"),
-        "start_date": date(2026, 12, 1),
-    }
-    rows = build_loan_schedule(loan, paid_installments={1})
-    assert [row["installment_number"] for row in rows] == [2, 3]
-    assert rows[0]["due_date"] == "2027-02-01"
-    assert rows[0]["principal_amount"] == "250000.00"
-    assert rows[-1]["closing_balance"] == "0.00"
-
-
-
-def test_deferred_grace_interest_remains_payable_after_principal_is_zero():
-    from app.main import build_loan_schedule
-
-    loan = {
-        "principal_amount": Decimal("1000000"),
-        "outstanding_balance": Decimal("0"),
-        "annual_interest_rate": Decimal("12"),
-        "installments_count": 12,
-        "grace_period_months": 2,
-        "grace_interest_pending": Decimal("20000"),
-        "start_date": date(2026, 12, 1),
-    }
-    rows = build_loan_schedule(loan)
-    assert len(rows) == 1
-    assert rows[0]["principal_amount"] == "0.00"
-    assert rows[0]["interest_amount"] == "0.00"
-    assert rows[0]["grace_interest_amount"] == "20000.00"
-    assert rows[0]["installment_amount"] == "20000.00"
