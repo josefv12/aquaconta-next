@@ -46,3 +46,30 @@ No se crearon documentos, pagos, reversiones ni movimientos de prueba en la base
 - Definir y probar la asociación empresa AquaConta ↔ conexión Biofloc antes de programar sincronización.
 - Añadir pruebas de idempotencia, tombstones y recuperación ante fallos.
 - Validar flujos financieros en entorno de pruebas y conciliar saldos iniciales reales con el usuario.
+
+## Actualización posterior: protección de referencias multiempresa
+
+La inspección de catálogo en Neon encontró referencias entre tablas con claves foráneas simples que no verificaban por sí mismas que ambos registros pertenecieran a la misma empresa. Se ejecutaron consultas de solo lectura para seis relaciones prioritarias; las seis devolvieron cero inconsistencias en los datos existentes.
+
+Se creó la migración `0023_financial_tenant_reference_integrity.sql` para agregar validación de pertenencia a la misma empresa en:
+- Reversiones y transacciones asociadas a movimientos de caja.
+- Categorías de líneas presupuestarias y presupuestos.
+- Ejecuciones de sincronización y registros de origen.
+- Terceros asociados a préstamos.
+- Pagos aplicados a documentos financieros.
+- Cuentas contables de presupuestos y cuentas de caja.
+- Relaciones padre-hijo del plan de cuentas.
+- Categorías de transacciones financieras.
+- Cuotas de préstamos y comprobantes referenciados por pagos.
+
+Se amplió `backend/tests/test_postgres_migrations.py` para exigir las nuevas protecciones y probar intentos de cruce entre empresas en préstamos, registros de sincronización y reversiones de caja, además de la prueba anterior de documentos financieros.
+
+### Estado de la migración 0023 al registrar esta actualización
+- Commit de migración: `eaad45c6eac0b0f96966b74ed00c71a22a44d7cb`.
+- Commit de pruebas: `3c808c393e17c47d941051dff6a821e3c087245e`.
+- CI 262 (migración) y CI 263 (pruebas ampliadas): en ejecución en la última consulta.
+- Neon producción: continúa en migración `0022`; la migración `0023` **no se ha aplicado**.
+- Render producción: continúa desplegado en `7298e10`; los nuevos commits todavía no se han certificado ni desplegado.
+- No se han alterado saldos, movimientos, préstamos ni documentos reales.
+
+No aplicar la migración 0023 a Neon ni considerar desplegada la protección hasta que CI 263 termine correctamente. Si falla, corregir la causa y repetir CI antes de tocar producción.
