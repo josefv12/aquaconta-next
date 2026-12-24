@@ -2769,7 +2769,7 @@ def simple_finance_summary(
                        JOIN expense_allocation_batches b ON b.id=a.batch_id
                        JOIN integration_source_records r ON r.id=b.source_record_id
                        WHERE b.business_id=%s AND b.status='POSTED'
-                         AND r.source_system IN ('BIOFLOC_ERP','AQUACONTA') AND r.source_entity='expenses'
+                         AND r.source_system='BIOFLOC_ERP' AND r.source_entity='expenses'
                          AND (%s::date IS NULL OR date_trunc('month',(r.payload->>'fecha')::date)::date=%s::date)
                          AND (%s::text IS NULL OR a.cycle_external_id=%s)""",
                     (identity["business_id"],month_start,month_start,cycle_external_id,cycle_external_id),
