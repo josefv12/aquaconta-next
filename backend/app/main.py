@@ -1485,7 +1485,7 @@ def biofloc_cycles(identity: dict[str, str] = Depends(current_identity)) -> dict
             "synced_at":item["synced_at"],
         })
     result.sort(key=lambda item: item["lot"].get("fecha_siembra",""),reverse=True)
-    return {"cycles":result,"count":len(result)}
+    return {"cycles":result,"count":len(result),"unassigned_production_costs":unassigned_production_cost_items}
 
 
 
@@ -1561,6 +1561,28 @@ def cycle_financial_summary(
                 unassigned_row=cursor.fetchone()
                 unassigned_production_cost=unassigned_row["amount"]
                 unassigned_production_cost_month=unassigned_row["month_amount"]
+                cursor.execute(
+                    """
+                    SELECT t.id,t.transaction_date,t.description,t.amount,c.name AS category_name,
+                           t.status,t.third_party_name
+                    FROM financial_transactions t
+                    JOIN financial_categories c ON c.id=t.category_id
+                    WHERE t.business_id=%s AND t.transaction_type='EXPENSE'
+                      AND t.cycle_external_id IS NULL
+                      AND c.name IN ('Alimento','Alevinos','Insumos de biofloc','Energía','Mano de obra','Sanidad y manejo')
+                      AND (t.status<>'CANCELLED' OR t.cancelled_at::date>=(%s::date + INTERVAL '1 month')::date)
+                      AND date_trunc('month',t.transaction_date)::date<=%s
+                      AND NOT EXISTS (
+                        SELECT 1 FROM integration_source_records r
+                        JOIN expense_allocation_batches b ON b.source_record_id=r.id AND b.status='POSTED'
+                        WHERE r.business_id=t.business_id AND r.source_system='AQUACONTA'
+                          AND r.source_entity='expenses' AND r.source_external_id=t.id::text
+                      )
+                    ORDER BY t.transaction_date,t.created_at
+                    """,
+                    (identity["business_id"],period_month,period_month),
+                )
+                unassigned_production_cost_items=cursor.fetchall()
                 cursor.execute(
                     """
                     SELECT cycle_external_id,tank_external_id,projected_harvest_date,expected_harvest_kg,
