@@ -3422,9 +3422,9 @@ def simple_finance_summary(
             with connection.cursor() as cursor:
                 cursor.execute(
                     """SELECT
-                         COALESCE(SUM(CASE WHEN transaction_type='INCOME' THEN amount ELSE 0 END),0) AS income_recognized,
+                         COALESCE(SUM(CASE WHEN transaction_type='INCOME' AND c.name<>'Aportes del propietario' THEN amount ELSE 0 END),0) AS income_recognized,
                          COALESCE(SUM(CASE WHEN transaction_type='EXPENSE' THEN amount ELSE 0 END),0) AS expenses_recognized,
-                         COALESCE(SUM(CASE WHEN transaction_type='INCOME' THEN
+                         COALESCE(SUM(CASE WHEN transaction_type='INCOME' AND c.name<>'Aportes del propietario' THEN
                            amount-CASE WHEN %s::date IS NULL THEN paid_amount ELSE COALESCE((
                              SELECT SUM(m.amount) FROM simple_cash_movements m
                              WHERE m.business_id=financial_transactions.business_id
@@ -3439,7 +3439,8 @@ def simple_finance_summary(
                                AND m.movement_type='EXPENSE' AND m.movement_date<=%s::date
                            ),0) END ELSE 0 END),0) AS payable
                        FROM financial_transactions
-                       WHERE business_id=%s
+                       JOIN financial_categories c ON c.id=financial_transactions.category_id
+                       WHERE financial_transactions.business_id=%s
                          AND (status<>'CANCELLED' OR (%s::date IS NOT NULL AND cancelled_at::date>%s::date))
                          AND (%s::date IS NULL OR transaction_date<=%s::date)
                          AND (%s::date IS NULL OR date_trunc('month',transaction_date)::date=%s::date)
