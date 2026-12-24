@@ -1523,7 +1523,9 @@ def cycle_financial_summary(
                              ('Alimento','Alevinos','Insumos de biofloc','Energía','Mano de obra','Sanidad y manejo')
                              THEN t.amount ELSE 0 END)::numeric(18,2) AS operating_expenses,
                            (SUM(CASE WHEN t.transaction_type='INCOME' THEN t.amount ELSE 0 END)
-                            -SUM(CASE WHEN t.transaction_type='EXPENSE' THEN t.amount ELSE 0 END))::numeric(18,2) AS operating_result
+                            -SUM(CASE WHEN t.transaction_type='EXPENSE' THEN t.amount ELSE 0 END))::numeric(18,2) AS operating_result,
+                           COALESCE(ARRAY_AGG(DISTINCT c.name) FILTER (WHERE t.transaction_type='EXPENSE' AND c.name IN
+                             ('Alimento','Alevinos','Insumos de biofloc','Energía','Mano de obra','Sanidad y manejo')),ARRAY[]::text[]) AS production_cost_categories
                     FROM financial_transactions t
                     JOIN financial_categories c ON c.id=t.category_id
                     WHERE t.business_id=%s AND t.cycle_external_id IS NOT NULL
@@ -1602,8 +1604,8 @@ def cycle_financial_summary(
     monthly_by_cycle:dict[str,dict[str,Decimal]]={}
     allocated_by_cycle:dict[str,Decimal]={}
     monthly_allocated_by_cycle:dict[str,Decimal]={}
-    manual_production_cost_by_cycle:dict[str,Decimal]={}
-    manual_production_cost_by_cycle_month:dict[str,Decimal]={}
+    manual_production_cost_categories_by_cycle:dict[str,set[str]]={}
+    manual_production_cost_categories_by_cycle_month:dict[str,set[str]]={}
     for allocation in allocation_rows:
         code=allocation["cycle_external_id"]
         allocated_by_cycle[code]=allocated_by_cycle.get(code,Decimal("0.00"))+allocation["allocated_amount"]
@@ -1614,10 +1616,11 @@ def cycle_financial_summary(
         values=actual_by_cycle.setdefault(code,{"income":Decimal("0.00"),"production_cost":Decimal("0.00"),"operating_expenses":Decimal("0.00"),"operating_result":Decimal("0.00")})
         for key in values:
             values[key]+=row[key]
-        manual_production_cost_by_cycle[code]=manual_production_cost_by_cycle.get(code,Decimal("0.00"))+row["production_cost"]
+        row_categories=set(row["production_cost_categories"] or [])
+        manual_production_cost_categories_by_cycle.setdefault(code,set()).update(row_categories)
         if row["period_month"]==period_month:
             monthly_by_cycle[code]={key:row[key] for key in values}
-            manual_production_cost_by_cycle_month[code]=row["production_cost"]
+            manual_production_cost_categories_by_cycle_month[code]=row_categories
 
     result=[]
     for row in lots:
@@ -1651,8 +1654,12 @@ def cycle_financial_summary(
             inventory_reconciled=False
             feed_cost_present=False
             fingerling_cost_present=False
-        manual_cost_conflict=manual_production_cost_by_cycle.get(code,Decimal("0.00"))>0
-        manual_month_cost_conflict=manual_production_cost_by_cycle_month.get(code,Decimal("0.00"))>0
+        biofloc_other_cost=Decimal(str(cost_detail.get("otros",cost_detail.get("otros_costos_directos","0")) or "0"))
+        source_cost_categories={"Alimento","Alevinos","Insumos de biofloc"}
+        if biofloc_other_cost>0:
+            source_cost_categories.update({"Energía","Mano de obra","Sanidad y manejo","Mantenimiento","Transporte","Administración","Otros gastos"})
+        manual_cost_conflict=bool(manual_production_cost_categories_by_cycle.get(code,set()) & source_cost_categories)
+        manual_month_cost_conflict=bool(manual_production_cost_categories_by_cycle_month.get(code,set()) & source_cost_categories)
         unassigned_cost_conflict=unassigned_production_cost>0
         unassigned_month_cost_conflict=unassigned_production_cost_month>0
         source_cost_detail_complete=bool(cost_detail) and reported_direct_cost>0 and detail_matches_total and inventory_reconciled and feed_cost_present and fingerling_cost_present
