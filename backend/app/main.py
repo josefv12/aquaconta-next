@@ -2817,6 +2817,99 @@ def settle_simple_finance_transaction(
     return {"movement": movement, "paid_amount": str(new_paid), "pending_amount": str(pending - amount), "status": new_status, "replayed": False}
 
 
+class SimpleSettlementReversalRequest(BaseModel):
+    idempotency_key: UUID
+    reversal_date: date
+    reason: str = Field(min_length=5, max_length=240)
+
+
+@app.post("/api/v1/finance/cash-movements/{movement_id}/reverse", tags=["simple-finance"], status_code=201)
+def reverse_simple_cash_movement(
+    movement_id: UUID,
+    request: SimpleSettlementReversalRequest,
+    identity: dict[str, str] = Depends(current_identity),
+) -> dict[str, Any]:
+    """Append a negative counterpart; never delete or rewrite the original cash movement."""
+    require_write_role(identity)
+    request_id = str(uuid4())
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT pg_advisory_xact_lock(hashtext(%s))",
+                    (str(identity["business_id"]) + ":" + str(request.idempotency_key),),
+                )
+                cursor.execute(
+                    """SELECT m.id,m.transaction_id,m.movement_type,m.cash_location,m.amount,m.movement_date,
+                              m.reversal_of_movement_id,t.amount AS transaction_amount,t.paid_amount,t.status
+                       FROM simple_cash_movements m
+                       LEFT JOIN financial_transactions t ON t.id=m.transaction_id
+                       WHERE m.id=%s AND m.business_id=%s
+                       FOR UPDATE OF m""",
+                    (movement_id, identity["business_id"]),
+                )
+                original = cursor.fetchone()
+                if not original:
+                    raise HTTPException(status_code=404, detail="Movimiento de caja no encontrado")
+                if original["transaction_id"] is None or original["reversal_of_movement_id"] is not None or original["amount"] <= 0:
+                    raise HTTPException(status_code=409, detail="Solo se puede revertir un cobro o pago original")
+                cursor.execute(
+                    """SELECT id FROM simple_cash_movements
+                       WHERE business_id=%s AND reversal_of_movement_id=%s""",
+                    (identity["business_id"], movement_id),
+                )
+                if cursor.fetchone():
+                    raise HTTPException(status_code=409, detail="Este movimiento ya fue revertido")
+                transaction = None
+                if original["transaction_id"]:
+                    cursor.execute(
+                        """SELECT id,amount,paid_amount,status FROM financial_transactions
+                           WHERE id=%s AND business_id=%s FOR UPDATE""",
+                        (original["transaction_id"], identity["business_id"]),
+                    )
+                    transaction = cursor.fetchone()
+                if not transaction or transaction["status"] == "CANCELLED":
+                    raise HTTPException(status_code=409, detail="La operación financiera no admite esta reversión")
+                if original["amount"] > transaction["paid_amount"]:
+                    raise HTTPException(status_code=409, detail="El importe original ya no coincide con el saldo liquidado")
+                cursor.execute(
+                    """INSERT INTO simple_cash_movements(
+                         business_id,transaction_id,idempotency_key,movement_type,cash_location,amount,
+                         movement_date,description,reversal_of_movement_id)
+                       VALUES (%s,%s,%s,%s,%s,-%s,%s,%s,%s)
+                       RETURNING id,movement_type,cash_location,amount,movement_date,description,reversal_of_movement_id""",
+                    (
+                        identity["business_id"], original["transaction_id"], request.idempotency_key,
+                        original["movement_type"], original["cash_location"], original["amount"],
+                        request.reversal_date, "Reversión: " + request.reason.strip(), movement_id,
+                    ),
+                )
+                reversal = cursor.fetchone()
+                new_paid = quantized_money(transaction["paid_amount"] - original["amount"])
+                new_status = "PENDING" if new_paid == 0 else "PARTIAL"
+                cursor.execute(
+                    """UPDATE financial_transactions SET paid_amount=%s,status=%s,updated_at=now()
+                       WHERE id=%s AND business_id=%s""",
+                    (new_paid, new_status, original["transaction_id"], identity["business_id"]),
+                )
+                cursor.execute(
+                    """INSERT INTO audit_events(
+                         business_id,actor_user_id,entity_type,entity_id,action,before_data,after_data,request_id)
+                       VALUES (%s,%s,'simple_cash_movement',%s,'REVERSED',%s,%s,%s)""",
+                    (
+                        identity["business_id"], identity["user_id"], movement_id,
+                        Jsonb({"amount": str(original["amount"]), "paid_amount": str(transaction["paid_amount"])}),
+                        Jsonb({"reversal_id": str(reversal["id"]), "paid_amount": str(new_paid), "reason": request.reason.strip()}),
+                        request_id,
+                    ),
+                )
+    except HTTPException:
+        raise
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="No fue posible revertir el movimiento") from exc
+    return {"reversal": reversal, "paid_amount": str(new_paid), "status": new_status}
+
+
 @app.get("/api/v1/finance/summary", tags=["simple-finance"])
 def simple_finance_summary(
     month: str | None = None,
@@ -3498,23 +3591,3 @@ def simple_budget_performance(budget_id: UUID,identity: dict[str,str] = Depends(
                          JOIN expense_allocation_batches batch ON batch.id=a.batch_id
                          JOIN integration_source_records expense ON expense.id=batch.source_record_id
                          JOIN financial_categories mapped_category
-                           ON mapped_category.business_id=batch.business_id
-                          AND lower(mapped_category.name)=lower(expense.payload->>'categoria')
-                         WHERE batch.business_id=b.business_id AND batch.status='POSTED'
-                           AND expense.source_system='AQUACONTA'
-                           AND expense.source_entity='expenses'
-                           AND mapped_category.id=bl.category_id
-                           AND EXTRACT(YEAR FROM (expense.payload->>'fecha')::date)=b.year
-                           AND EXTRACT(MONTH FROM (expense.payload->>'fecha')::date)=bl.month
-                           AND (bl.cycle_external_id IS NULL OR a.cycle_external_id=bl.cycle_external_id)
-                       ) shared ON TRUE
-                       WHERE b.id=%s AND b.business_id=%s
-                       GROUP BY b.name,b.year,c.name,bl.month,bl.cycle_external_id,bl.amount,shared.allocated_amount
-                       ORDER BY bl.month,c.name""",
-                    (budget_id,identity["business_id"]),
-                )
-                rows=cursor.fetchall()
-    except psycopg.Error as exc:
-        raise HTTPException(status_code=503,detail="No fue posible calcular la ejecución del presupuesto") from exc
-    if not rows: raise HTTPException(status_code=404,detail="Presupuesto no encontrado o sin líneas")
-    return {"performance":rows}
