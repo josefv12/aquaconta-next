@@ -629,6 +629,11 @@ def test_biofloc_sync_acquires_and_releases_business_scoped_lock(monkeypatch):
         lambda identity: calls.append(identity["business_id"]) or {"status": "SUCCEEDED"},
     )
     identity = {"user_id": str(uuid4()), "business_id": str(uuid4()), "role": "OWNER"}
+    monkeypatch.setattr(
+        main_module,
+        "_resolve_biofloc_integration_owner",
+        lambda: {"business_id": identity["business_id"], "user_id": identity["user_id"]},
+    )
 
     result = sync_biofloc(identity)
 
@@ -650,6 +655,11 @@ def test_biofloc_sync_rejects_concurrent_run_for_same_business(monkeypatch):
         lambda identity: calls.append(identity["business_id"]) or {"status": "SUCCEEDED"},
     )
     identity = {"user_id": str(uuid4()), "business_id": str(uuid4()), "role": "OWNER"}
+    monkeypatch.setattr(
+        main_module,
+        "_resolve_biofloc_integration_owner",
+        lambda: {"business_id": identity["business_id"], "user_id": identity["user_id"]},
+    )
 
     with pytest.raises(HTTPException) as error:
         sync_biofloc(identity)
