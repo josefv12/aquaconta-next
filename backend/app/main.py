@@ -3470,6 +3470,62 @@ def reverse_simple_cash_movement(
     return {"reversal": reversal, "paid_amount": str(new_paid), "status": new_status, "replayed": False}
 
 
+@app.get("/api/v1/finance/trend", tags=["simple-finance"])
+def simple_finance_trend(
+    end_month: str | None = None,
+    identity: dict[str, str] = Depends(current_identity),
+) -> dict[str, Any]:
+    """Return the last 12 monthly accrual totals with one database query."""
+    try:
+        month_start = date.fromisoformat(f"{end_month or date.today().strftime('%Y-%m')}-01")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="El mes debe tener formato AAAA-MM") from exc
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """WITH months AS (
+                         SELECT generate_series(
+                           date_trunc('month', %s::date) - interval '11 months',
+                           date_trunc('month', %s::date),
+                           interval '1 month'
+                         )::date AS month_start
+                       ), totals AS (
+                         SELECT date_trunc('month', t.transaction_date)::date AS month_start,
+                           COALESCE(SUM(CASE
+                             WHEN t.transaction_type='INCOME' AND c.name<>'Aportes del propietario'
+                             THEN t.amount ELSE 0 END),0)::numeric(18,2) AS income,
+                           COALESCE(SUM(CASE
+                             WHEN t.transaction_type='EXPENSE' THEN t.amount ELSE 0 END),0)::numeric(18,2) AS expense
+                         FROM financial_transactions t
+                         JOIN financial_categories c ON c.id=t.category_id
+                         WHERE t.business_id=%s
+                           AND t.transaction_date >= date_trunc('month', %s::date) - interval '11 months'
+                           AND t.transaction_date < date_trunc('month', %s::date) + interval '1 month'
+                           AND (t.status<>'CANCELLED' OR t.cancelled_at::date >=
+                             (date_trunc('month',t.transaction_date)::date + interval '1 month')::date)
+                         GROUP BY 1
+                       )
+                       SELECT to_char(m.month_start,'YYYY-MM') AS month,
+                         COALESCE(t.income,0)::numeric(18,2) AS income,
+                         COALESCE(t.expense,0)::numeric(18,2) AS expense
+                       FROM months m LEFT JOIN totals t USING(month_start)
+                       ORDER BY m.month_start""",
+                    (month_start, month_start, identity["business_id"], month_start, month_start),
+                )
+                periods = cursor.fetchall()
+    except psycopg.Error:
+        logger.exception(
+            "simple_finance_trend database failure business_id=%s end_month=%s",
+            identity.get("business_id"), end_month,
+        )
+        raise HTTPException(status_code=503, detail="No fue posible calcular el historial financiero")
+    return {"periods": [
+        {"month": row["month"], "income": str(row["income"]), "expense": str(row["expense"])}
+        for row in periods
+    ]}
+
+
 @app.get("/api/v1/finance/summary", tags=["simple-finance"])
 def simple_finance_summary(
     month: str | None = None,
