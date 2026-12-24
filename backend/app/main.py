@@ -2922,27 +2922,25 @@ def loan_monthly_rate(annual_rate: Decimal) -> Decimal:
 
 
 def build_loan_schedule(loan: dict[str, Any], as_of: date | None = None) -> list[dict[str, Any]]:
-    """Build unpaid contractual installments, keeping capital and deferred grace interest separate."""
+    """Contractual monthly installments. Grace-period interest is never capitalized."""
     monthly_rate = loan_monthly_rate(Decimal(str(loan["annual_interest_rate"])))
     principal_balance = Decimal(str(loan["outstanding_balance"]))
     installments_count = int(loan["installments_count"])
     grace_months = int(loan["grace_period_months"])
     start = loan["start_date"]
     grace_interest_due = Decimal(str(loan.get("grace_interest_pending", "0"))).quantize(Decimal("0.01"))
-    # Do not infer paid installments from today's date: only recorded principal payments
-    # may reduce capital. The original installment dates remain stable.
-    scheduled = []
-    remaining_periods = installments_count
     if monthly_rate:
-        factor = (Decimal("1") + monthly_rate) ** remaining_periods
-        installment = (principal_balance * monthly_rate * factor / (factor - Decimal("1"))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        factor = (Decimal("1") + monthly_rate) ** installments_count
+        installment = principal_balance * monthly_rate * factor / (factor - Decimal("1"))
     else:
-        installment = (principal_balance / remaining_periods).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    for index in range(remaining_periods):
+        installment = principal_balance / installments_count
+    installment = installment.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    scheduled = []
+    for index in range(installments_count):
         due = add_calendar_months(start, grace_months + index + 1)
         interest = (principal_balance * monthly_rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         capital = (installment - interest).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        if index == remaining_periods - 1 or capital > principal_balance:
+        if index == installments_count - 1 or capital > principal_balance:
             capital = principal_balance
         closing = max(Decimal("0"), principal_balance - capital).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         deferred_due = grace_interest_due if index == 0 else Decimal("0.00")
@@ -2958,8 +2956,6 @@ def build_loan_schedule(loan: dict[str, Any], as_of: date | None = None) -> list
             "closing_balance": str(closing),
         })
         principal_balance = closing
-        if principal_balance == 0:
-            break
     return scheduled
 
 
