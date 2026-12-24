@@ -2773,14 +2773,15 @@ class SimpleLoanInput(BaseModel):
 
 class SimpleLoanPaymentInput(BaseModel):
     principal_amount: Decimal = Field(default=Decimal("0"), ge=0, description="Abono a capital")
-    interest_amount: Decimal = Field(default=Decimal("0"), ge=0, description="Intereses pagados")
+    interest_amount: Decimal = Field(default=Decimal("0"), ge=0, description="Intereses corrientes pagados")
+    grace_interest_amount: Decimal = Field(default=Decimal("0"), ge=0, description="Intereses diferidos de gracia pagados")
     payment_date: date
     cash_location: Literal["CASH","BANK"]
     description: str | None = Field(default=None,max_length=240)
 
     @model_validator(mode="after")
     def validate_payment_split(self):
-        if self.principal_amount + self.interest_amount <= 0:
+        if self.principal_amount + self.interest_amount + self.grace_interest_amount <= 0:
             raise ValueError("El pago debe incluir capital, intereses o ambos")
         return self
 
@@ -3076,19 +3077,26 @@ def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict
     require_write_role(identity)
     principal_amount=quantized_money(request.principal_amount)
     interest_amount=quantized_money(request.interest_amount)
-    total_amount=quantized_money(principal_amount + interest_amount)
+    grace_interest_amount=quantized_money(request.grace_interest_amount)
+    total_amount=quantized_money(principal_amount + interest_amount + grace_interest_amount)
     try:
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
-                cursor.execute("SELECT id,outstanding_balance,status,description FROM simple_loans WHERE id=%s AND business_id=%s FOR UPDATE",
+                cursor.execute("SELECT id,outstanding_balance,status,description,grace_interest_pending FROM simple_loans WHERE id=%s AND business_id=%s FOR UPDATE",
                                (loan_id,identity["business_id"]))
                 loan=cursor.fetchone()
                 if not loan: raise HTTPException(status_code=404,detail="Préstamo no encontrado")
                 if loan["status"]=="PAID" and principal_amount > 0 or principal_amount>loan["outstanding_balance"]:
                     raise HTTPException(status_code=422,detail="El abono supera el saldo pendiente o el préstamo ya está pagado")
+                if grace_interest_amount > loan["grace_interest_pending"]:
+                    raise HTTPException(status_code=422,detail="El pago supera los intereses de gracia pendientes")
+                if request.payment_date < date.today() - timedelta(days=3650):
+                    raise HTTPException(status_code=422,detail="Fecha de pago no válida")
+                # Validate principal and deferred-interest portions independently.
+                    raise HTTPException(status_code=422,detail="El abono supera el saldo pendiente o el préstamo ya está pagado")
                 balance=quantized_money(loan["outstanding_balance"]-principal_amount)
-                cursor.execute("UPDATE simple_loans SET outstanding_balance=%s,status=%s WHERE id=%s",
-                               (balance,"PAID" if balance==0 else "ACTIVE",loan_id))
+                cursor.execute("UPDATE simple_loans SET outstanding_balance=%s,grace_interest_pending=%s,status=%s WHERE id=%s",
+                               (balance,quantized_money(loan["grace_interest_pending"]-grace_interest_amount),"PAID" if balance==0 and loan["grace_interest_pending"]-grace_interest_amount==0 else "ACTIVE",loan_id))
                 cursor.execute(
                     """INSERT INTO simple_loan_payments(loan_id,amount,principal_amount,interest_amount,payment_date,cash_location,description)
                        VALUES (%s,%s,%s,%s,%s,%s,%s)""",
@@ -3115,7 +3123,7 @@ def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict
                              status,paid_amount,third_party_name)
                            VALUES (%s,%s,'EXPENSE',%s,%s,%s,'PAID',%s,%s)""",
                         (identity["business_id"],interest_category["id"],"Intereses del préstamo: "+loan["description"],
-                         interest_amount,request.payment_date,interest_amount,None),
+                         quantized_money(interest_amount+grace_interest_amount),request.payment_date,quantized_money(interest_amount+grace_interest_amount),None),
                     )
                 total_cash_outflow = total_amount
                 cursor.execute(
@@ -3127,7 +3135,7 @@ def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict
         raise
     except psycopg.Error as exc:
         raise HTTPException(status_code=503,detail="No fue posible registrar el pago del préstamo") from exc
-    return {"outstanding_balance":str(balance),"status":"PAID" if balance==0 else "ACTIVE"}
+    return {"outstanding_balance":str(balance),"grace_interest_pending":str(quantized_money(loan["grace_interest_pending"]-grace_interest_amount)),"status":"PAID" if balance==0 and loan["grace_interest_pending"]-grace_interest_amount==0 else "ACTIVE"}
 
 
 @app.get("/api/v1/finance/budgets/{budget_id}/performance",tags=["simple-finance"])
