@@ -2592,6 +2592,8 @@ def create_simple_finance_transaction(request: SimpleTransactionRequest, identit
     require_write_role(identity)
     if request.due_date and request.due_date < request.transaction_date:
         raise HTTPException(status_code=422, detail="La fecha de vencimiento no puede ser anterior a la operación")
+    if request.is_shared_expense and request.cycle_external_id:
+        raise HTTPException(status_code=422, detail="Un gasto compartido no puede asociarse directamente a un ciclo; distribúyelo desde Gastos compartidos")
     amount = quantized_money(request.amount)
     try:
         with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
