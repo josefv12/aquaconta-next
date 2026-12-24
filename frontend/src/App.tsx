@@ -1415,6 +1415,8 @@ function App() {
   const [businessMenuOpen, setBusinessMenuOpen] = useState(false);
   const [businessSwitchError, setBusinessSwitchError] = useState("");
   const [switchingBusiness, setSwitchingBusiness] = useState(false);
+  const [newBusinessName, setNewBusinessName] = useState("");
+  const [creatingBusiness, setCreatingBusiness] = useState(false);
 
   useEffect(() => {
     const apiUrl = import.meta.env.VITE_API_URL;
@@ -1471,6 +1473,29 @@ function App() {
     }
   }
 
+  async function createBusiness(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setCreatingBusiness(true);
+    setBusinessSwitchError("");
+    try {
+      const response = await fetch(`${import.meta.env.VITE_API_URL}/api/v1/businesses`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ name: newBusinessName }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "No fue posible crear la empresa.");
+      handleAuthenticated(data as AuthSession);
+      setNewBusinessName("");
+      setBusinessMenuOpen(false);
+      setActive("Resumen");
+    } catch (reason) {
+      setBusinessSwitchError(reason instanceof Error ? reason.message : "No fue posible crear la empresa.");
+    } finally {
+      setCreatingBusiness(false);
+    }
+  }
+
   function logout() {
     window.localStorage.removeItem("aquaconta_token");
     setToken(null);
@@ -1506,15 +1531,19 @@ function App() {
           <div><strong>aqua<span>conta</span></strong><small>FINANZAS PISCÍCOLAS</small></div>
         </div>
         <div className="business-switcher">
-          <button className="business-switch" onClick={() => setBusinessMenuOpen(open => !open)} aria-expanded={businessMenuOpen} disabled={(session.businesses?.length ?? 1) < 2}>
+          <button className="business-switch" onClick={() => setBusinessMenuOpen(open => !open)} aria-expanded={businessMenuOpen} disabled={session.user.role !== "OWNER" && (session.businesses?.length ?? 1) < 2}>
             <span className="business-avatar">{session.business.name.trim().split(/\\s+/).slice(0,2).map(x => x[0]).join("").toUpperCase()}</span>
-            <span className="business-copy"><strong>{session.business.name}</strong><small>{(session.businesses?.length ?? 1) > 1 ? "Cambiar empresa" : "Cuenta empresarial"}</small></span>
-            {(session.businesses?.length ?? 1) > 1 && <ChevronDown size={15} />}
+            <span className="business-copy"><strong>{session.business.name}</strong><small>{session.user.role === "OWNER" ? "Administrar empresas" : (session.businesses?.length ?? 1) > 1 ? "Cambiar empresa" : "Cuenta empresarial"}</small></span>
+            {(session.businesses?.length ?? 1) > 1 || session.user.role === "OWNER" ? <ChevronDown size={15} /> : null}
           </button>
-          {businessMenuOpen && (session.businesses?.length ?? 0) > 1 && <div className="business-menu">
-            {session.businesses?.map(item => <button key={item.id} className={item.id === session.business.id ? "business-menu-item active" : "business-menu-item"} disabled={switchingBusiness || item.id === session.business.id} onClick={() => void switchBusiness(item.id)}>
+          {businessMenuOpen && (session.user.role === "OWNER" || (session.businesses?.length ?? 0) > 1) && <div className="business-menu">
+            {session.businesses?.length > 1 && session.businesses.map(item => <button key={item.id} className={item.id === session.business.id ? "business-menu-item active" : "business-menu-item"} disabled={switchingBusiness || item.id === session.business.id} onClick={() => void switchBusiness(item.id)}>
               <strong>{item.name}</strong><small>{item.role === "OWNER" ? "Propietario" : item.role}</small>
             </button>)}
+            {session.user.role === "OWNER" && <form className="business-create-form" onSubmit={createBusiness}>
+              <label>Nueva empresa<input value={newBusinessName} onChange={e => setNewBusinessName(e.target.value)} minLength={2} maxLength={160} placeholder="Nombre de la empresa" required /></label>
+              <button type="submit" disabled={creatingBusiness || newBusinessName.trim().length < 2}>{creatingBusiness ? "Creando…" : "Crear y cambiar"}</button>
+            </form>}
             {businessSwitchError && <p className="business-switch-error">{businessSwitchError}</p>}
           </div>}
         </div>
