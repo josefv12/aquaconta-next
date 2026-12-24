@@ -2938,8 +2938,24 @@ def build_loan_schedule(
         if number not in paid_installments
     ]
     remaining_count = len(remaining_numbers)
-    if remaining_count == 0 or principal_balance <= 0:
+    if remaining_count == 0:
         return []
+    if principal_balance <= 0:
+        if grace_interest_due <= 0:
+            return []
+        installment_number = remaining_numbers[0]
+        due = add_calendar_months(start, grace_months + installment_number)
+        amount = grace_interest_due.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        return [{
+            "installment_number": installment_number,
+            "due_date": due.isoformat(),
+            "opening_balance": "0.00",
+            "principal_amount": "0.00",
+            "interest_amount": "0.00",
+            "grace_interest_amount": str(amount),
+            "installment_amount": str(amount),
+            "closing_balance": "0.00",
+        }]
     if monthly_rate:
         factor = (Decimal("1") + monthly_rate) ** remaining_count
         installment = principal_balance * monthly_rate * factor / (factor - Decimal("1"))
@@ -3065,7 +3081,7 @@ def get_simple_loan_detail(loan_id: UUID,identity: dict[str,str] = Depends(curre
 
     unpaid_grace_interest = Decimal(str(loan["grace_interest_pending"]))
     paid_installments={int(payment["installment_number"]) for payment in payments if payment["installment_number"] is not None}
-    schedule=build_loan_schedule(loan,paid_installments) if loan["outstanding_balance"]>0 else []
+    schedule=build_loan_schedule(loan,paid_installments)
     monthly_rate=loan_monthly_rate(Decimal(str(loan["annual_interest_rate"])))
     schedule_total=sum((Decimal(item["installment_amount"]) for item in schedule),Decimal("0"))
     total_to_pay=(schedule_total + (Decimal(str(loan["grace_interest_pending"])) if not schedule else Decimal("0"))).quantize(Decimal("0.01"))
