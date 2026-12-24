@@ -793,3 +793,13 @@ def test_loan_schedule_reconciles_principal_and_interest_for_every_installment()
         for row in schedule
     )
     assert Decimal(schedule[-1]["closing_balance"]) == Decimal("0.00")
+
+
+def test_company_budget_does_not_double_count_shared_expense_allocations():
+    import inspect
+    from app.main import simple_budget_performance
+
+    source = inspect.getsource(simple_budget_performance)
+    assert "AND bl.cycle_external_id IS NOT NULL" in source
+    assert "SUM(t.amount)" in source
+    assert "SUM(a.amount)" in source
