@@ -2656,6 +2656,88 @@ def create_simple_finance_transaction(request: SimpleTransactionRequest, identit
     return {"transaction": row}
 
 
+@app.post("/api/v1/finance/transactions/{transaction_id}/cancel", tags=["simple-finance"])
+def cancel_simple_finance_transaction(
+    transaction_id: UUID,
+    identity: dict[str, str] = Depends(current_identity),
+) -> dict[str, Any]:
+    """Cancel an unpaid transaction without deleting its audit history or cash movements."""
+    require_write_role(identity)
+    request_id = str(uuid4())
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",
+                    (identity["user_id"], request_id),
+                )
+                cursor.execute(
+                    """SELECT id,transaction_type,description,amount,transaction_date,status,paid_amount,is_shared_expense
+                       FROM financial_transactions
+                       WHERE id=%s AND business_id=%s
+                       FOR UPDATE""",
+                    (transaction_id, identity["business_id"]),
+                )
+                transaction = cursor.fetchone()
+                if not transaction:
+                    raise HTTPException(status_code=404, detail="Movimiento no encontrado")
+                if transaction["status"] == "CANCELLED":
+                    return {"status": "CANCELLED", "already_cancelled": True}
+                if transaction["paid_amount"] != Decimal("0"):
+                    raise HTTPException(
+                        status_code=409,
+                        detail="La operación tiene pagos o cobros registrados. Debe revertirse cada movimiento de caja antes de cancelarla.",
+                    )
+                cursor.execute(
+                    """SELECT EXISTS(
+                         SELECT 1 FROM simple_cash_movements
+                         WHERE business_id=%s AND transaction_id=%s
+                       ) AS has_cash_movements,
+                       EXISTS(
+                         SELECT 1
+                         FROM integration_source_records r
+                         JOIN expense_allocation_batches b ON b.source_record_id=r.id
+                         WHERE r.business_id=%s AND r.source_system='AQUACONTA'
+                           AND r.source_entity='expenses' AND r.source_external_id=%s
+                           AND b.status='POSTED'
+                       ) AS has_posted_allocations""",
+                    (identity["business_id"], transaction_id, identity["business_id"], str(transaction_id)),
+                )
+                linked = cursor.fetchone()
+                if linked["has_cash_movements"] or linked["has_posted_allocations"]:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="La operación ya tiene movimientos de caja o distribuciones confirmadas; requiere reversión controlada.",
+                    )
+                before = {
+                    "status": transaction["status"],
+                    "amount": str(transaction["amount"]),
+                    "paid_amount": str(transaction["paid_amount"]),
+                }
+                cursor.execute(
+                    """UPDATE financial_transactions
+                       SET status='CANCELLED',updated_at=now()
+                       WHERE id=%s AND business_id=%s
+                       RETURNING id,status,updated_at""",
+                    (transaction_id, identity["business_id"]),
+                )
+                updated = cursor.fetchone()
+                cursor.execute(
+                    """INSERT INTO audit_events(
+                         business_id,actor_user_id,entity_type,entity_id,action,before_data,after_data,request_id
+                       ) VALUES (%s,%s,'financial_transaction',%s,'CANCELLED',%s,%s,%s)""",
+                    (
+                        identity["business_id"], identity["user_id"], transaction_id,
+                        Jsonb(before), Jsonb({"status": "CANCELLED"}), request_id,
+                    ),
+                )
+    except HTTPException:
+        raise
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="No fue posible cancelar el movimiento") from exc
+    return {"transaction": updated, "status": "CANCELLED", "already_cancelled": False}
+
+
 @app.post("/api/v1/finance/transactions/{transaction_id}/settlements", tags=["simple-finance"], status_code=201)
 def settle_simple_finance_transaction(
     transaction_id: UUID,
