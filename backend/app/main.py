@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 import bcrypt
 import jwt
 import psycopg
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, model_validator
@@ -1252,6 +1252,49 @@ def sync_biofloc(identity: dict[str, str] = Depends(current_identity)) -> dict[s
                     )
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail="Could not acquire the Biofloc synchronization lock") from exc
+
+
+@app.post("/api/v1/internal/integrations/biofloc/sync", tags=["internal"], include_in_schema=False)
+def scheduled_biofloc_sync(
+    scheduler_token: str | None = Header(default=None, alias="X-Scheduler-Token"),
+) -> dict[str, Any]:
+    expected_token = os.getenv("BIOFLOC_SYNC_SCHEDULER_TOKEN", "")
+    if (
+        len(expected_token) < 32
+        or not scheduler_token
+        or not hmac.compare_digest(scheduler_token, expected_token)
+    ):
+        raise HTTPException(status_code=403, detail="Invalid scheduler credentials")
+
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """SELECT m.business_id,u.id AS user_id
+                       FROM business_memberships m
+                       JOIN app_users u ON u.id=m.user_id
+                       WHERE u.is_active=TRUE AND m.role='OWNER'
+                       ORDER BY m.business_id"""
+                )
+                owners = cursor.fetchall()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Could not resolve the Biofloc integration owner") from exc
+
+    # The current integration credentials are global. Fail closed unless there is
+    # exactly one active owner/business; multi-business scheduling needs per-tenant credentials.
+    if len(owners) != 1:
+        raise HTTPException(
+            status_code=409,
+            detail="Scheduled Biofloc sync requires exactly one active business owner",
+        )
+    owner = owners[0]
+    return sync_biofloc(
+        {
+            "user_id": str(owner["user_id"]),
+            "business_id": str(owner["business_id"]),
+            "role": "OWNER",
+        }
+    )
 
 
 def _sync_biofloc_impl(identity: dict[str, str]) -> dict[str, Any]:
