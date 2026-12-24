@@ -176,7 +176,7 @@ Los movimientos se almacenan como INCOME/EXPENSE ordinarios y no tienen un `tran
 
 ### P1-08 — Sincronización Biofloc: ejecución desatendida y reintento
 
-No hay un Cron Job activo. El refresco automático ocurre al abrir Ciclos productivos cuando la última ejecución tiene más de seis horas. Render informa que ambos servicios están en plan Free, por lo que la ejecución desatendida requiere scheduler externo o infraestructura compatible.
+No hay un Cron Job activo. El refresco automático ocurre al abrir Ciclos productivos cuando la última ejecución tiene más de seis horas. La API está en plan Free y el intento previo de crear un Cron Job en ese plan fue rechazado; la ejecución desatendida requiere scheduler externo o infraestructura compatible.
 
 Además, el frontend calcula `stale` por antigüedad: una ejecución FAILED reciente no vuelve a intentarse hasta que transcurran seis horas. Un fallo debe permitir reintento controlado, con backoff y protección contra concurrencia.
 
@@ -320,7 +320,7 @@ La consulta de solo lectura encontró:
 - Revisión de workflow CI y despliegues Render.
 - Identificación y documentación de hallazgos.
 
-**No se hicieron escrituras en Neon ni cambios de lógica de aplicación.** El único cambio que debe realizarse al cerrar esta auditoría es guardar este informe en el repositorio. No se alteraron importes, pagos, asignaciones ni saldos de producción.
+**No se hicieron escrituras en Neon ni cambios de lógica de aplicación.** Este informe quedó guardado en el repositorio. No se alteraron importes, pagos, asignaciones ni saldos de producción.
 
 ## 12. Criterio de aceptación para declarar AquaConta terminada
 
