@@ -4221,6 +4221,9 @@ def simple_budget_performance(budget_id: UUID,identity: dict[str,str] = Depends(
                            ON mapped_category.business_id=batch.business_id
                           AND lower(mapped_category.name)=lower(expense.payload->>'categoria')
                          WHERE batch.business_id=b.business_id AND batch.status='POSTED'
+                           -- Company-wide lines already include the original shared expense in SUM(t.amount).
+                           -- Allocated shares are added only to cycle-specific budget lines.
+                           AND bl.cycle_external_id IS NOT NULL
                            AND expense.source_system='AQUACONTA'
                            AND expense.source_entity='expenses'
                            AND mapped_category.id=bl.category_id
