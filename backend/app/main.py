@@ -1553,6 +1553,8 @@ def _sync_biofloc_impl(identity: dict[str, str]) -> dict[str, Any]:
                 return payload
 
             lots=get_collection("/api/v1/lotes/")
+            # Read-only inventory snapshot; Biofloc remains the inventory owner.
+            inventory_stock=get_collection("/api/v1/productos/stock")
             cycle_costs=[]
             for lot in lots:
                 lot_id=lot.get("id")
@@ -1577,6 +1579,7 @@ def _sync_biofloc_impl(identity: dict[str, str]) -> dict[str, Any]:
         source_sets=[
             ("lots",lots),
             ("cycle_costs",cycle_costs),
+            ("inventory_stock",inventory_stock),
         ]
         records_read=sum(len(items) for _,items in source_sets)
         records_written=0
@@ -1632,7 +1635,8 @@ def _sync_biofloc_impl(identity: dict[str, str]) -> dict[str, Any]:
                     )
 
                 # AquaConta no importa ni distribuye gastos desde Biofloc.
-                # La sincronización conserva únicamente datos operativos y costos productivos.
+                # inventory_stock is a read-only snapshot; it never creates payments,
+                # inventory movements or production costs.
                 cursor.execute(
                     """
                     UPDATE integration_sync_runs
@@ -4237,3 +4241,38 @@ def simple_budget_performance(budget_id: UUID,identity: dict[str,str] = Depends(
         raise HTTPException(status_code=503,detail="No fue posible calcular la ejecución del presupuesto") from exc
     if not rows: raise HTTPException(status_code=404,detail="Presupuesto no encontrado o sin líneas")
     return {"performance":rows}
+
+@app.get("/api/v1/integrations/biofloc/inventory", tags=["integrations"])
+def biofloc_inventory(identity: dict[str, str] = Depends(current_identity)) -> dict[str, Any]:
+    """Latest read-only Biofloc inventory snapshot."""
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT source_external_id, payload, synced_at
+                    FROM integration_source_records
+                    WHERE business_id=%s AND source_system='BIOFLOC_ERP'
+                      AND source_entity='inventory_stock' AND source_deleted_at IS NULL
+                    ORDER BY payload->>'codigo', source_external_id
+                    """,
+                    (identity["business_id"],),
+                )
+                rows = cursor.fetchall()
+                cursor.execute(
+                    """
+                    SELECT MAX(finished_at) AS last_successful_sync
+                    FROM integration_sync_runs
+                    WHERE business_id=%s AND source_system='BIOFLOC_ERP' AND status='SUCCEEDED'
+                    """,
+                    (identity["business_id"],),
+                )
+                sync = cursor.fetchone()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="No fue posible consultar el espejo de inventario Biofloc") from exc
+    return {
+        "source": "BIOFLOC_ERP",
+        "read_only": True,
+        "last_successful_sync": sync["last_successful_sync"] if sync else None,
+        "items": [{"source_id": row["source_external_id"], **(row["payload"] or {}), "synced_at": row["synced_at"]} for row in rows],
+    }
