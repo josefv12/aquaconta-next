@@ -1895,10 +1895,11 @@ def adjust_biofloc_expense_allocation(
                 if not source:
                     cursor.execute(
                         """
-                        SELECT id,transaction_date,description,amount,third_party_name,tank_external_id,
-                               cycle_external_id,status
-                        FROM financial_transactions
-                        WHERE business_id=%s AND id::text=%s AND transaction_type='EXPENSE'
+                        SELECT t.id,t.transaction_date,t.description,t.amount,t.third_party_name,t.tank_external_id,
+                               t.cycle_external_id,t.status,c.name AS category
+                        FROM financial_transactions t JOIN financial_categories c ON c.id=t.category_id
+                        WHERE t.business_id=%s AND t.id::text=%s AND t.transaction_type='EXPENSE'
+                          AND lower(c.name) NOT LIKE '%interes%' AND lower(c.name) NOT LIKE '%financ%'
                         FOR UPDATE
                         """,
                         (identity["business_id"],source_external_id),
@@ -1913,6 +1914,7 @@ def adjust_biofloc_expense_allocation(
                             "lote_id":None,
                             "estanque_id":transaction["tank_external_id"],
                             "origen":"AQUACONTA",
+                            "categoria":transaction["category"],
                         }
                         cursor.execute(
                             """
