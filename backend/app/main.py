@@ -2742,6 +2742,8 @@ class SimpleTransactionRequest(BaseModel):
     tank_external_id: str | None = Field(default=None, max_length=100)
     third_party_name: str | None = Field(default=None, max_length=180)
     is_shared_expense: bool = False
+    quantity_kg: Decimal | None = Field(default=None, gt=0, le=Decimal("999999999"))
+    unit_price_per_kg: Decimal | None = Field(default=None, gt=0, le=Decimal("999999999999"))
 
 
 class SimpleSettlementRequest(BaseModel):
@@ -2817,7 +2819,7 @@ def list_simple_finance_transactions(
         with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
-                    """SELECT t.id,t.transaction_type,t.description,t.amount,t.transaction_date,t.due_date,
+                    """SELECT t.id,t.transaction_type,t.description,t.amount,t.quantity_kg,t.unit_price_per_kg,t.transaction_date,t.due_date,
                               t.cycle_external_id,t.tank_external_id,t.third_party_name,t.status,t.paid_amount,
                               (t.amount-t.paid_amount)::numeric(18,2) AS pending_amount,
                               c.name AS category_name,c.id AS category_id
@@ -2848,22 +2850,32 @@ def create_simple_finance_transaction(request: SimpleTransactionRequest, identit
             with connection.cursor() as cursor:
                 cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(uuid4())))
                 cursor.execute(
-                    """SELECT id FROM financial_categories
+                    """SELECT id,name FROM financial_categories
                        WHERE id=%s AND business_id=%s AND category_type=%s AND is_active=TRUE""",
                     (request.category_id, identity["business_id"], request.transaction_type),
                 )
-                if not cursor.fetchone():
+                category=cursor.fetchone()
+                if not category:
                     raise HTTPException(status_code=422, detail="La categoría no corresponde al tipo de movimiento")
+                is_fish_sale=request.transaction_type=="INCOME" and category["name"]=="Venta de pescado"
+                has_sale_details=request.quantity_kg is not None or request.unit_price_per_kg is not None
+                if is_fish_sale and (request.quantity_kg is None or request.unit_price_per_kg is None):
+                    raise HTTPException(status_code=422,detail="Para registrar una venta de pescado indica los kilos y el precio por kilogramo")
+                if has_sale_details and not is_fish_sale:
+                    raise HTTPException(status_code=422,detail="Los kilos y el precio por kilogramo solo aplican a Venta de pescado")
+                if has_sale_details and quantized_money(request.quantity_kg*request.unit_price_per_kg)!=amount:
+                    raise HTTPException(status_code=422,detail="El total debe coincidir con kilos multiplicados por precio por kilogramo")
                 cursor.execute(
                     """INSERT INTO financial_transactions(
                          business_id,category_id,transaction_type,description,amount,transaction_date,due_date,
-                         cycle_external_id,tank_external_id,third_party_name,is_shared_expense)
-                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                       RETURNING id,transaction_type,description,amount,transaction_date,due_date,
+                         cycle_external_id,tank_external_id,third_party_name,is_shared_expense,quantity_kg,unit_price_per_kg)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                       RETURNING id,transaction_type,description,amount,quantity_kg,unit_price_per_kg,transaction_date,due_date,
                                  cycle_external_id,tank_external_id,third_party_name,status,paid_amount,is_shared_expense""",
                     (identity["business_id"], request.category_id, request.transaction_type, request.description.strip(),
                      amount, request.transaction_date, request.due_date, request.cycle_external_id,
-                     request.tank_external_id, request.third_party_name, request.is_shared_expense if request.transaction_type == "EXPENSE" else False),
+                     request.tank_external_id, request.third_party_name, request.is_shared_expense if request.transaction_type == "EXPENSE" else False,
+                     request.quantity_kg,request.unit_price_per_kg),
                 )
                 row = cursor.fetchone()
     except HTTPException:
