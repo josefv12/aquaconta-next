@@ -242,3 +242,26 @@ h1,h2,p{margin-top:0}h1{font:700 27px Manrope,sans-serif;letter-spacing:-.8px;ma
 .cash-opening-card-foot .primary-action{height:39px;padding:0 17px;border-radius:8px;font-size:10px}
 @media(max-width:1000px){.cash-opening-grid{grid-template-columns:1fr}.cash-opening-card{padding:18px}}
 @media(max-width:600px){.cash-opening-panel{padding:15px}.cash-opening-panel>.panel-heading{align-items:flex-start;flex-direction:column}.cash-opening-currency{align-self:flex-start}.cash-opening-card{padding:14px}.cash-opening-fields{grid-template-columns:1fr}.cash-opening-fields label:nth-child(3){grid-column:auto}.cash-opening-card-foot{align-items:stretch}.cash-opening-card-foot p{max-width:none}.cash-opening-card-foot .primary-action{width:100%}}
+
+
+/* Loan terms: fixed installment count, optional grace and payment estimates. */
+.loan-create-panel{padding:22px;margin-top:16px}
+.loan-create-panel>.panel-heading{padding-bottom:15px;border-bottom:1px solid #26392d}
+.loan-create-panel>.panel-heading p{line-height:1.55;margin-top:5px}
+.loan-create-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px 18px;margin-top:18px}
+.loan-create-grid label{display:flex;flex-direction:column;gap:7px;min-width:0;color:#a9bdb0;font-size:10px;font-weight:600}
+.loan-create-grid input,.loan-create-grid select{height:42px;width:100%;min-width:0;padding:0 12px;border:1px solid #344b3a;border-radius:8px;background:#09150f;color:#e4eee7;font:500 12px 'DM Sans',sans-serif;outline:none}
+.loan-create-grid input:focus,.loan-create-grid select:focus{border-color:#75c493;box-shadow:0 0 0 3px #75c49320}
+.loan-create-grid small{color:#718879;font-size:9px;font-weight:400;line-height:1.45}
+.loan-estimate-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:19px 0 11px}
+.loan-estimate-grid article{display:flex;flex-direction:column;gap:8px;min-width:0;padding:13px;border:1px solid #2b4032;border-radius:9px;background:#0d1912}
+.loan-estimate-grid article span{font-size:9px;line-height:1.4;color:#82998b}
+.loan-estimate-grid article strong{font:700 16px Manrope,sans-serif;color:#e0ece3;overflow-wrap:anywhere}
+.loan-estimate-grid .loan-estimate-total{border-color:#41674b;background:linear-gradient(145deg,#183322,#12251a)}
+.loan-estimate-grid .loan-estimate-total strong{color:#a8e0b5;font-size:18px}
+.loan-estimate-note{margin:0 0 16px;color:#7f9587;font-size:9px;line-height:1.6}
+.loan-create-panel form>.primary-action{height:41px;padding:0 18px}
+.loan-schedule-heading{margin:20px 0 7px;padding-top:15px;border-top:1px solid #26392d}
+.loan-detail-panel .metrics-grid{margin:17px 0}
+@media(max-width:850px){.loan-estimate-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.loan-create-panel{padding:15px}.loan-create-grid{grid-template-columns:1fr;gap:13px}.loan-estimate-grid{grid-template-columns:1fr 1fr}.loan-estimate-grid article strong{font-size:14px}}
