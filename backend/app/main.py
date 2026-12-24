@@ -1441,7 +1441,7 @@ def cycle_financial_summary(
                     JOIN expense_allocation_batches b ON b.id=a.batch_id
                     JOIN integration_source_records r ON r.id=b.source_record_id
                     WHERE b.business_id=%s AND b.status='POSTED'
-                      AND r.source_system IN ('BIOFLOC_ERP','AQUACONTA') AND r.source_entity='expenses'
+                      AND r.source_system='AQUACONTA' AND r.source_entity='expenses'
                       AND date_trunc('month',(r.payload->>'fecha')::date)::date<=%s
                     GROUP BY a.cycle_external_id,date_trunc('month',(r.payload->>'fecha')::date)::date
                     """,
@@ -2713,8 +2713,9 @@ def simple_finance_summary(
                     (identity["business_id"],month_start,month_start,cycle_external_id,cycle_external_id),
                 )
                 shared_expenses=cursor.fetchone()["shared_expenses"]
+                # Shared allocations are a breakdown of expenses already recognized.
+                # Do not add them again to company-wide expenses.
                 totals["shared_expenses"]=shared_expenses
-                totals["expenses_recognized"] += shared_expenses
                 cursor.execute(
                     """INSERT INTO simple_cash_accounts(business_id,account_type,name)
                        VALUES (%s,'CASH','Caja principal'),(%s,'BANK','Cuenta bancaria principal')
