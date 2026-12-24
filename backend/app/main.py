@@ -1533,13 +1533,17 @@ def _biofloc_source_record_id(entity: str, payload: dict[str, Any]) -> Any:
     return None
 
 
-def _validate_biofloc_inventory_snapshot(items: list[dict[str, Any]], existing_active_count: int) -> None:
-    """Reject inventory snapshots that could make known stock disappear or collide."""
+def _validate_biofloc_inventory_snapshot(
+    items: list[dict[str, Any]],
+    existing_active_count: int,
+    entity_name: str = "inventory",
+) -> None:
+    """Reject empty or malformed authoritative snapshots that could erase known records."""
     if not isinstance(items, list):
-        raise ValueError("Biofloc inventory snapshot must be a list")
+        raise ValueError(f"Biofloc {entity_name} snapshot must be a list")
     if not items and existing_active_count > 0:
         raise ValueError(
-            "Biofloc returned an empty inventory snapshot while AquaConta still has active inventory records"
+            f"Biofloc returned an empty {entity_name} snapshot while AquaConta still has active {entity_name} records"
         )
 
     seen_ids: set[str] = set()
@@ -1560,9 +1564,9 @@ def _validate_biofloc_inventory_snapshot(items: list[dict[str, Any]], existing_a
 
 def _sync_biofloc_impl(identity: dict[str, str]) -> dict[str, Any]:
     require_write_role(identity)
-    base_url,email,password=biofloc_settings()
     run_id: UUID | None = None
     try:
+        base_url,email,password=biofloc_settings()
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
                 cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(uuid4())))
@@ -1628,15 +1632,19 @@ def _sync_biofloc_impl(identity: dict[str, str]) -> dict[str, Any]:
                 cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(uuid4())))
                 cursor.execute(
                     """
-                    SELECT COUNT(*) AS active_count
+                    SELECT source_entity,COUNT(*) AS active_count
                     FROM integration_source_records
                     WHERE business_id=%s AND source_system='BIOFLOC_ERP'
-                      AND source_entity='inventory_stock' AND source_deleted_at IS NULL
+                      AND source_entity IN ('lots','inventory_stock') AND source_deleted_at IS NULL
+                    GROUP BY source_entity
                     """,
                     (identity["business_id"],),
                 )
-                existing_inventory_count = cursor.fetchone()["active_count"]
-                _validate_biofloc_inventory_snapshot(inventory_stock, existing_inventory_count)
+                active_counts = {row["source_entity"]: row["active_count"] for row in cursor.fetchall()}
+                _validate_biofloc_inventory_snapshot(lots, active_counts.get("lots", 0), "lots")
+                _validate_biofloc_inventory_snapshot(
+                    inventory_stock, active_counts.get("inventory_stock", 0), "inventory"
+                )
 
                 for entity,items in source_sets:
                     for payload in items:
