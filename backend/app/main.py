@@ -1295,12 +1295,17 @@ def sync_biofloc(identity: dict[str, str] = Depends(current_identity)) -> dict[s
                         )
                         records_written+=1
 
-                # Automatically distribute shared Biofloc expenses across the cycles
-                # that were in production on the expense date. Posted allocations are
-                # immutable, so repeated synchron                # AquaConta no importa ni distribuye gastos desde Biofloc.
+                # AquaConta no importa ni distribuye gastos desde Biofloc.
                 # La sincronización conserva únicamente datos operativos y costos productivos.
-
+                cursor.execute(
+                    """
+                    UPDATE integration_sync_runs
+                    SET status='SUCCEEDED',finished_at=now(),records_read=%s,records_written=%s,error_summary=NULL
                     WHERE id=%s
+                    """,
+                    (records_read,records_written,run_id),
+                )
+
                     """,
                     (records_read,records_written,run_id),
                 )
