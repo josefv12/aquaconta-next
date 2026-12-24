@@ -1553,8 +1553,6 @@ def _sync_biofloc_impl(identity: dict[str, str]) -> dict[str, Any]:
                 return payload
 
             lots=get_collection("/api/v1/lotes/")
-            purchases=get_collection("/api/v1/compras/")
-            sales=get_collection("/api/v1/ventas/")
             cycle_costs=[]
             for lot in lots:
                 lot_id=lot.get("id")
@@ -1578,8 +1576,6 @@ def _sync_biofloc_impl(identity: dict[str, str]) -> dict[str, Any]:
 
         source_sets=[
             ("lots",lots),
-            ("purchases",purchases),
-            ("sales",sales),
             ("cycle_costs",cycle_costs),
         ]
         records_read=sum(len(items) for _,items in source_sets)
