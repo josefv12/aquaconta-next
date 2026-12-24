@@ -28,7 +28,7 @@ function todayInBogota(): string {
 const navigation = [
   {
     label: "GENERAL",
-    items: [{ name: "Resumen", icon: LayoutDashboard }, { name: "Ciclos productivos", icon: Fish }],
+    items: [{ name: "Resumen", icon: LayoutDashboard }, { name: "Ciclos productivos", icon: Fish }, { name: "Ventas", icon: ShoppingBag }],
   },
   {
     label: "FINANZAS",
@@ -533,7 +533,7 @@ function PaymentsPage({token}:{token:string}){
     finally{setSaving(false);}
   }
   return <section className="vouchers-page">
-    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> TESORERÍA</div><h1>Caja y bancos</h1><p className="subtitle">Registra recaudos y pagos, separados de la causación contable.</p></div><button className="primary-action" onClick={()=>setShowForm(!showForm)}>{showForm?"Cancelar":"+ Registrar movimiento"}</button></div>
+    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> TESORERÍA</div><h1>Caja y bancos</h1><p className="subtitle">Registra recaudos y pagos, separados de la causación contable.</p></div><button className="primary-action" onClick={()=>setShowForm(!showForm)}>{showForm?"Cancelar":salesOnly?"+ Registrar venta":"+ Registrar movimiento"}</button></div>
     {error&&<div className="inline-error">{error}</div>}
     {showForm&&<section className="panel voucher-form-panel"><div className="panel-heading"><div><h2>Nuevo movimiento de tesorería</h2><p>El pago se aplica a un documento abierto y genera su comprobante.</p></div></div>
       <form className="voucher-form" onSubmit={save}><div className="voucher-meta document-meta">
@@ -1062,12 +1062,12 @@ type SimpleTransaction = {
 type SimpleSummary = {
   income_recognized: string; expenses_recognized: string; receivable: string; payable: string; shared_expenses?: string;
 };
-function SimpleFinancePage({ token, filter, openSharedExpense = false }: { token: string; filter?: "INCOME" | "EXPENSE"; openSharedExpense?: boolean }) {
+function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly = false }: { token: string; filter?: "INCOME" | "EXPENSE"; openSharedExpense?: boolean; salesOnly?: boolean }) {
   const [categories,setCategories]=useState<SimpleCategory[]>([]);
   const [transactions,setTransactions]=useState<SimpleTransaction[]>([]);
   const [summary,setSummary]=useState<SimpleSummary>({income_recognized:"0",expenses_recognized:"0",receivable:"0",payable:"0"});
   const [showForm,setShowForm]=useState(false);
-  const [type,setType]=useState<"INCOME"|"EXPENSE">(filter??"EXPENSE");
+  const [type,setType]=useState<"INCOME"|"EXPENSE">(filter??(salesOnly?"INCOME":"EXPENSE"));
   const [category,setCategory]=useState("");
   const [description,setDescription]=useState("");
   const [amount,setAmount]=useState("");
@@ -1108,9 +1108,10 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false }: { token
     finally{setLoading(false);}
   }
   useEffect(()=>{void load();},[token,month]);
-  useEffect(()=>{if(filter){setType(filter);setShowForm(false);setSettling(null);}},[filter]);
+  useEffect(()=>{if(filter){setType(filter);setShowForm(false);setSettling(null);}else if(salesOnly){setType("INCOME");setShowForm(false);setSettling(null);}},[filter,salesOnly]);
   useEffect(()=>{if(openSharedExpense){setType("EXPENSE");setIsSharedExpense(true);setShowForm(true);setSettling(null);}},[openSharedExpense]);
   const selectedCategory=categories.find(c=>c.id===category);
+  useEffect(()=>{if(salesOnly){const saleCategory=categories.find(c=>c.category_type==="INCOME"&&c.name==="Venta de pescado");if(saleCategory)setCategory(saleCategory.id);}},[salesOnly,categories]);
   const isFishSale=type==="INCOME"&&selectedCategory?.name==="Venta de pescado";
   useEffect(()=>{const match=categories.find(c=>c.category_type===type);if(match)setCategory(match.id);},[type,categories]);
   async function save(e:FormEvent){
@@ -1157,18 +1158,18 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false }: { token
     {label:"Por cobrar",value:cop(summary.receivable)},
     {label:"Por pagar",value:cop(summary.payable)}
   ];
-  const visibleTransactions=transactions.filter(t=>!filter||(t.transaction_type===filter&&t.status!=="PAID"&&t.status!=="CANCELLED"&&Number(t.pending_amount)>0));
+  const visibleTransactions=transactions.filter(t=>salesOnly?t.category_name==="Venta de pescado":!filter||(t.transaction_type===filter&&t.status!=="PAID"&&t.status!=="CANCELLED"&&Number(t.pending_amount)>0));
   const isOverdue=(t:SimpleTransaction)=>Boolean(t.due_date&&Number(t.pending_amount)>0&&t.due_date<todayInBogota());
   return <section className="vouchers-page">
-    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> FINANZAS</div><h1>{filter==="INCOME"?"Cuentas por cobrar":filter==="EXPENSE"?"Cuentas por pagar":"Movimientos financieros"}</h1><p className="subtitle">Registra operaciones y consulta los saldos pendientes, sin códigos contables.</p></div><button className="primary-action" onClick={()=>{setShowForm(v=>!v);setSettling(null);}}> {showForm?"Cancelar":"+ Registrar movimiento"}</button></div>
+    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> FINANZAS</div><h1>{salesOnly?"Ventas de pescado":filter==="INCOME"?"Cuentas por cobrar":filter==="EXPENSE"?"Cuentas por pagar":"Movimientos financieros"}</h1><p className="subtitle">Registra operaciones y consulta los saldos pendientes, sin códigos contables.</p></div><button className="primary-action" onClick={()=>{setShowForm(v=>!v);setSettling(null);}}> {showForm?"Cancelar":"+ Registrar movimiento"}</button></div>
     <div className="notice"><div className="notice-icon"><Wallet size={19}/></div><div><strong>Una cosa es registrar el ingreso o gasto y otra recibir o pagar el dinero.</strong><p>El registro muestra el resultado financiero. Cuando cobres o pagues, registra ese movimiento para actualizar caja o banco.</p></div><span className="notice-tag">GESTIÓN SIMPLE</span></div>
     {error&&<div className="inline-error">{error}</div>}{notice&&<div className="notice"><div className="notice-icon"><Activity size={18}/></div><div><strong>{notice}</strong></div></div>}
     <div className="metrics-grid">{moneyCards.map(card=><article className="metric-card" key={card.label}><div className="metric-top"><span>{card.label}</span></div><strong className="metric-value">{card.value}</strong><p>{month||"Todos los periodos"}</p></article>)}</div>
-    {showForm&&<section className="panel voucher-form-panel"><div className="panel-heading"><div><h2>Nuevo ingreso o gasto</h2><p>Los campos marcados son necesarios para guardar la operación.</p></div></div>
+    {showForm&&<section className="panel voucher-form-panel"><div className="panel-heading"><div><h2>{salesOnly?"Registrar venta de pescado":"Nuevo ingreso o gasto"}</h2><p>Los campos marcados son necesarios para guardar la operación.</p></div></div>
       <form onSubmit={save} className="voucher-form">
         <div className="form-grid">
-          <label>Tipo de movimiento<select value={type} disabled={!!filter} onChange={e=>{setType(e.target.value as "INCOME"|"EXPENSE");setQuantityKg("");setUnitPricePerKg("");setAmount("");}}><option value="EXPENSE">Gasto</option><option value="INCOME">Ingreso</option></select></label>
-          <label>Concepto<select value={category} onChange={e=>{setCategory(e.target.value);setQuantityKg("");setUnitPricePerKg("");setAmount("");}} required>{categories.filter(c=>c.category_type===type).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+          <label>Tipo de movimiento<select value={type} disabled={!!filter||salesOnly} onChange={e=>{setType(e.target.value as "INCOME"|"EXPENSE");setQuantityKg("");setUnitPricePerKg("");setAmount("");}}><option value="EXPENSE">Gasto</option><option value="INCOME">Ingreso</option></select></label>
+          <label>Concepto<select value={category} onChange={e=>{setCategory(e.target.value);setQuantityKg("");setUnitPricePerKg("");setAmount("");}} required>{categories.filter(c=>c.category_type===type&&(!salesOnly||c.name==="Venta de pescado")).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
           <label className="document-description">Descripción<input value={description} onChange={e=>setDescription(e.target.value)} minLength={3} required placeholder="Ej. Compra de alimento del ciclo"/></label>
           <label>Valor total (COP)<input type="number" min="1" step="0.01" value={amount} onChange={e=>setAmount(e.target.value)} readOnly={isFishSale} required/>{isFishSale&&<small>Se calcula automáticamente con kilos × precio por kg.</small>}</label>
           {isFishSale&&<><label>Kilos vendidos<input type="number" min="0.001" step="0.001" value={quantityKg} onChange={e=>{const value=e.target.value;setQuantityKg(value);setAmount((Number(value)*Number(unitPricePerKg||0)).toFixed(2));}} required/></label><label>Precio por kilogramo (COP)<input type="number" min="0.01" step="0.01" value={unitPricePerKg} onChange={e=>{const value=e.target.value;setUnitPricePerKg(value);setAmount((Number(quantityKg||0)*Number(value)).toFixed(2));}} required/></label></>}
@@ -1186,8 +1187,8 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false }: { token
         <label>¿Dónde se movió el dinero?<select value={cashLocation} onChange={e=>setCashLocation(e.target.value as "CASH"|"BANK")}><option value="BANK">Banco</option><option value="CASH">Caja</option></select></label>
       </div><div className="voucher-form-actions"><button className="primary-action" disabled={saving}>{saving?"Guardando…":"Confirmar cobro o pago"}</button><button type="button" className="secondary-action" onClick={()=>setSettling(null)}>Cancelar</button></div></form>
     </section>}
-    <section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>{filter==="INCOME"?"Cuentas por cobrar abiertas":filter==="EXPENSE"?"Cuentas por pagar abiertas":"Historial de ingresos y gastos"}</h2><p>{filter?"Solo se muestran saldos pendientes o parciales, con sus vencimientos.":"Consulta operaciones pendientes, parciales y pagadas."}</p></div><label>Mes <input type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label></div>
-      {loading?<div className="table-empty">Cargando movimientos…</div>:visibleTransactions.length===0?<div className="table-empty"><strong>{filter?"No hay saldos pendientes":"Aún no hay movimientos"}</strong><p>{filter?"Las operaciones pagadas o canceladas no aparecen en esta cartera.":"Registra tu primer ingreso o gasto para comenzar."}</p></div>:<div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Fecha</th><th>Vencimiento</th><th>Tipo / concepto</th><th>Descripción</th><th>Valor</th><th>Pagado / cobrado</th><th>Pendiente</th><th>Estado</th><th>Acción</th></tr></thead><tbody>{visibleTransactions.map(t=><tr key={t.id}><td>{t.transaction_date}</td><td>{t.due_date??"—"}{isOverdue(t)&&<small>VENCIDA</small>}</td><td><strong>{t.transaction_type==="INCOME"?"Ingreso":"Gasto"}</strong><small>{t.category_name}</small></td><td>{t.description}<small>{t.third_party_name||t.cycle_external_id||""}</small>{t.quantity_kg&&<small>{Number(t.quantity_kg).toLocaleString("es-CO")} kg × {cop(t.unit_price_per_kg??0)}/kg</small>}</td><td>{cop(t.amount)}</td><td>{cop(t.paid_amount)}</td><td>{cop(t.pending_amount)}</td><td>{t.status==="CANCELLED"?"Cancelado":t.status==="PAID"?"Pagado":t.status==="PARTIAL"?"Parcial":"Pendiente"}</td><td>{t.status!=="CANCELLED"&&Number(t.pending_amount)>0&&<button className="secondary-action" onClick={()=>{setSettling(t);setSettlementAmount(t.pending_amount);setShowForm(false);}}> {t.transaction_type==="INCOME"?"Cobrar":"Pagar"} </button>}{t.status!=="CANCELLED"&&Number(t.paid_amount)===0&&<button className="secondary-action" disabled={saving} onClick={()=>void cancelTransaction(t)}>Cancelar operación</button>}</td></tr>)}</tbody></table></div>}
+    <section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>{salesOnly?"Historial de ventas":filter==="INCOME"?"Cuentas por cobrar abiertas":filter==="EXPENSE"?"Cuentas por pagar abiertas":"Historial de ingresos y gastos"}</h2><p>{filter?"Solo se muestran saldos pendientes o parciales, con sus vencimientos.":"Consulta operaciones pendientes, parciales y pagadas."}</p></div><label>Mes <input type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label></div>
+      {loading?<div className="table-empty">Cargando movimientos…</div>:visibleTransactions.length===0?<div className="table-empty"><strong>{salesOnly?"No hay ventas registradas":filter?"No hay saldos pendientes":"Aún no hay movimientos"}</strong><p>{salesOnly?"Las ventas de pescado registradas aparecerán aquí.":filter?"Las operaciones pagadas o canceladas no aparecen en esta cartera.":"Registra tu primer ingreso o gasto para comenzar."}</p></div>:<div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Fecha</th><th>Vencimiento</th><th>Tipo / concepto</th><th>Descripción</th><th>Valor</th><th>Pagado / cobrado</th><th>Pendiente</th><th>Estado</th><th>Acción</th></tr></thead><tbody>{visibleTransactions.map(t=><tr key={t.id}><td>{t.transaction_date}</td><td>{t.due_date??"—"}{isOverdue(t)&&<small>VENCIDA</small>}</td><td><strong>{t.transaction_type==="INCOME"?"Ingreso":"Gasto"}</strong><small>{t.category_name}</small></td><td>{t.description}<small>{t.third_party_name||t.cycle_external_id||""}</small>{t.quantity_kg&&<small>{Number(t.quantity_kg).toLocaleString("es-CO")} kg × {cop(t.unit_price_per_kg??0)}/kg</small>}</td><td>{cop(t.amount)}</td><td>{cop(t.paid_amount)}</td><td>{cop(t.pending_amount)}</td><td>{t.status==="CANCELLED"?"Cancelado":t.status==="PAID"?"Pagado":t.status==="PARTIAL"?"Parcial":"Pendiente"}</td><td>{t.status!=="CANCELLED"&&Number(t.pending_amount)>0&&<button className="secondary-action" onClick={()=>{setSettling(t);setSettlementAmount(t.pending_amount);setShowForm(false);}}> {t.transaction_type==="INCOME"?"Cobrar":"Pagar"} </button>}{t.status!=="CANCELLED"&&Number(t.paid_amount)===0&&<button className="secondary-action" disabled={saving} onClick={()=>void cancelTransaction(t)}>Cancelar operación</button>}</td></tr>)}</tbody></table></div>}
     </section>
   </section>;
 }
@@ -1503,7 +1504,7 @@ function App() {
         </header>
 
         <div className="content">
-          {active === "Ciclos productivos" ? <BioflocCyclesPage token={token ?? ""} /> : active === "Movimientos" ? <SimpleFinancePage token={token ?? ""} /> : active === "Registrar gasto compartido" ? <SimpleFinancePage token={token ?? ""} openSharedExpense /> : active === "Cuentas por cobrar" ? <SimpleFinancePage token={token ?? ""} filter="INCOME" /> : active === "Cuentas por pagar" ? <SimpleFinancePage token={token ?? ""} filter="EXPENSE" /> : active === "Caja y bancos" ? <SimpleCashPage token={token ?? ""} /> : active === "Gastos compartidos" ? <SharedExpensesPage token={token ?? ""} onRegister={()=>setActive("Registrar gasto compartido")} /> : active === "Terceros" ? <ThirdPartiesPage token={token ?? ""} /> : active === "Presupuestos" ? <SimpleBudgetsPage token={token ?? ""} /> : active === "Préstamos" ? <SimpleLoansPage token={token ?? ""} /> : active === "Informes financieros" ? <SimpleReportsPage token={token ?? ""} /> : active !== "Resumen" ? (
+          {active === "Ciclos productivos" ? <BioflocCyclesPage token={token ?? ""} /> : active === "Ventas" ? <SimpleFinancePage token={token ?? ""} salesOnly /> : active === "Movimientos" ? <SimpleFinancePage token={token ?? ""} /> : active === "Registrar gasto compartido" ? <SimpleFinancePage token={token ?? ""} openSharedExpense /> : active === "Cuentas por cobrar" ? <SimpleFinancePage token={token ?? ""} filter="INCOME" /> : active === "Cuentas por pagar" ? <SimpleFinancePage token={token ?? ""} filter="EXPENSE" /> : active === "Caja y bancos" ? <SimpleCashPage token={token ?? ""} /> : active === "Gastos compartidos" ? <SharedExpensesPage token={token ?? ""} onRegister={()=>setActive("Registrar gasto compartido")} /> : active === "Terceros" ? <ThirdPartiesPage token={token ?? ""} /> : active === "Presupuestos" ? <SimpleBudgetsPage token={token ?? ""} /> : active === "Préstamos" ? <SimpleLoansPage token={token ?? ""} /> : active === "Informes financieros" ? <SimpleReportsPage token={token ?? ""} /> : active !== "Resumen" ? (
             <section className="module-placeholder">
               <div className="eyebrow"><span className="live-dot" /> AQUACONTA</div>
               <h1>{active}</h1>
