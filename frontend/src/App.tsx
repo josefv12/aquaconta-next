@@ -10,6 +10,7 @@ import {
   CreditCard,
   Fish,
   LayoutDashboard,
+  Landmark,
   Menu,
   Search,
   Settings,
@@ -1159,13 +1160,13 @@ function SimpleCashPage({token}:{token:string}){
     <div className="notice"><div className="notice-icon"><Wallet size={19}/></div><div><strong>El saldo disponible parte de tu saldo inicial más las entradas y salidas registradas.</strong><p>No se inventan saldos. Ingresa el efectivo y saldo bancario real para iniciar.</p></div></div>
     {error&&<div className="inline-error">{error}</div>}{notice&&<div className="notice"><div className="notice-icon"><Activity size={18}/></div><div><strong>{notice}</strong></div></div>}
     <div className="metrics-grid">{[{label:"Total disponible",value:cash+bank},{label:"Caja",value:cash},{label:"Banco",value:bank},{label:"Por cobrar",value:Number(summary.receivable)}].map(x=><article className="metric-card" key={x.label}><div className="metric-top"><span>{x.label}</span></div><strong className="metric-value">{cop(x.value)}</strong><p>Saldo registrado</p></article>)}</div>
-    <section className="panel voucher-form-panel"><div className="panel-heading"><div><h2>Saldos iniciales</h2><p>Configura cuánto dinero había al comenzar a usar AquaConta.</p></div></div>
-      <div className="cash-opening-grid">{(["CASH","BANK"] as const).map(type=><article className="cash-opening-card" key={type}>
-        <div className="cash-opening-card-head"><div className="cash-opening-icon"><Wallet size={18}/></div><div><h3>{type==="CASH"?"Caja":"Banco"}</h3><p>{type==="CASH"?"Efectivo disponible":"Cuenta bancaria principal"}</p></div><span className="cash-opening-status">{opening[type]?.opening_balance_configured?"Configurado":"Pendiente"}</span></div>
+    <section className="panel voucher-form-panel cash-opening-panel"><div className="panel-heading"><div><h2>Saldos iniciales</h2><p>Registra el dinero que tenías en efectivo y en tu cuenta bancaria al comenzar.</p></div><span className="cash-opening-currency">COP · 2 CUENTAS</span></div>
+      <div className="cash-opening-grid">{(["CASH","BANK"] as const).map(type=><article className={`cash-opening-card ${type==="CASH"?"cash-opening-card-cash":"cash-opening-card-bank"}`} key={type}>
+        <div className="cash-opening-card-head"><div className="cash-opening-icon">{type==="CASH"?<Wallet size={19}/>:<Landmark size={19}/>}</div><div><h3>{type==="CASH"?"Caja":"Banco"}</h3><p>{type==="CASH"?"Efectivo físico":"Cuenta bancaria principal"}</p></div><span className={`cash-opening-status ${opening[type]?.opening_balance_configured?"is-configured":"is-pending"}`}>{opening[type]?.opening_balance_configured?"Configurado":"Pendiente"}</span></div>
         <div className="cash-opening-fields">
-          <label>Nombre de la cuenta<input value={opening[type]?.name??""} onChange={e=>setOpening(v=>({...v,[type]:{...v[type],name:e.target.value}}))} placeholder={type==="CASH"?"Caja principal":"Cuenta bancaria principal"}/></label>
+          <label>Nombre<input value={opening[type]?.name??""} onChange={e=>setOpening(v=>({...v,[type]:{...v[type],name:e.target.value}}))} placeholder={type==="CASH"?"Caja principal":"Cuenta bancaria principal"}/></label>
           <label>Saldo inicial <span>(COP)</span><input type="number" min="0" step="0.01" value={opening[type]?.opening_balance??"0"} onChange={e=>setOpening(v=>({...v,[type]:{...v[type],opening_balance:e.target.value}}))}/></label>
-          <label>Fecha desde la que aplica<input type="date" value={opening[type]?.opening_date??""} onChange={e=>setOpening(v=>({...v,[type]:{...v[type],opening_date:e.target.value}}))}/></label>
+          <label>Fecha de inicio<input type="date" value={opening[type]?.opening_date??""} onChange={e=>setOpening(v=>({...v,[type]:{...v[type],opening_date:e.target.value}}))}/></label>
         </div>
         <div className="cash-opening-card-foot"><p>{opening[type]?.opening_balance_configured?"El saldo inicial se suma a los movimientos desde esta fecha.":"Sin saldo inicial configurado: se contabilizan todos los movimientos registrados."}</p><button className="primary-action" disabled={saving||!opening[type]?.name?.trim()||!opening[type]?.opening_date} onClick={()=>void saveOpening(type)}>{saving?"Guardando…":"Guardar "+(type==="CASH"?"caja":"banco")}</button></div>
       </article>)}</div>
