@@ -1397,9 +1397,76 @@ def biofloc_integration_status(identity: dict[str, str] = Depends(current_identi
     return {"runs":runs,"entities":entities}
 
 
+def _resolve_biofloc_integration_owner() -> dict[str, str]:
+    configured_business = os.getenv("BIOFLOC_AQUACONTA_BUSINESS_ID", "").strip()
+    if configured_business:
+        try:
+            configured_business = str(UUID(configured_business))
+        except ValueError as exc:
+            raise HTTPException(status_code=503, detail="BIOFLOC_AQUACONTA_BUSINESS_ID is not a valid UUID") from exc
+
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                if configured_business:
+                    cursor.execute(
+                        """
+                        SELECT m.business_id,u.id AS user_id
+                        FROM business_memberships m
+                        JOIN app_users u ON u.id=m.user_id
+                        WHERE u.is_active=TRUE AND m.role='OWNER' AND m.business_id=%s
+                        ORDER BY u.id
+                        LIMIT 1
+                        """,
+                        (configured_business,),
+                    )
+                    owner = cursor.fetchone()
+                    if not owner:
+                        raise HTTPException(status_code=409, detail="The configured Biofloc business has no active owner")
+                    return {"business_id": str(owner["business_id"]), "user_id": str(owner["user_id"])}
+
+                cursor.execute(
+                    """
+                    SELECT DISTINCT m.business_id
+                    FROM business_memberships m
+                    JOIN app_users u ON u.id=m.user_id
+                    WHERE u.is_active=TRUE AND m.role='OWNER'
+                    ORDER BY m.business_id
+                    """
+                )
+                businesses = cursor.fetchall()
+                if len(businesses) != 1:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="Global Biofloc credentials must be assigned to one business. Configure BIOFLOC_AQUACONTA_BUSINESS_ID.",
+                    )
+                cursor.execute(
+                    """
+                    SELECT m.business_id,u.id AS user_id
+                    FROM business_memberships m
+                    JOIN app_users u ON u.id=m.user_id
+                    WHERE u.is_active=TRUE AND m.role='OWNER' AND m.business_id=%s
+                    ORDER BY u.id
+                    LIMIT 1
+                    """,
+                    (businesses[0]["business_id"],),
+                )
+                owner = cursor.fetchone()
+                if not owner:
+                    raise HTTPException(status_code=409, detail="No active owner is configured for the Biofloc business")
+                return {"business_id": str(owner["business_id"]), "user_id": str(owner["user_id"])}
+    except HTTPException:
+        raise
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Could not resolve the Biofloc integration business") from exc
+
+
 @app.post("/api/v1/integrations/biofloc/sync", tags=["integrations"])
 def sync_biofloc(identity: dict[str, str] = Depends(current_identity)) -> dict[str, Any]:
     require_write_role(identity)
+    integration_owner = _resolve_biofloc_integration_owner()
+    if identity["business_id"] != integration_owner["business_id"]:
+        raise HTTPException(status_code=403, detail="Biofloc is connected to a different business")
     lock_key = f"aquaconta:biofloc-sync:{identity['business_id']}"
     try:
         # Hold a session-level lock while the remote snapshot is fetched and committed.
@@ -1441,32 +1508,11 @@ def scheduled_biofloc_sync(
     ):
         raise HTTPException(status_code=403, detail="Invalid scheduler credentials")
 
-    try:
-        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    """SELECT m.business_id,u.id AS user_id
-                       FROM business_memberships m
-                       JOIN app_users u ON u.id=m.user_id
-                       WHERE u.is_active=TRUE AND m.role='OWNER'
-                       ORDER BY m.business_id"""
-                )
-                owners = cursor.fetchall()
-    except psycopg.Error as exc:
-        raise HTTPException(status_code=503, detail="Could not resolve the Biofloc integration owner") from exc
-
-    # The current integration credentials are global. Fail closed unless there is
-    # exactly one active owner/business; multi-business scheduling needs per-tenant credentials.
-    if len(owners) != 1:
-        raise HTTPException(
-            status_code=409,
-            detail="Scheduled Biofloc sync requires exactly one active business owner",
-        )
-    owner = owners[0]
+    owner = _resolve_biofloc_integration_owner()
     return sync_biofloc(
         {
-            "user_id": str(owner["user_id"]),
-            "business_id": str(owner["business_id"]),
+            "user_id": owner["user_id"],
+            "business_id": owner["business_id"],
             "role": "OWNER",
         }
     )
