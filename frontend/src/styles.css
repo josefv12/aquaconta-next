@@ -121,7 +121,17 @@ h1,h2,p{margin-top:0}h1{font:700 27px Manrope,sans-serif;letter-spacing:-.8px;ma
 .cycle-finance-card .cycle-result span,.cycle-finance-card .cycle-result b{color:#9cdaad;font-weight:700}
 .cycle-finance-card p{font-size:10px;line-height:1.6;color:#82998b}
 .projection-card{background:linear-gradient(150deg,#14281d,#101d17);border-color:#355541}
-.cycle-table{min-width:1180px}
+.cycle-table{min-width:0;width:100%;table-layout:fixed}
+.cycle-table th,.cycle-table td{padding:11px 8px;white-space:normal;overflow-wrap:anywhere}
+.cycle-table th:nth-child(1){width:22%}
+.cycle-table th:nth-child(2){width:9%}
+.cycle-table th:nth-child(3){width:10%}
+.cycle-table th:nth-child(4){width:13%}
+.cycle-table th:nth-child(5){width:16%}
+.cycle-table th:nth-child(6){width:16%}
+.cycle-table th:nth-child(7){width:14%}
+.cycle-table td:last-child{white-space:nowrap}
+@media(max-width:900px){.cycle-table th,.cycle-table td{padding:9px 5px;font-size:9px}.cycle-table td:last-child{white-space:normal}.cycle-table td:last-child .secondary-action{margin:2px 0}}
 @media(max-width:950px){.cycle-finance-grid{grid-template-columns:1fr}.cycle-finance-card{padding:13px}}
 
 .shared-expense-list{display:flex;flex-direction:column;margin-top:12px}
