@@ -35,3 +35,12 @@ def test_inventory_snapshot_rejects_missing_product_id():
 def test_inventory_snapshot_rejects_non_object_records():
     with pytest.raises(ValueError, match="is not an object"):
         _validate_biofloc_inventory_snapshot([None], 0)
+
+
+def test_lots_snapshot_allows_empty_when_no_active_cycles_exist():
+    _validate_biofloc_inventory_snapshot([], 0, "lots")
+
+
+def test_lots_snapshot_rejects_empty_when_active_cycles_exist():
+    with pytest.raises(ValueError, match="empty lots snapshot"):
+        _validate_biofloc_inventory_snapshot([], 2, "lots")
