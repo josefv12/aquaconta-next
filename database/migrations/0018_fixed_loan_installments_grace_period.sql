@@ -16,7 +16,7 @@ SET installments_count = GREATEST(1, LEAST(360,
       (EXTRACT(YEAR FROM maturity_date)::int - EXTRACT(YEAR FROM start_date)::int) * 12
       + EXTRACT(MONTH FROM maturity_date)::int - EXTRACT(MONTH FROM start_date)::int)),
     first_payment_date = COALESCE(first_payment_date, start_date + INTERVAL '1 month')
-WHERE maturity_date IS NOT NULL AND first_payment_date IS NULL;
+WHERE maturity_date IS NOT NULL;
 
 -- No maturity date existed for some rows; keep a 12-installment default.
 UPDATE simple_loans
