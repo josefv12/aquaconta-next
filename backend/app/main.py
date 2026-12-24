@@ -2790,6 +2790,21 @@ class SimpleCashAccountRequest(BaseModel):
     opening_date: date
     name: str = Field(min_length=2,max_length=100)
 
+class SimpleCashTransferRequest(BaseModel):
+    source: Literal["CASH","BANK"]
+    destination: Literal["CASH","BANK"]
+    amount: Decimal = Field(gt=0)
+    movement_date: date
+    description: str = Field(default="Traslado entre cuentas",min_length=3,max_length=240)
+
+    @model_validator(mode="after")
+    def validate_distinct_accounts(self):
+        if self.source == self.destination:
+            raise ValueError("La cuenta de origen y destino deben ser diferentes")
+        return self
+
+
+
 
 class SimpleBudgetLineInput(BaseModel):
     category_id: UUID
@@ -2840,6 +2855,60 @@ class SimpleLoanPaymentInput(BaseModel):
         if self.principal_amount + self.interest_amount + self.grace_interest_amount <= 0:
             raise ValueError("El pago debe incluir capital, intereses corrientes o intereses diferidos")
         return self
+
+
+@app.post("/api/v1/finance/cash-transfers",tags=["simple-finance"],status_code=201)
+def create_simple_cash_transfer(
+    request: SimpleCashTransferRequest,
+    identity: dict[str,str] = Depends(current_identity),
+) -> dict[str,Any]:
+    require_write_role(identity)
+    amount=quantized_money(request.amount)
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """INSERT INTO simple_cash_accounts(business_id,account_type,name)
+                       VALUES (%s,'CASH','Caja principal'),(%s,'BANK','Cuenta bancaria principal')
+                       ON CONFLICT (business_id,account_type) DO NOTHING""",
+                    (identity["business_id"],identity["business_id"]),
+                )
+                cursor.execute(
+                    """SELECT a.account_type,a.opening_balance,a.opening_date,a.opening_balance_configured,
+                              (a.opening_balance+COALESCE(SUM(CASE WHEN m.movement_type='INCOME' THEN m.amount
+                                                                   WHEN m.movement_type='EXPENSE' THEN -m.amount ELSE 0 END),0))::numeric(18,2) AS balance
+                       FROM simple_cash_accounts a
+                       LEFT JOIN simple_cash_movements m ON m.business_id=a.business_id
+                         AND m.cash_location=a.account_type
+                         AND (a.opening_balance_configured=FALSE OR m.movement_date>=a.opening_date)
+                       WHERE a.business_id=%s AND a.account_type=%s AND a.is_active=TRUE
+                       GROUP BY a.id,a.account_type,a.opening_balance,a.opening_date,a.opening_balance_configured
+                       FOR UPDATE OF a""",
+                    (identity["business_id"],request.source),
+                )
+                source=cursor.fetchone()
+                if not source:
+                    raise HTTPException(status_code=404,detail="Cuenta de origen no encontrada")
+                if request.movement_date < source["opening_date"] and source["opening_balance_configured"]:
+                    raise HTTPException(status_code=422,detail="La fecha del traslado es anterior a la fecha de saldo inicial")
+                if amount > source["balance"]:
+                    raise HTTPException(status_code=422,detail="El traslado supera el saldo disponible en la cuenta de origen")
+                cursor.execute(
+                    """INSERT INTO simple_cash_movements(
+                         business_id,transaction_id,movement_type,cash_location,amount,movement_date,description)
+                       VALUES (%s,NULL,'EXPENSE',%s,%s,%s,%s),(%s,NULL,'INCOME',%s,%s,%s,%s)
+                       RETURNING id,movement_type,cash_location,amount,movement_date,description""",
+                    (identity["business_id"],request.source,amount,request.movement_date,
+                     f"Traslado a {request.destination}: {request.description}",
+                     identity["business_id"],request.destination,amount,request.movement_date,
+                     f"Traslado desde {request.source}: {request.description}"),
+                )
+                movements=cursor.fetchall()
+    except HTTPException:
+        raise
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="No fue posible registrar el traslado") from exc
+    return {"transfer":{"amount":str(amount),"source":request.source,"destination":request.destination,"movement_date":request.movement_date},"movements":movements}
 
 
 @app.get("/api/v1/finance/cash-accounts", tags=["simple-finance"])
