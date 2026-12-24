@@ -3622,10 +3622,28 @@ def list_simple_loans(identity: dict[str,str] = Depends(current_identity)) -> di
                     (identity["business_id"],),
                 )
                 rows=cursor.fetchall()
+                cursor.execute(
+                    """SELECT p.loan_id,p.installment_number
+                       FROM simple_loan_payments p JOIN simple_loans l ON l.id=p.loan_id
+                       WHERE l.business_id=%s AND p.installment_number IS NOT NULL""",
+                    (identity["business_id"],),
+                )
+                paid_rows=cursor.fetchall()
     except psycopg.Error as exc:
         raise HTTPException(status_code=503,detail="No fue posible consultar los préstamos") from exc
+    paid_by_loan:dict[UUID,set[int]]={}
+    for payment in paid_rows:
+        paid_by_loan.setdefault(payment["loan_id"],set()).add(int(payment["installment_number"]))
+    today=datetime.now(ZoneInfo("America/Bogota")).date().isoformat()
     for row in rows:
         row["monthly_interest_rate"] = str(loan_monthly_rate(Decimal(str(row["annual_interest_rate"]))))
+        open_schedule=build_loan_schedule(row,paid_by_loan.get(row["id"],set()))
+        due_dates=[item["due_date"] for item in open_schedule]
+        overdue=[item for item in open_schedule if item["due_date"]<today]
+        row["next_due_date"]=min(due_dates) if due_dates else None
+        row["overdue_installments_count"]=len(overdue)
+        row["overdue_amount"]=str(sum((Decimal(item["installment_amount"]) for item in overdue),Decimal("0.00")).quantize(Decimal("0.01")))
+        row["display_status"]="OVERDUE" if overdue and row["status"]!="PAID" else row["status"]
     return {"loans":rows}
 
 
