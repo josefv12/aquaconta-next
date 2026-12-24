@@ -2863,8 +2863,8 @@ def create_simple_finance_transaction(request: SimpleTransactionRequest, identit
                     raise HTTPException(status_code=422,detail="Para registrar una venta de pescado indica los kilos y el precio por kilogramo")
                 if has_sale_details and not is_fish_sale:
                     raise HTTPException(status_code=422,detail="Los kilos y el precio por kilogramo solo aplican a Venta de pescado")
-                if has_sale_details and quantized_money(request.quantity_kg*request.unit_price_per_kg)!=amount:
-                    raise HTTPException(status_code=422,detail="El total debe coincidir con kilos multiplicados por precio por kilogramo")
+                if is_fish_sale:
+                    amount=quantized_money(request.quantity_kg*request.unit_price_per_kg)
                 cursor.execute(
                     """INSERT INTO financial_transactions(
                          business_id,category_id,transaction_type,description,amount,transaction_date,due_date,
