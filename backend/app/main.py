@@ -3051,9 +3051,8 @@ def get_simple_loan_detail(loan_id: UUID,identity: dict[str,str] = Depends(curre
 
     schedule=build_loan_schedule(loan) if loan["outstanding_balance"]>0 else []
     monthly_rate=loan_monthly_rate(Decimal(str(loan["annual_interest_rate"])))
-    grace_interest=Decimal(str(loan["grace_interest_pending"]))
     schedule_total=sum((Decimal(item["installment_amount"]) for item in schedule),Decimal("0"))
-    total_to_pay=(schedule_total+grace_interest).quantize(Decimal("0.01"))
+    total_to_pay=schedule_total.quantize(Decimal("0.01"))
     return {
         "loan":loan,"schedule":schedule,"payments":payments,
         "summary":{
