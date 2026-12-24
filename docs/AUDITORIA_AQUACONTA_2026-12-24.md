@@ -53,3 +53,31 @@ Revisión del repositorio, backend, frontend, migraciones, Neon y despliegues Re
 
 ## Criterio de cierre
 No marcar AquaConta como terminado hasta que cada P0 tenga prueba automatizada y verificación en Neon/Render, los flujos P1 estén implementados o explícitamente descartados por decisión de producto, y la versión desplegada coincida con el commit aprobado de main.
+
+
+## Actualización de verificación — 2026-12-24 (continuación)
+
+### Cambios implementados después del primer corte
+- El resumen por ciclo expone explícitamente si los costos de Biofloc están completos y evita presentar una utilidad proyectada como definitiva cuando el origen informa costos incompletos.
+- Se incorporó transferencia entre caja y banco. La operación genera una salida y una entrada vinculadas por descripción, sin crear ingreso ni gasto del negocio. El saldo disponible de la cuenta origen se valida para la fecha del traslado.
+- La interfaz de caja incluye el formulario de traslado.
+- La autenticación vuelve a comprobar en cada solicitud que el usuario siga activo y pertenezca a la empresa; el rol se toma de la membresía vigente en base de datos.
+- CI del commit de seguridad `cbeea6c926898da60208395393a4673199d70cc0`: backend y frontend completados con éxito.
+- Render API y frontend están ambos en estado `live` con ese mismo commit.
+
+### Verificación adicional en Neon
+- La base de datos `aquaconta`, branch `br-bitter-rice-bm9lr63f`, registra migraciones aplicadas hasta `0019).
+- No se encontraron movimientos de caja huérfanos respecto de `financial_transactions`.
+- No se encontraron transacciones con `paid_amount` negativo o superior al importe.
+- Los movimientos sin `transaction_id` existentes no están identificados como traslados; por tanto, no se ha inventado ni reclasificado historial.
+- Los saldos iniciales de caja y banco siguen sin configurar (ambos en cero y `opening_balance_configured=false`). Esto es un estado de configuración pendiente, no evidencia de que el saldo real del negocio sea cero. No se alteraron esos valores.
+
+### Pendientes que siguen bloqueando el cierre
+1. Informe histórico a fecha de corte: reconstruir CxC/CxP desde pagos fechados, y caja/banco desde movimientos fechados; no usar el `paid_amount` actual como si fuera el histórico.
+2. Idempotencia persistida en base de datos para evitar cobros/pagos duplicados al reintentar una petición.
+3. Anulación/reversión segura de transacciones y liquidaciones, sin borrar movimientos históricos.
+4. Sincronización automática programada con Biofloc y tratamiento explícito de registros eliminados en origen.
+5. Pruebas PostgreSQL de integración para los flujos anteriores y aislamiento multiempresa.
+6. Configurar y comprobar los saldos iniciales reales con el usuario antes de considerarlos conciliados.
+
+No se considera cerrada la auditoría: los cambios desplegados y los checks de integridad descritos arriba no sustituyen los pendientes de esta sección.
