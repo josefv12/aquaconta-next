@@ -79,7 +79,7 @@ CREATE TABLE IF NOT EXISTS journal_lines (
 CREATE INDEX IF NOT EXISTS idx_journal_lines_account ON journal_lines(account_id);
 CREATE INDEX IF NOT EXISTS idx_journal_lines_cycle ON journal_lines(cycle_external_id);
 
-CREATE OR REPLACE FUNCTION prevent_posted_voucher_mutation() RETURNS trigger AS $
+CREATE OR REPLACE FUNCTION prevent_posted_voucher_mutation() RETURNS trigger AS $$
 BEGIN
  IF OLD.status = 'POSTED' THEN
    RAISE EXCEPTION 'Posted vouchers are immutable; create a reversal voucher instead';
@@ -89,12 +89,12 @@ BEGIN
  END IF;
  RETURN NEW;
 END;
-$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql;
 DROP TRIGGER IF EXISTS trg_voucher_immutable ON vouchers;
 CREATE TRIGGER trg_voucher_immutable BEFORE UPDATE OR DELETE ON vouchers
  FOR EACH ROW EXECUTE FUNCTION prevent_posted_voucher_mutation();
 
-CREATE OR REPLACE FUNCTION prevent_posted_journal_line_mutation() RETURNS trigger AS $
+CREATE OR REPLACE FUNCTION prevent_posted_journal_line_mutation() RETURNS trigger AS $$
 DECLARE current_status TEXT;
 DECLARE target_voucher UUID;
 BEGIN
@@ -112,7 +112,7 @@ BEGIN
  END IF;
  RETURN NEW;
 END;
-$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql;
 DROP TRIGGER IF EXISTS trg_journal_line_immutable ON journal_lines;
 CREATE TRIGGER trg_journal_line_immutable BEFORE UPDATE OR DELETE ON journal_lines
  FOR EACH ROW EXECUTE FUNCTION prevent_posted_journal_line_mutation();
