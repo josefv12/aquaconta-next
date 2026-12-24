@@ -2739,6 +2739,7 @@ def settle_simple_finance_transaction(
 def simple_finance_summary(
     month: str | None = None,
     cycle_external_id: str | None = None,
+    as_of: date | None = None,
     identity: dict[str, str] = Depends(current_identity),
 ) -> dict[str, Any]:
     month_start = None
@@ -2754,13 +2755,27 @@ def simple_finance_summary(
                     """SELECT
                          COALESCE(SUM(CASE WHEN transaction_type='INCOME' THEN amount ELSE 0 END),0) AS income_recognized,
                          COALESCE(SUM(CASE WHEN transaction_type='EXPENSE' THEN amount ELSE 0 END),0) AS expenses_recognized,
-                         COALESCE(SUM(CASE WHEN transaction_type='INCOME' THEN amount-paid_amount ELSE 0 END),0) AS receivable,
-                         COALESCE(SUM(CASE WHEN transaction_type='EXPENSE' THEN amount-paid_amount ELSE 0 END),0) AS payable
+                         COALESCE(SUM(CASE WHEN transaction_type='INCOME' THEN
+                           amount-CASE WHEN %s::date IS NULL THEN paid_amount ELSE COALESCE((
+                             SELECT SUM(m.amount) FROM simple_cash_movements m
+                             WHERE m.business_id=financial_transactions.business_id
+                               AND m.transaction_id=financial_transactions.id
+                               AND m.movement_type='INCOME' AND m.movement_date<=%s::date
+                           ),0) END ELSE 0 END),0) AS receivable,
+                         COALESCE(SUM(CASE WHEN transaction_type='EXPENSE' THEN
+                           amount-CASE WHEN %s::date IS NULL THEN paid_amount ELSE COALESCE((
+                             SELECT SUM(m.amount) FROM simple_cash_movements m
+                             WHERE m.business_id=financial_transactions.business_id
+                               AND m.transaction_id=financial_transactions.id
+                               AND m.movement_type='EXPENSE' AND m.movement_date<=%s::date
+                           ),0) END ELSE 0 END),0) AS payable
                        FROM financial_transactions
                        WHERE business_id=%s AND status<>'CANCELLED'
+                         AND (%s::date IS NULL OR transaction_date<=%s::date)
                          AND (%s::date IS NULL OR date_trunc('month',transaction_date)::date=%s::date)
                          AND (%s::text IS NULL OR cycle_external_id=%s)""",
-                    (identity["business_id"], month_start, month_start, cycle_external_id, cycle_external_id),
+                    (as_of,as_of,as_of,as_of,identity["business_id"],as_of,as_of,
+                     month_start,month_start,cycle_external_id,cycle_external_id),
                 )
                 totals = cursor.fetchone()
                 cursor.execute(
@@ -2771,13 +2786,11 @@ def simple_finance_summary(
                        WHERE b.business_id=%s AND b.status='POSTED'
                          AND r.source_system='AQUACONTA' AND r.source_entity='expenses'
                          AND (%s::date IS NULL OR date_trunc('month',(r.payload->>'fecha')::date)::date=%s::date)
+                         AND (%s::date IS NULL OR (r.payload->>'fecha')::date<=%s::date)
                          AND (%s::text IS NULL OR a.cycle_external_id=%s)""",
-                    (identity["business_id"],month_start,month_start,cycle_external_id,cycle_external_id),
+                    (identity["business_id"],month_start,month_start,as_of,as_of,cycle_external_id,cycle_external_id),
                 )
-                shared_expenses=cursor.fetchone()["shared_expenses"]
-                # Shared allocations are a breakdown of expenses already recognized.
-                # Do not add them again to company-wide expenses.
-                totals["shared_expenses"]=shared_expenses
+                totals["shared_expenses"]=cursor.fetchone()["shared_expenses"]
                 cursor.execute(
                     """INSERT INTO simple_cash_accounts(business_id,account_type,name)
                        VALUES (%s,'CASH','Caja principal'),(%s,'BANK','Cuenta bancaria principal')
@@ -2786,20 +2799,34 @@ def simple_finance_summary(
                 )
                 cursor.execute(
                     """SELECT a.account_type AS cash_location,
-                         (a.opening_balance + COALESCE(SUM(CASE WHEN m.movement_type='INCOME' THEN m.amount
-                                                               WHEN m.movement_type='EXPENSE' THEN -m.amount ELSE 0 END),0))::numeric(18,2) AS balance
+                         (CASE WHEN a.opening_balance_configured=TRUE
+                                    AND (%s::date IS NULL OR a.opening_date<=%s::date)
+                               THEN a.opening_balance ELSE 0 END
+                          + COALESCE(SUM(CASE WHEN m.movement_type='INCOME' THEN m.amount
+                                              WHEN m.movement_type='EXPENSE' THEN -m.amount ELSE 0 END),0))::numeric(18,2) AS balance
                        FROM simple_cash_accounts a
                        LEFT JOIN simple_cash_movements m ON m.business_id=a.business_id
                          AND m.cash_location=a.account_type
                          AND (a.opening_balance_configured=FALSE OR m.movement_date>=a.opening_date)
+                         AND (%s::date IS NULL OR m.movement_date<=%s::date)
                        WHERE a.business_id=%s AND a.is_active=TRUE
-                       GROUP BY a.id,a.account_type,a.opening_balance ORDER BY a.account_type""",
-                    (identity["business_id"],),
+                       GROUP BY a.id,a.account_type,a.opening_balance,a.opening_balance_configured,a.opening_date
+                       ORDER BY a.account_type""",
+                    (as_of,as_of,as_of,as_of,identity["business_id"]),
                 )
                 cash = cursor.fetchall()
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail="No fue posible calcular el resumen financiero") from exc
-    return {"summary": totals, "cash_balances": cash}
+    return {
+        "summary": totals,
+        "cash_balances": cash,
+        "as_of": as_of.isoformat() if as_of else None,
+        "historical_note": (
+            "Los saldos de caja y las obligaciones se reconstruyen con movimientos fechados hasta el corte. "
+            "Las transacciones canceladas se excluyen según su estado actual porque el modelo aún no conserva la fecha de cancelación."
+            if as_of else None
+        ),
+    }
 
 
 @app.get("/api/v1/finance/cash-movements", tags=["simple-finance"])
