@@ -24,7 +24,7 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
     repo_root = Path(__file__).resolve().parents[2]
     migration_dir = repo_root / "database" / "migrations"
     migrations = sorted(migration_dir.glob("[0-9][0-9][0-9][0-9]_*.sql"))
-    assert len(migrations) == 25, "Update this smoke test when adding a migration"
+    assert len(migrations) == 27, "Update this smoke test when adding a migration"
 
     for migration in migrations:
         subprocess.run(
@@ -39,8 +39,8 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
             "SELECT version FROM schema_migrations ORDER BY version"
         ).fetchall()
         applied_versions = {row[0] for row in applied}
-        assert {"0001", "0002", "0005", "0006", "0020", "0021", "0022", "0023", "0024", "0025"} <= applied_versions
-        assert applied[-1][0] == "0025"
+        assert {"0001", "0002", "0005", "0006", "0020", "0021", "0022", "0023", "0024", "0025", "0026", "0027"} <= applied_versions
+        assert applied[-1][0] == "0027"
 
         columns = connection.execute(
             """
@@ -143,6 +143,24 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
             (list(required_tenant_triggers),),
         ).fetchall()
         assert required_tenant_triggers <= {row[0] for row in tenant_triggers}
+
+        required_audit_triggers = {
+            "trg_audit_financial_transactions",
+            "trg_audit_simple_cash_movements",
+            "trg_audit_simple_cash_accounts",
+            "trg_audit_simple_loans",
+            "trg_audit_simple_loan_payments",
+            "trg_audit_expense_allocations",
+        }
+        audit_triggers = connection.execute(
+            """
+            SELECT tgname FROM pg_trigger
+            WHERE NOT tgisinternal
+              AND tgname = ANY(%s)
+            """,
+            (list(required_audit_triggers),),
+        ).fetchall()
+        assert required_audit_triggers <= {row[0] for row in audit_triggers}
 
         business_a = connection.execute(
             "INSERT INTO businesses(name) VALUES ('Tenant A test') RETURNING id"
