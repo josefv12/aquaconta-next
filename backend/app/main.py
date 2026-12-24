@@ -1537,7 +1537,9 @@ def cycle_financial_summary(
                 financial_rows=cursor.fetchall()
                 cursor.execute(
                     """
-                    SELECT COALESCE(SUM(t.amount),0)::numeric(18,2) AS amount
+                    SELECT
+                      COALESCE(SUM(t.amount),0)::numeric(18,2) AS amount,
+                      COALESCE(SUM(t.amount) FILTER (WHERE date_trunc('month',t.transaction_date)::date=%s),0)::numeric(18,2) AS month_amount
                     FROM financial_transactions t
                     JOIN financial_categories c ON c.id=t.category_id
                     WHERE t.business_id=%s AND t.transaction_type='EXPENSE'
@@ -1552,9 +1554,11 @@ def cycle_financial_summary(
                           AND r.source_entity='expenses' AND r.source_external_id=t.id::text
                       )
                     """,
-                    (identity["business_id"],period_month,period_month),
+                    (period_month,identity["business_id"],period_month,period_month),
                 )
-                unassigned_production_cost=cursor.fetchone()["amount"]
+                unassigned_row=cursor.fetchone()
+                unassigned_production_cost=unassigned_row["amount"]
+                unassigned_production_cost_month=unassigned_row["month_amount"]
                 cursor.execute(
                     """
                     SELECT cycle_external_id,tank_external_id,projected_harvest_date,expected_harvest_kg,
@@ -1599,6 +1603,7 @@ def cycle_financial_summary(
     allocated_by_cycle:dict[str,Decimal]={}
     monthly_allocated_by_cycle:dict[str,Decimal]={}
     manual_production_cost_by_cycle:dict[str,Decimal]={}
+    manual_production_cost_by_cycle_month:dict[str,Decimal]={}
     for allocation in allocation_rows:
         code=allocation["cycle_external_id"]
         allocated_by_cycle[code]=allocated_by_cycle.get(code,Decimal("0.00"))+allocation["allocated_amount"]
@@ -1612,6 +1617,7 @@ def cycle_financial_summary(
         manual_production_cost_by_cycle[code]=manual_production_cost_by_cycle.get(code,Decimal("0.00"))+row["production_cost"]
         if row["period_month"]==period_month:
             monthly_by_cycle[code]={key:row[key] for key in values}
+            manual_production_cost_by_cycle_month[code]=row["production_cost"]
 
     result=[]
     for row in lots:
@@ -1646,8 +1652,12 @@ def cycle_financial_summary(
             feed_cost_present=False
             fingerling_cost_present=False
         manual_cost_conflict=manual_production_cost_by_cycle.get(code,Decimal("0.00"))>0
+        manual_month_cost_conflict=manual_production_cost_by_cycle_month.get(code,Decimal("0.00"))>0
         unassigned_cost_conflict=unassigned_production_cost>0
-        biofloc_costs_complete=bool(cost_detail) and reported_direct_cost>0 and detail_matches_total and inventory_reconciled and feed_cost_present and fingerling_cost_present and not manual_cost_conflict and not unassigned_cost_conflict
+        unassigned_month_cost_conflict=unassigned_production_cost_month>0
+        source_cost_detail_complete=bool(cost_detail) and reported_direct_cost>0 and detail_matches_total and inventory_reconciled and feed_cost_present and fingerling_cost_present
+        biofloc_costs_complete=source_cost_detail_complete and not manual_cost_conflict and not unassigned_cost_conflict
+        biofloc_month_complete=source_cost_detail_complete and not manual_month_cost_conflict and not unassigned_month_cost_conflict
         if not cost_detail:
             biofloc_costs_reason="BIOFLOC_COST_DETAIL_MISSING"
         elif not detail_matches_total:
@@ -1666,6 +1676,14 @@ def cycle_financial_summary(
             biofloc_costs_reason="BIOFLOC_DIRECT_COST_NOT_RECORDED"
         else:
             biofloc_costs_reason=None
+        if not cost_detail or not detail_matches_total or not inventory_reconciled or not feed_cost_present or not fingerling_cost_present:
+            biofloc_month_reason=biofloc_costs_reason
+        elif manual_month_cost_conflict:
+            biofloc_month_reason="AQUACONTA_MANUAL_PRODUCTION_COST_REVIEW"
+        elif unassigned_month_cost_conflict:
+            biofloc_month_reason="AQUACONTA_UNASSIGNED_PRODUCTION_COST_REVIEW"
+        else:
+            biofloc_month_reason=None
 
         biofloc_cost_to_period=Decimal("0.00")
         biofloc_cost_to_month=Decimal("0.00")
@@ -1716,7 +1734,7 @@ def cycle_financial_summary(
             "cycle_external_id":code,
             "lot":lot,
             "accumulated":{**{key:str(value) for key,value in accumulated.items()},"allocated_shared_expenses":str(accumulated_allocated),"result_after_shared_allocations":str(accumulated["operating_result"]-accumulated_allocated),"result_complete":biofloc_costs_complete,"result_unavailable_reason":None if biofloc_costs_complete else biofloc_costs_reason or "BIOFLOC_COSTS_INCOMPLETE","unassigned_production_cost":str(unassigned_production_cost)},
-            "monthly":{**{key:str(value) for key,value in monthly.items()},"allocated_shared_expenses":str(monthly_allocated),"result_after_shared_allocations":str(monthly["operating_result"]-monthly_allocated),"result_complete":biofloc_costs_complete,"result_unavailable_reason":None if biofloc_costs_complete else biofloc_costs_reason or "BIOFLOC_COSTS_INCOMPLETE","unassigned_production_cost":str(unassigned_production_cost)},
+            "monthly":{**{key:str(value) for key,value in monthly.items()},"allocated_shared_expenses":str(monthly_allocated),"result_after_shared_allocations":str(monthly["operating_result"]-monthly_allocated),"result_complete":biofloc_month_complete,"result_unavailable_reason":None if biofloc_month_complete else biofloc_month_reason or "BIOFLOC_COSTS_INCOMPLETE","unassigned_production_cost":str(unassigned_production_cost_month)},
             "projected":projected,
             "biofloc_costs_complete":biofloc_costs_complete,
             "biofloc_costs_reason":biofloc_costs_reason,
