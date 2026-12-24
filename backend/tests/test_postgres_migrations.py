@@ -1,4 +1,4 @@
-"""PostgreSQL migration smoke test.
+""""PostgreSQL migration smoke test.
 
 Runs the complete schema history against the disposable PostgreSQL service in CI.
 It is intentionally skipped in local/unit-only runs without TEST_DATABASE_URL.
@@ -24,7 +24,7 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
     repo_root = Path(__file__).resolve().parents[2]
     migration_dir = repo_root / "database" / "migrations"
     migrations = sorted(migration_dir.glob("[0-9][0-9][0-9][0-9]_*.sql"))
-    assert len(migrations) == 22, "Update this smoke test when adding a migration"
+    assert len(migrations) == 23, "Update this smoke test when adding a migration"
 
     for migration in migrations:
         subprocess.run(
@@ -39,8 +39,8 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
             "SELECT version FROM schema_migrations ORDER BY version"
         ).fetchall()
         applied_versions = {row[0] for row in applied}
-        assert {"0001", "0002", "0005", "0006", "0020", "0021", "0022"} <= applied_versions
-        assert applied[-1][0] == "0022"
+        assert {"0001", "0002", "0005", "0006", "0020", "0021", "0022", "0023"} <= applied_versions
+        assert applied[-1][0] == "0023"
 
         columns = connection.execute(
             """
@@ -79,6 +79,27 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
         assert unique_reversal_index is not None
         assert "UNIQUE" in unique_reversal_index[0]
 
+        required_tenant_triggers = {
+            "trg_tenant_simple_cash_movements",
+            "trg_tenant_simple_budget_lines",
+            "trg_tenant_integration_source_records",
+            "trg_tenant_loans",
+            "trg_tenant_payment_applications",
+            "trg_tenant_budget_lines",
+            "trg_tenant_cash_accounts",
+            "trg_tenant_chart_accounts",
+            "trg_tenant_financial_transactions",
+        }
+        tenant_triggers = connection.execute(
+            """
+            SELECT tgname FROM pg_trigger
+            WHERE NOT tgisinternal
+              AND tgname = ANY(%s)
+            """,
+            (list(required_tenant_triggers),),
+        ).fetchall()
+        assert required_tenant_triggers <= {row[0] for row in tenant_triggers}
+
         business_a = connection.execute(
             "INSERT INTO businesses(name) VALUES ('Tenant A test') RETURNING id"
         ).fetchone()[0]
@@ -93,6 +114,7 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
             """,
             (business_b,),
         ).fetchone()[0]
+
         with pytest.raises(psycopg.errors.RaiseException):
             with connection.transaction():
                 connection.execute(
@@ -102,5 +124,59 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
                       original_amount,balance_amount
                     ) VALUES (%s,'RECEIVABLE',%s,'2026-12-24','Tenant isolation test',100,100)
                     """,
-                    (business_a,foreign_party),
+                    (business_a, foreign_party),
+                )
+
+        with pytest.raises(psycopg.errors.RaiseException):
+            with connection.transaction():
+                connection.execute(
+                    """
+                    INSERT INTO loans(
+                      business_id,third_party_id,lender_name,description,
+                      principal_amount,start_date
+                    ) VALUES (%s,%s,'Foreign lender','Tenant isolation test',100,'2026-12-24')
+                    """,
+                    (business_a, foreign_party),
+                )
+
+        foreign_sync_run = connection.execute(
+            """
+            INSERT INTO integration_sync_runs(business_id,source_system,status)
+            VALUES (%s,'BIOFLOC','RUNNING')
+            RETURNING id
+            """,
+            (business_b,),
+        ).fetchone()[0]
+        with pytest.raises(psycopg.errors.RaiseException):
+            with connection.transaction():
+                connection.execute(
+                    """
+                    INSERT INTO integration_source_records(
+                      business_id,source_system,source_entity,source_external_id,
+                      payload,last_seen_sync_run_id
+                    ) VALUES (%s,'BIOFLOC','lot','foreign-tenant-test','{}'::jsonb,%s)
+                    """,
+                    (business_a, foreign_sync_run),
+                )
+
+        foreign_cash_movement = connection.execute(
+            """
+            INSERT INTO simple_cash_movements(
+              business_id,movement_type,cash_location,amount,movement_date,description
+            ) VALUES (%s,'EXPENSE','CASH',25,'2026-12-24','Tenant isolation original')
+            RETURNING id
+            """,
+            (business_b,),
+        ).fetchone()[0]
+        with pytest.raises(psycopg.errors.RaiseException):
+            with connection.transaction():
+                connection.execute(
+                    """
+                    INSERT INTO simple_cash_movements(
+                      business_id,movement_type,cash_location,amount,movement_date,
+                      description,reversal_of_movement_id
+                    ) VALUES (%s,'INCOME','CASH',-25,'2026-12-24',
+                              'Cross-tenant reversal attempt',%s)
+                    """,
+                    (business_a, foreign_cash_movement),
                 )
