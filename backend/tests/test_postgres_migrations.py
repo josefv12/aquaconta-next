@@ -23,7 +23,7 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
     repo_root = Path(__file__).resolve().parents[2]
     migration_dir = repo_root / "database" / "migrations"
     migrations = sorted(migration_dir.glob("[0-9][0-9][0-9][0-9]_*.sql"))
-    assert len(migrations) == 21, "Update this smoke test when adding a migration"
+    assert len(migrations) == 22, "Update this smoke test when adding a migration"
 
     with psycopg.connect(TEST_DATABASE_URL) as connection:
         for migration in migrations:
@@ -34,7 +34,7 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
         ).fetchall()
         assert len(applied) == 21
         assert applied[0][0] == "0001"
-        assert applied[-1][0] == "0021"
+        assert applied[-1][0] == "0022"
 
         columns = connection.execute(
             """
@@ -46,6 +46,11 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
         ).fetchall()
         column_names = {row[0] for row in columns}
         assert {"idempotency_key", "reversal_of_movement_id"} <= column_names
+        source_columns = connection.execute(
+            """SELECT column_name FROM information_schema.columns
+               WHERE table_schema='public' AND table_name='integration_source_records'"""
+        ).fetchall()
+        assert {"last_seen_sync_run_id", "source_deleted_at"} <= {row[0] for row in source_columns}
 
         reversal_constraint = connection.execute(
             """
