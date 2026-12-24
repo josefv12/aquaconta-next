@@ -22,6 +22,7 @@ from app.main import (
     sync_biofloc,
     scheduled_biofloc_sync,
     validate_opening_balance_update,
+    build_loan_schedule,
 )
 
 
@@ -707,3 +708,24 @@ def test_scheduled_biofloc_sync_rejects_invalid_scheduler_token(monkeypatch):
         scheduled_biofloc_sync("wrong-token")
 
     assert error.value.status_code == 403
+
+
+
+def test_reconciled_legacy_first_loan_payment_leaves_only_second_installment():
+    loan = {
+        "principal_amount": Decimal("100000.00"),
+        "outstanding_balance": Decimal("50000.00"),
+        "annual_interest_rate": Decimal("26.00000"),
+        "installments_count": 2,
+        "grace_period_months": 0,
+        "grace_interest_pending": Decimal("0.00"),
+        "start_date": date(2026, 10, 14),
+    }
+
+    schedule = build_loan_schedule(loan, {1})
+
+    assert len(schedule) == 1
+    assert schedule[0]["installment_number"] == 2
+    assert schedule[0]["due_date"] == "2026-12-14"
+    assert schedule[0]["opening_balance"] == "50000.00"
+    assert schedule[0]["closing_balance"] == "0.00"
