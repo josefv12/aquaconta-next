@@ -2261,7 +2261,7 @@ def allocate_biofloc_expense_equally(
                                t.cycle_external_id,t.status,c.name AS category
                         FROM financial_transactions t JOIN financial_categories c ON c.id=t.category_id
                         WHERE t.business_id=%s AND t.id::text=%s AND t.transaction_type='EXPENSE'
-                          AND t.is_shared_expense=TRUE AND lower(c.name) NOT LIKE '%interes%' AND lower(c.name) NOT LIKE '%financ%'
+                          AND t.is_shared_expense=TRUE AND lower(c.name) NOT LIKE '%%interes%%' AND lower(c.name) NOT LIKE '%%financ%%'
                         FOR UPDATE
                         """,
                         (identity["business_id"],source_external_id),
@@ -2403,7 +2403,7 @@ def adjust_biofloc_expense_allocation(
                                t.cycle_external_id,t.status,c.name AS category
                         FROM financial_transactions t JOIN financial_categories c ON c.id=t.category_id
                         WHERE t.business_id=%s AND t.id::text=%s AND t.transaction_type='EXPENSE'
-                          AND t.is_shared_expense=TRUE AND lower(c.name) NOT LIKE '%interes%' AND lower(c.name) NOT LIKE '%financ%'
+                          AND t.is_shared_expense=TRUE AND lower(c.name) NOT LIKE '%%interes%%' AND lower(c.name) NOT LIKE '%%financ%%'
                         FOR UPDATE
                         """,
                         (identity["business_id"],source_external_id),
