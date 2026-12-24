@@ -1241,8 +1241,6 @@ def sync_biofloc(identity: dict[str, str] = Depends(current_identity)) -> dict[s
                 return payload
 
             lots=get_collection("/api/v1/lotes/")
-            expenses=get_collection("/api/v1/gastos/")
-            expense_categories=get_collection("/api/v1/categorias-gasto/")
             purchases=get_collection("/api/v1/compras/")
             sales=get_collection("/api/v1/ventas/")
             cycle_costs=[]
@@ -1258,8 +1256,6 @@ def sync_biofloc(identity: dict[str, str] = Depends(current_identity)) -> dict[s
 
         source_sets=[
             ("lots",lots),
-            ("expenses",expenses),
-            ("expense_categories",expense_categories),
             ("purchases",purchases),
             ("sales",sales),
             ("cycle_costs",cycle_costs),
@@ -1301,71 +1297,9 @@ def sync_biofloc(identity: dict[str, str] = Depends(current_identity)) -> dict[s
 
                 # Automatically distribute shared Biofloc expenses across the cycles
                 # that were in production on the expense date. Posted allocations are
-                # immutable, so repeated synchronizations remain idempotent.
-                lot_records = [
-                    {"source_external_id": str(lot.get("id")), "payload": lot}
-                    for lot in lots if lot.get("id") is not None
-                ]
-                for expense in expenses:
-                    source_id = expense.get("id")
-                    if source_id is None:
-                        continue
-                    eligible_cycles = cycles_active_for_expense(expense, lot_records)
-                    if not eligible_cycles:
-                        continue
-                    amount = quantized_money(Decimal(str(expense.get("valor", "0"))))
-                    if amount <= 0:
-                        continue
-                    cursor.execute(
-                        """
-                        SELECT id FROM integration_source_records
-                        WHERE business_id=%s AND source_system='BIOFLOC_ERP'
-                          AND source_entity='expenses' AND source_external_id=%s
-                        """,
-                        (identity["business_id"], str(source_id)),
-                    )
-                    source_record = cursor.fetchone()
-                    if not source_record:
-                        continue
-                    cursor.execute(
-                        "SELECT id FROM expense_allocation_batches WHERE source_record_id=%s AND status='POSTED'",
-                        (source_record["id"],),
-                    )
-                    if cursor.fetchone():
-                        continue
-                    shares = split_amount_equally(amount, len(eligible_cycles))
-                    cursor.execute(
-                        """
-                        INSERT INTO expense_allocation_batches(
-                          business_id,source_record_id,total_amount,method,cycle_count,status,created_by
-                        )
-                        VALUES (%s,%s,%s,'EQUAL',%s,'DRAFT',%s) RETURNING id
-                        """,
-                        (identity["business_id"], source_record["id"], amount, len(eligible_cycles), identity["user_id"]),
-                    )
-                    batch_id = cursor.fetchone()["id"]
-                    allocated_percent = Decimal("0")
-                    for index, (cycle, share) in enumerate(zip(eligible_cycles, shares)):
-                        if index == len(shares) - 1:
-                            percentage = Decimal("100") - allocated_percent
-                        else:
-                            percentage = (share / amount * Decimal("100")).quantize(
-                                Decimal("0.000001"), rounding=ROUND_HALF_UP
-                            )
-                            allocated_percent += percentage
-                        cursor.execute(
-                            """
-                            INSERT INTO expense_allocations(batch_id,cycle_external_id,tank_external_id,amount,percentage)
-                            VALUES (%s,%s,%s,%s,%s)
-                            """,
-                            (batch_id, cycle["cycle_external_id"], cycle["tank_external_id"], share, percentage),
-                        )
-                    cursor.execute("UPDATE expense_allocation_batches SET status='POSTED' WHERE id=%s", (batch_id,))
+                # immutable, so repeated synchron                # AquaConta no importa ni distribuye gastos desde Biofloc.
+                # La sincronización conserva únicamente datos operativos y costos productivos.
 
-                cursor.execute(
-                    """
-                    UPDATE integration_sync_runs
-                    SET status='SUCCEEDED',finished_at=now(),records_read=%s,records_written=%s,error_summary=NULL
                     WHERE id=%s
                     """,
                     (records_read,records_written,run_id),
