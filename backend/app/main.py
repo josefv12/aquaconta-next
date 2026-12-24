@@ -3007,7 +3007,8 @@ def reverse_simple_cash_movement(
     try:
         with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
-                cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))",
+cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],request_id))
+                                cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))",
                     (str(identity["business_id"]) + ":" + str(request.idempotency_key),))
                 cursor.execute(
                     """SELECT id,reversal_of_movement_id,movement_type,cash_location,amount,movement_date,description
