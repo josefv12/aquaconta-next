@@ -315,6 +315,21 @@ def get_me(identity: dict[str, str] = Depends(current_identity)) -> dict[str, An
                     (identity["user_id"], identity["business_id"]),
                 )
                 row = cursor.fetchone()
+                cursor.execute(
+                    """
+                    SELECT b.id AS business_id,b.name AS business_name,m.role
+                    FROM business_memberships m
+                    JOIN businesses b ON b.id=m.business_id
+                    JOIN app_users u ON u.id=m.user_id
+                    WHERE m.user_id=%s AND u.is_active=TRUE
+                    ORDER BY CASE WHEN m.role='OWNER' THEN 0 ELSE 1 END,b.name
+                    """,
+                    (identity["user_id"],),
+                )
+                businesses = [
+                    {"id": str(item["business_id"]), "name": item["business_name"], "role": str(item["role"])}
+                    for item in cursor.fetchall()
+                ]
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail="Could not access account records") from exc
     if not row:
@@ -322,8 +337,49 @@ def get_me(identity: dict[str, str] = Depends(current_identity)) -> dict[str, An
     return {
         "user": {"id": str(row["id"]), "full_name": row["full_name"], "email": row["email"], "role": row["role"]},
         "business": {"id": str(row["business_id"]), "name": row["business_name"], "currency": "COP", "timezone": "America/Bogota"},
+        "businesses": businesses,
     }
 
+
+@app.post("/api/v1/auth/switch-business", tags=["authentication"])
+def switch_business(
+    request: BusinessSwitchRequest,
+    identity: dict[str, str] = Depends(current_identity),
+) -> dict[str, Any]:
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT u.id,u.full_name,u.email,m.business_id,m.role,b.name AS business_name
+                    FROM app_users u
+                    JOIN business_memberships m ON m.user_id=u.id
+                    JOIN businesses b ON b.id=m.business_id
+                    WHERE u.id=%s AND u.is_active=TRUE
+                    ORDER BY CASE WHEN m.role='OWNER' THEN 0 ELSE 1 END,b.name
+                    """,
+                    (identity["user_id"],),
+                )
+                memberships = cursor.fetchall()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Could not access business memberships") from exc
+
+    selected = next((row for row in memberships if str(row["business_id"]) == str(request.business_id)), None)
+    if selected is None:
+        raise HTTPException(status_code=403, detail="You are not an active member of the selected business")
+
+    businesses = [
+        {"id": str(row["business_id"]), "name": row["business_name"], "role": str(row["role"])}
+        for row in memberships
+    ]
+    token = issue_token(selected["id"], selected["business_id"], selected["role"])
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "user": {"id": str(selected["id"]), "full_name": selected["full_name"], "email": selected["email"], "role": selected["role"]},
+        "business": {"id": str(selected["business_id"]), "name": selected["business_name"], "currency": "COP", "timezone": "America/Bogota"},
+        "businesses": businesses,
+    }
 
 
 class ThirdPartyRequest(BaseModel):
