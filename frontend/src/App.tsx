@@ -1634,6 +1634,8 @@ function App() {
               { title: "Egresos del periodo", value: dashboard ? formatCOP(dashboard.expenses_recognized) : "—", hint: "Costos y gastos registrados", icon: ArrowUpRight, kind: "rose" },
               { title: "Dinero disponible", value: dashboard ? formatCOP(dashboard.cash_balances.reduce((sum,account) => sum + Number(account.balance),0)) : "—", hint: "Saldo real de caja y banco", icon: Wallet, kind: "blue" },
               { title: "Resultado del periodo", value: dashboard ? formatCOP(Number(dashboard.income_recognized)-Number(dashboard.expenses_recognized)) : "—", hint: "Ingresos menos costos y gastos", icon: BarChart3, kind: "gold" },
+              { title: "Por cobrar", value: dashboard ? formatCOP(dashboard.receivable) : "—", hint: "Cartera pendiente de recaudo", icon: ArrowDownLeft, kind: "blue" },
+              { title: "Por pagar", value: dashboard ? formatCOP(dashboard.payable) : "—", hint: "Obligaciones pendientes de pago", icon: ArrowUpRight, kind: "rose" },
             ].map(({ title, value, hint, icon: Icon, kind }) => (
               <article className="metric-card" key={title}>
                 <div className="metric-top"><span>{title}</span><div className={`metric-icon ${kind}`}><Icon size={18} /></div></div>
