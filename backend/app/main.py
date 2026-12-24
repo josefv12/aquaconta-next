@@ -59,6 +59,10 @@ class BusinessSwitchRequest(BaseModel):
     business_id: UUID
 
 
+class BusinessCreateRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=160)
+
+
 def database_url() -> str:
     value = os.getenv("DATABASE_URL")
     if not value:
@@ -394,6 +398,84 @@ def switch_business(
         "token_type": "bearer",
         "user": {"id": str(selected["id"]), "full_name": selected["full_name"], "email": selected["email"], "role": selected["role"]},
         "business": {"id": str(selected["business_id"]), "name": selected["business_name"], "currency": "COP", "timezone": "America/Bogota"},
+        "businesses": businesses,
+    }
+
+
+@app.post("/api/v1/businesses", tags=["businesses"])
+def create_business(
+    request: BusinessCreateRequest,
+    identity: dict[str, str] = Depends(current_identity),
+) -> dict[str, Any]:
+    if identity["role"] != "OWNER":
+        raise HTTPException(status_code=403, detail="Only a business owner can create another business")
+    name = request.name.strip()
+    if len(name) < 2:
+        raise HTTPException(status_code=422, detail="Business name must contain at least two characters")
+
+    request_id = str(uuid4())
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",
+                    (identity["user_id"], request_id),
+                )
+                cursor.execute(
+                    """
+                    INSERT INTO businesses(name,currency,timezone)
+                    VALUES (%s,'COP','America/Bogota')
+                    RETURNING id,name
+                    """,
+                    (name,),
+                )
+                business = cursor.fetchone()
+                cursor.execute(
+                    "INSERT INTO business_memberships(business_id,user_id,role) VALUES (%s,%s,'OWNER')",
+                    (business["id"], identity["user_id"]),
+                )
+                cursor.execute(
+                    """
+                    INSERT INTO audit_events(business_id,actor_user_id,entity_type,entity_id,action,after_data,request_id)
+                    VALUES
+                      (%s,%s,'businesses',%s,'INSERT',
+                       jsonb_build_object('id',%s,'name',%s,'currency','COP','timezone','America/Bogota'),%s),
+                      (%s,%s,'business_memberships',%s,'INSERT',
+                       jsonb_build_object('business_id',%s,'user_id',%s,'role','OWNER'),%s)
+                    """,
+                    (
+                        business["id"], identity["user_id"], business["id"], business["id"], name, request_id,
+                        business["id"], identity["user_id"], identity["user_id"], business["id"], identity["user_id"], request_id,
+                    ),
+                )
+                cursor.execute(
+                    "SELECT id,full_name,email FROM app_users WHERE id=%s AND is_active=TRUE",
+                    (identity["user_id"],),
+                )
+                user = cursor.fetchone()
+                cursor.execute(
+                    """
+                    SELECT b.id AS business_id,b.name AS business_name,m.role
+                    FROM business_memberships m
+                    JOIN businesses b ON b.id=m.business_id
+                    WHERE m.user_id=%s
+                    ORDER BY CASE WHEN m.role='OWNER' THEN 0 ELSE 1 END,b.name
+                    """,
+                    (identity["user_id"],),
+                )
+                businesses = [
+                    {"id": str(row["business_id"]), "name": row["business_name"], "role": str(row["role"])}
+                    for row in cursor.fetchall()
+                ]
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Could not create the new business") from exc
+
+    token = issue_token(user["id"], business["id"], "OWNER")
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "user": {"id": str(user["id"]), "full_name": user["full_name"], "email": user["email"], "role": "OWNER"},
+        "business": {"id": str(business["id"]), "name": business["name"], "currency": "COP", "timezone": "America/Bogota"},
         "businesses": businesses,
     }
 
