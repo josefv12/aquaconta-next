@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import calendar
 import hmac
+import logging
 import httpx
 import os
 import re
@@ -21,6 +22,8 @@ from pydantic import BaseModel, Field, model_validator
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from app.domain.accounting import cycles_active_for_expense, split_amount_equally
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title="AquaConta Next API",
@@ -3574,6 +3577,12 @@ def simple_finance_summary(
                 )
                 cash = cursor.fetchall()
     except psycopg.Error as exc:
+        # Keep the public response generic, but preserve the exact database
+        # failure in Render logs so production incidents are diagnosable.
+        logger.exception(
+            "simple_finance_summary database failure business_id=%s month=%s as_of=%s cycle_external_id=%s",
+            identity.get("business_id"), month, as_of, cycle_external_id,
+        )
         raise HTTPException(status_code=503, detail="No fue posible calcular el resumen financiero") from exc
     return {
         "summary": totals,
