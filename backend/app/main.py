@@ -1680,12 +1680,14 @@ def biofloc_expenses(identity:dict[str,str]=Depends(current_identity))->dict[str
                              'proveedor',t.third_party_name,
                              'lote_id',NULL,
                              'estanque_id',NULLIF(t.tank_external_id,''),
-                             'origen','AQUACONTA'
+                             'origen','AQUACONTA',
+                             'categoria',c.name
                            ) AS payload,
                            t.created_at AS synced_at,
                            b.id AS allocation_batch_id,b.status AS allocation_status,
                            b.method AS allocation_method,b.total_amount
                     FROM financial_transactions t
+                    JOIN financial_categories c ON c.id=t.category_id
                     LEFT JOIN integration_source_records r
                       ON r.business_id=t.business_id AND r.source_system='AQUACONTA'
                      AND r.source_entity='expenses' AND r.source_external_id=t.id::text
@@ -1693,6 +1695,7 @@ def biofloc_expenses(identity:dict[str,str]=Depends(current_identity))->dict[str
                       ON b.source_record_id=r.id AND b.status='POSTED'
                     WHERE t.business_id=%s AND t.transaction_type='EXPENSE'
                       AND t.cycle_external_id IS NULL AND t.status<>'CANCELLED'
+                      AND lower(c.name) NOT LIKE '%interes%' AND lower(c.name) NOT LIKE '%financ%'
                       AND r.id IS NULL
                     ORDER BY t.transaction_date DESC,t.created_at DESC
                     """,
@@ -1758,10 +1761,11 @@ def allocate_biofloc_expense_equally(
                 if not source:
                     cursor.execute(
                         """
-                        SELECT id,transaction_date,description,amount,third_party_name,tank_external_id,
-                               cycle_external_id,status
-                        FROM financial_transactions
-                        WHERE business_id=%s AND id::text=%s AND transaction_type='EXPENSE'
+                        SELECT t.id,t.transaction_date,t.description,t.amount,t.third_party_name,t.tank_external_id,
+                               t.cycle_external_id,t.status,c.name AS category
+                        FROM financial_transactions t JOIN financial_categories c ON c.id=t.category_id
+                        WHERE t.business_id=%s AND t.id::text=%s AND t.transaction_type='EXPENSE'
+                          AND lower(c.name) NOT LIKE '%interes%' AND lower(c.name) NOT LIKE '%financ%'
                         FOR UPDATE
                         """,
                         (identity["business_id"],source_external_id),
@@ -1776,6 +1780,7 @@ def allocate_biofloc_expense_equally(
                             "lote_id":None,
                             "estanque_id":transaction["tank_external_id"],
                             "origen":"AQUACONTA",
+                            "categoria":transaction["category"],
                         }
                         cursor.execute(
                             """
