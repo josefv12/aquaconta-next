@@ -1318,6 +1318,8 @@ function SimpleReportsPage({token}:{token:string}){
   const [error,setError]=useState("");
   const cop=(v:string|number|null|undefined)=>v==null?"Pendiente":new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:0}).format(Number(v));
   const [year,monthNumber]=month.split("-").map(Number);
+  const monthEndDay=new Date(Date.UTC(year,monthNumber,0)).getUTCDate();
+  const asOfDate=String(year)+"-"+String(monthNumber).padStart(2,"0")+"-"+String(monthEndDay).padStart(2,"0");
   useEffect(()=>{
     let cancelled=false;
     async function load(){
@@ -1325,7 +1327,7 @@ function SimpleReportsPage({token}:{token:string}){
       try{
         const headers={Authorization:"Bearer "+token};
         const [financeResponse,cycleResponse]=await Promise.all([
-          fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/summary?month="+month,{headers}),
+          fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/summary?month="+month+"&as_of="+asOfDate,{headers}),
           fetch(import.meta.env.VITE_API_URL+"/api/v1/cycles/financial-summary?year="+year+"&month="+monthNumber,{headers})
         ]);
         if(!financeResponse.ok)throw new Error("No fue posible cargar el resumen financiero.");
