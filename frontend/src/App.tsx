@@ -721,7 +721,7 @@ function SharedExpensesPage({token,onRegister}:{token:string;onRegister:()=>void
     try{
       const headers={Authorization:"Bearer "+token};
       const [expenseResponse,cycleResponse]=await Promise.all([
-        fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/expenses",{headers}),
+        fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/shared-expenses",{headers}),
         fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/cycles",{headers})
       ]);
       if(!expenseResponse.ok||!cycleResponse.ok)throw new Error("No fue posible cargar los gastos compartidos.");
@@ -735,7 +735,7 @@ function SharedExpensesPage({token,onRegister}:{token:string;onRegister:()=>void
   async function allocate(id:string){
     setAllocating(id);setError("");setNotice("");
     try{
-      const response=await fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/expenses/"+encodeURIComponent(id)+"/allocations/equal",{method:"POST",headers:{Authorization:"Bearer "+token}});
+      const response=await fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/shared-expenses/"+encodeURIComponent(id)+"/allocations/equal",{method:"POST",headers:{Authorization:"Bearer "+token}});
       const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible distribuir el gasto.");
       setNotice("Gasto distribuido en "+data.allocations.length+" ciclos por un total de "+money(data.total_amount)+".");
       await load();
@@ -750,7 +750,7 @@ function SharedExpensesPage({token,onRegister}:{token:string;onRegister:()=>void
   async function saveManual(event:FormEvent<HTMLFormElement>,expense:BioflocExpenseRow){
     event.preventDefault();setAllocating(expense.source_external_id);setError("");setNotice("");
     try{
-      const response=await fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/expenses/"+encodeURIComponent(expense.source_external_id)+"/allocations",{
+      const response=await fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/shared-expenses/"+encodeURIComponent(expense.source_external_id)+"/allocations",{
         method:"PUT",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},
         body:JSON.stringify({allocations:manualRows})
       });
@@ -1038,7 +1038,7 @@ type SimpleTransaction = {
 type SimpleSummary = {
   income_recognized: string; expenses_recognized: string; receivable: string; payable: string; shared_expenses?: string;
 };
-function SimpleFinancePage({ token, filter }: { token: string; filter?: "INCOME" | "EXPENSE" }) {
+function SimpleFinancePage({ token, filter, openSharedExpense = false }: { token: string; filter?: "INCOME" | "EXPENSE"; openSharedExpense?: boolean }) {
   const [categories,setCategories]=useState<SimpleCategory[]>([]);
   const [transactions,setTransactions]=useState<SimpleTransaction[]>([]);
   const [summary,setSummary]=useState<SimpleSummary>({income_recognized:"0",expenses_recognized:"0",receivable:"0",payable:"0"});
@@ -1082,6 +1082,7 @@ function SimpleFinancePage({ token, filter }: { token: string; filter?: "INCOME"
   }
   useEffect(()=>{void load();},[token,month]);
   useEffect(()=>{if(filter){setType(filter);setShowForm(false);setSettling(null);}},[filter]);
+  useEffect(()=>{if(openSharedExpense){setType("EXPENSE");setIsSharedExpense(true);setShowForm(true);setSettling(null);}},[openSharedExpense]);
   useEffect(()=>{const match=categories.find(c=>c.category_type===type);if(match)setCategory(match.id);},[type,categories]);
   async function save(e:FormEvent){
     e.preventDefault();setSaving(true);setError("");setNotice("");
@@ -1392,7 +1393,7 @@ function App() {
         </header>
 
         <div className="content">
-          {active === "Ciclos productivos" ? <BioflocCyclesPage token={token ?? ""} /> : active === "Movimientos" ? <SimpleFinancePage token={token ?? ""} /> : active === "Cuentas por cobrar" ? <SimpleFinancePage token={token ?? ""} filter="INCOME" /> : active === "Cuentas por pagar" ? <SimpleFinancePage token={token ?? ""} filter="EXPENSE" /> : active === "Caja y bancos" ? <SimpleCashPage token={token ?? ""} /> : active === "Gastos compartidos" ? <SharedExpensesPage token={token ?? ""} onRegister={()=>setActive("Movimientos")} /> : active === "Terceros" ? <ThirdPartiesPage token={token ?? ""} /> : active === "Presupuestos" ? <SimpleBudgetsPage token={token ?? ""} /> : active === "Préstamos" ? <SimpleLoansPage token={token ?? ""} /> : active === "Informes financieros" ? <SimpleReportsPage token={token ?? ""} /> : active !== "Resumen" ? (
+          {active === "Ciclos productivos" ? <BioflocCyclesPage token={token ?? ""} /> : active === "Movimientos" ? <SimpleFinancePage token={token ?? ""} /> : active === "Registrar gasto compartido" ? <SimpleFinancePage token={token ?? ""} openSharedExpense /> : active === "Cuentas por cobrar" ? <SimpleFinancePage token={token ?? ""} filter="INCOME" /> : active === "Cuentas por pagar" ? <SimpleFinancePage token={token ?? ""} filter="EXPENSE" /> : active === "Caja y bancos" ? <SimpleCashPage token={token ?? ""} /> : active === "Gastos compartidos" ? <SharedExpensesPage token={token ?? ""} onRegister={()=>setActive("Registrar gasto compartido")} /> : active === "Terceros" ? <ThirdPartiesPage token={token ?? ""} /> : active === "Presupuestos" ? <SimpleBudgetsPage token={token ?? ""} /> : active === "Préstamos" ? <SimpleLoansPage token={token ?? ""} /> : active === "Informes financieros" ? <SimpleReportsPage token={token ?? ""} /> : active !== "Resumen" ? (
             <section className="module-placeholder">
               <div className="eyebrow"><span className="live-dot" /> AQUACONTA</div>
               <h1>{active}</h1>
