@@ -2755,8 +2755,20 @@ class SimpleLoanInput(BaseModel):
     principal_amount: Decimal = Field(gt=0)
     annual_interest_rate: Decimal = Field(default=Decimal("0"),ge=0,le=100)
     start_date: date
-    maturity_date: date
+    installments_count: int = Field(ge=1,le=360)
+    has_grace_period: bool = False
+    grace_period_months: int = Field(default=0,ge=0,le=120)
     cash_location: Literal["CASH","BANK"] = "BANK"
+
+    @model_validator(mode="after")
+    def validate_grace_period(self):
+        if self.has_grace_period and self.grace_period_months < 1:
+            raise ValueError("Indica cuántos meses dura el período de gracia")
+        if not self.has_grace_period and self.grace_period_months != 0:
+            raise ValueError("Los meses de gracia deben ser cero cuando no hay período de gracia")
+        if self.grace_period_months >= self.installments_count:
+            raise ValueError("Los meses de gracia deben ser menores al número de cuotas")
+        return self
 
 
 class SimpleLoanPaymentInput(BaseModel):
@@ -2901,13 +2913,64 @@ def create_simple_budget(request: SimpleBudgetInput,identity: dict[str,str] = De
     return {"budget":budget}
 
 
+def loan_monthly_rate(annual_rate: Decimal) -> Decimal:
+    if annual_rate == 0:
+        return Decimal("0")
+    return (Decimal("1") + annual_rate / Decimal("100")) ** (Decimal("1") / Decimal("12")) - Decimal("1")
+
+
+def build_loan_schedule(loan: dict[str, Any]) -> list[dict[str, Any]]:
+    """Fixed original installment count; grace interest is accrued separately, never capitalized."""
+    from decimal import ROUND_HALF_UP
+
+    principal_balance = Decimal(str(loan["outstanding_balance"]))
+    annual_rate = Decimal(str(loan["annual_interest_rate"]))
+    monthly_rate = loan_monthly_rate(annual_rate)
+    installments_count = int(loan["installments_count"])
+    grace_months = int(loan["grace_period_months"])
+    start = loan["start_date"]
+    scheduled = []
+    grace_interest_total = (Decimal(str(loan["principal_amount"])) * monthly_rate * grace_months)
+    grace_interest_total = grace_interest_total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+    if monthly_rate:
+        factor = (Decimal("1") + monthly_rate) ** installments_count
+        fixed_installment = principal_balance * monthly_rate * factor / (factor - Decimal("1"))
+    else:
+        fixed_installment = principal_balance / installments_count
+    fixed_installment = fixed_installment.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+    for index in range(installments_count):
+        due = add_calendar_months(start, grace_months + index + 1)
+        interest = (principal_balance * monthly_rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        capital = (fixed_installment - interest).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if index == installments_count - 1 or capital > principal_balance:
+            capital = principal_balance
+        closing = max(Decimal("0"), principal_balance - capital).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        grace_interest_due = grace_interest_total if index == 0 else Decimal("0.00")
+        installment_total = capital + interest + grace_interest_due
+        scheduled.append({
+            "installment_number": index + 1,
+            "due_date": due.isoformat(),
+            "opening_balance": str(principal_balance.quantize(Decimal("0.01"))),
+            "principal_amount": str(capital),
+            "interest_amount": str(interest),
+            "grace_interest_amount": str(grace_interest_due),
+            "installment_amount": str(installment_total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
+            "closing_balance": str(closing),
+        })
+        principal_balance = closing
+    return scheduled
+
+
 @app.get("/api/v1/finance/loans", tags=["simple-finance"])
 def list_simple_loans(identity: dict[str,str] = Depends(current_identity)) -> dict[str,Any]:
     try:
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
-                    """SELECT id,lender_name,description,principal_amount,annual_interest_rate,start_date,maturity_date,
+                    """SELECT id,lender_name,description,principal_amount,annual_interest_rate,start_date,
+                              installments_count,has_grace_period,grace_period_months,first_payment_date,
                               outstanding_balance,status
                        FROM simple_loans WHERE business_id=%s ORDER BY start_date DESC""",
                     (identity["business_id"],),
@@ -2915,41 +2978,53 @@ def list_simple_loans(identity: dict[str,str] = Depends(current_identity)) -> di
                 rows=cursor.fetchall()
     except psycopg.Error as exc:
         raise HTTPException(status_code=503,detail="No fue posible consultar los préstamos") from exc
+    for row in rows:
+        row["monthly_interest_rate"] = str(loan_monthly_rate(Decimal(str(row["annual_interest_rate"]))))
     return {"loans":rows}
 
 
 @app.post("/api/v1/finance/loans",tags=["simple-finance"],status_code=201)
 def create_simple_loan(request: SimpleLoanInput,identity: dict[str,str] = Depends(current_identity)) -> dict[str,Any]:
     require_write_role(identity)
-    if request.maturity_date and request.maturity_date < request.start_date:
-        raise HTTPException(status_code=422,detail="El vencimiento no puede ser anterior al inicio")
+    monthly_rate=loan_monthly_rate(request.annual_interest_rate)
+    first_payment_date=add_calendar_months(request.start_date,request.grace_period_months+1)
+    grace_interest=(request.principal_amount*monthly_rate*request.grace_period_months).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
+    if request.annual_interest_rate == 0:
+        installment=(request.principal_amount/request.installments_count).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
+    else:
+        factor=(Decimal("1")+monthly_rate)**request.installments_count
+        installment=(request.principal_amount*monthly_rate*factor/(factor-Decimal("1"))).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
+    estimated_total=(installment*(request.installments_count-1)
+                     + (request.principal_amount+request.principal_amount*monthly_rate)
+                     + grace_interest).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
     try:
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
                     """INSERT INTO simple_loans(business_id,lender_name,description,principal_amount,annual_interest_rate,
-                           start_date,maturity_date,outstanding_balance)
-                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
-                       RETURNING id,lender_name,description,principal_amount,annual_interest_rate,start_date,maturity_date,outstanding_balance,status""",
+                           start_date,installments_count,has_grace_period,grace_period_months,first_payment_date,
+                           grace_interest_pending,outstanding_balance)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                       RETURNING id,lender_name,description,principal_amount,annual_interest_rate,start_date,
+                           installments_count,has_grace_period,grace_period_months,first_payment_date,
+                           grace_interest_pending,outstanding_balance,status""",
                     (identity["business_id"],request.lender_name.strip(),request.description.strip(),
                      quantized_money(request.principal_amount),request.annual_interest_rate,request.start_date,
-                     request.maturity_date,quantized_money(request.principal_amount)),
+                     request.installments_count,request.has_grace_period,request.grace_period_months,
+                     first_payment_date,grace_interest,quantized_money(request.principal_amount)),
                 )
                 row=cursor.fetchone()
                 cursor.execute(
-                    """INSERT INTO simple_cash_movements(
-                         business_id,movement_type,cash_location,amount,movement_date,description)
+                    """INSERT INTO simple_cash_movements(business_id,movement_type,cash_location,amount,movement_date,description)
                        VALUES (%s,'INCOME',%s,%s,%s,%s)""",
-                    (
-                        identity["business_id"],
-                        request.cash_location,
-                        quantized_money(request.principal_amount),
-                        request.start_date,
-                        "Desembolso de préstamo: " + request.description.strip(),
-                    ),
+                    (identity["business_id"],request.cash_location,quantized_money(request.principal_amount),
+                     request.start_date,"Desembolso de préstamo: "+request.description.strip()),
                 )
     except psycopg.Error as exc:
         raise HTTPException(status_code=503,detail="No fue posible guardar el préstamo") from exc
+    row["monthly_interest_rate"]=str(monthly_rate)
+    row["estimated_grace_interest"]=str(grace_interest)
+    row["estimated_total_to_pay"]=str(estimated_total)
     return {"loan":row}
 
 
@@ -2959,8 +3034,9 @@ def get_simple_loan_detail(loan_id: UUID,identity: dict[str,str] = Depends(curre
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
-                    """SELECT id,lender_name,description,principal_amount,annual_interest_rate,start_date,maturity_date,
-                              outstanding_balance,status
+                    """SELECT id,lender_name,description,principal_amount,annual_interest_rate,start_date,
+                              installments_count,has_grace_period,grace_period_months,first_payment_date,
+                              grace_interest_pending,outstanding_balance,status
                        FROM simple_loans WHERE id=%s AND business_id=%s""",
                     (loan_id,identity["business_id"]),
                 )
@@ -2978,47 +3054,21 @@ def get_simple_loan_detail(loan_id: UUID,identity: dict[str,str] = Depends(curre
     except psycopg.Error as exc:
         raise HTTPException(status_code=503,detail="No fue posible consultar el detalle del préstamo") from exc
 
-    schedule=[]
-    if loan["maturity_date"] and loan["outstanding_balance"]>0:
-        today=date.today()
-        start=loan["start_date"]
-        maturity=loan["maturity_date"]
-        # Re-amortize the current capital over the remaining monthly due dates.
-        next_month=(today.year*12+today.month) - (start.year*12+start.month)
-        next_month=max(1,next_month if today.day<=start.day else next_month+1)
-        total_months=(maturity.year-start.year)*12+(maturity.month-start.month)
-        periods=max(0,total_months-next_month+1)
-        if periods:
-            monthly_rate=(Decimal("1")+loan["annual_interest_rate"]/Decimal("100")) ** (Decimal("1")/Decimal("12"))-Decimal("1")
-            balance=loan["outstanding_balance"]
-            if monthly_rate:
-                factor=(Decimal("1")+monthly_rate) ** periods
-                installment=balance*monthly_rate*factor/(factor-Decimal("1"))
-            else:
-                installment=balance/periods
-            installment=quantized_money(installment)
-            for index in range(periods):
-                month_index=start.year*12+start.month-1+next_month+index
-                year,month_zero=divmod(month_index,12)
-                month=month_zero+1
-                day=min(start.day,calendar.monthrange(year,month)[1])
-                due=date(year,month,day)
-                interest=quantized_money(balance*monthly_rate)
-                principal=quantized_money(installment-interest)
-                if index==periods-1 or principal>balance:
-                    principal=balance
-                    payment_amount=quantized_money(principal+interest)
-                else:
-                    payment_amount=installment
-                closing=quantized_money(max(Decimal("0"),balance-principal))
-                schedule.append({
-                    "installment_number":index+1,"due_date":due.isoformat(),
-                    "opening_balance":str(quantized_money(balance)),
-                    "principal_amount":str(principal),"interest_amount":str(interest),
-                    "installment_amount":str(payment_amount),"closing_balance":str(closing),
-                })
-                balance=closing
-    return {"loan":loan,"schedule":schedule,"payments":payments}
+    schedule=build_loan_schedule(loan) if loan["outstanding_balance"]>0 else []
+    monthly_rate=loan_monthly_rate(Decimal(str(loan["annual_interest_rate"])))
+    grace_interest=Decimal(str(loan["grace_interest_pending"]))
+    schedule_total=sum((Decimal(item["installment_amount"]) for item in schedule),Decimal("0"))
+    total_to_pay=(schedule_total+grace_interest).quantize(Decimal("0.01"))
+    return {
+        "loan":loan,"schedule":schedule,"payments":payments,
+        "summary":{
+            "principal_amount":str(loan["principal_amount"]),
+            "grace_interest_pending":str(grace_interest),
+            "monthly_interest_rate":str(monthly_rate),
+            "scheduled_total":str(schedule_total),
+            "total_to_pay":str(total_to_pay),
+        }
+    }
 
 
 @app.post("/api/v1/finance/loans/{loan_id}/payments",tags=["simple-finance"],status_code=201)
