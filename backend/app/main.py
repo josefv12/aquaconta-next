@@ -1534,11 +1534,27 @@ def _biofloc_source_record_id(entity: str, payload: dict[str, Any]) -> Any:
 
 
 def _validate_biofloc_inventory_snapshot(items: list[dict[str, Any]], existing_active_count: int) -> None:
-    """Reject an empty inventory snapshot when it would hide previously known stock."""
+    """Reject inventory snapshots that could make known stock disappear or collide."""
+    if not isinstance(items, list):
+        raise ValueError("Biofloc inventory snapshot must be a list")
     if not items and existing_active_count > 0:
         raise ValueError(
             "Biofloc returned an empty inventory snapshot while AquaConta still has active inventory records"
         )
+
+    seen_ids: set[str] = set()
+    for index, item in enumerate(items):
+        if not isinstance(item, dict):
+            raise ValueError(f"Biofloc inventory record at index {index} is not an object")
+        source_id = item.get("id")
+        if source_id is None:
+            source_id = item.get("producto_id")
+        if source_id is None or not str(source_id).strip():
+            raise ValueError(f"Biofloc inventory record at index {index} has no stable product identifier")
+        normalized_id = str(source_id)
+        if normalized_id in seen_ids:
+            raise ValueError(f"Biofloc inventory snapshot contains duplicate product identifier: {normalized_id}")
+        seen_ids.add(normalized_id)
 
 
 
