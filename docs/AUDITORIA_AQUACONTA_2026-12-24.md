@@ -100,3 +100,38 @@ No se considera cerrada la auditoría: los cambios desplegados y los checks de i
 - El endpoint devuelve una nota explícita: las transacciones canceladas se excluyen según su estado actual porque todavía no se guarda fecha de cancelación; por ello no se debe interpretar el reporte histórico como reconstrucción íntegra de cancelaciones retroactivas.
 - Pruebas CI del commit `9bbfc3ba192edd2fca85a8eb233ca2819f2de23d`: backend (pytest y compileall) y frontend (build) exitosos.
 - La API y el frontend todavía no muestran despliegues Render del nuevo commit en la última verificación; el cambio está en main y aprobado por CI, no certificado en producción.
+
+
+## Cierre de verificación de despliegue — 2026-12-24 08:35 COT
+
+Esta sección actualiza los estados anteriores cuando exista contradicción. No elimina las limitaciones funcionales documentadas.
+
+### CI y producción
+- Commit verificado: `a58743a7a6ac350dbd66d3e2661615f084aa8817`.
+- GitHub Actions run `51595173182` (run 243): **success**. Backend: pytest y compileall exitosos. Frontend: npm install y build exitosos.
+- Render API `aquaconta-next-api-v2`: deploy `dep-dcmht87lot8c739rvr0g`, estado `live`, commit `a58743a...`.
+- Render frontend `aquaconta-next-web-v2`: deploy `dep-dcmht8u1egvs73ehaqd0`, estado `live`, mismo commit.
+- Los logs de Render confirman arranque de API y respuestas HTTP 200 repetidas en `/api/v1/health`.
+
+### Reversiones de movimientos de caja
+- Migración `0021_simple_cash_movement_reversals.sql` aplicada en Neon.
+- Se verificaron la FK `reversal_of_movement_id`, el CHECK que exige importes negativos solo para reversiones, y el índice único parcial por empresa y movimiento original.
+- El endpoint crea un movimiento contrario, mantiene el original, actualiza el importe liquidado y registra evento de auditoría. Usa bloqueo de fila y clave de idempotencia.
+- La interfaz permite iniciar la reversión desde el historial, exige motivo y fecha, y etiqueta el movimiento contrario.
+- El historial de movimientos devuelve ahora `reversal_of_movement_id`.
+- No se han ejecutado reversiones sobre datos reales. Neon reporta 0 movimientos de reversión; esto es correcto y evita inventar actividad.
+
+### Estado de sincronización Biofloc
+- La sincronización disponible sigue siendo manual y autenticada por usuario en `POST /api/v1/integrations/biofloc/sync`.
+- Render tiene configuradas las variables de conexión Biofloc, pero no existe aún un proceso programado verificado.
+- No se creó un Cron Job: la sincronización actual está ligada a identidad y membresía de una empresa, y una tarea global no debe reutilizar credenciales de una empresa en otras sin resolver primero el vínculo empresa-AquaConta / cuenta-Biofloc y su aislamiento.
+- En el corte de Neon existen 3 ejecuciones de sincronización históricas y 1 empresa. No se alteraron esos datos.
+
+### Pendientes de cierre funcional
+1. Diseñar y probar sincronización programada segura por empresa, con mapeo explícito de credenciales/tenant y tratamiento de registros borrados en origen.
+2. Añadir pruebas de integración reales contra PostgreSQL para pagos, reversiones, transferencias, fecha de corte y aislamiento multiempresa; el CI actual valida pytest, compilación y build, pero no acredita por sí solo esos escenarios end-to-end.
+3. Completar pruebas autenticadas de humo sobre flujos financieros en producción. El health check HTTP 200 no sustituye pruebas de negocio.
+4. Configurar y conciliar saldos iniciales reales de caja y banco con el usuario. Los importes no deben inventarse ni cambiarse automáticamente.
+5. Resolver la limitación del informe histórico respecto de transacciones canceladas: se excluyen por estado actual porque aún no se conserva fecha efectiva de cancelación.
+
+**Conclusión:** el commit actual está aprobado por CI y desplegado en ambos servicios; las reversiones están implementadas, pero no probadas con una operación real. AquaConta no se declara completamente cerrada mientras sigan pendientes los puntos anteriores.
