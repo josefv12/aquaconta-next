@@ -1,0 +1,69 @@
+"""PostgreSQL migration smoke test.
+
+Runs the complete schema history against the disposable PostgreSQL service in CI.
+It is intentionally skipped in local/unit-only runs without TEST_DATABASE_URL.
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import psycopg
+import pytest
+
+
+TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
+pytestmark = pytest.mark.skipif(
+    not TEST_DATABASE_URL,
+    reason="TEST_DATABASE_URL is only provided by the PostgreSQL CI service",
+)
+
+
+def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
+    repo_root = Path(__file__).resolve().parents[2]
+    migration_dir = repo_root / "database" / "migrations"
+    migrations = sorted(migration_dir.glob("[0-9][0-9][0-9][0-9]_*.sql"))
+    assert len(migrations) == 21, "Update this smoke test when adding a migration"
+
+    with psycopg.connect(TEST_DATABASE_URL) as connection:
+        for migration in migrations:
+            connection.execute(migration.read_text(encoding="utf-8"), prepare=False)
+
+        applied = connection.execute(
+            "SELECT version FROM schema_migrations ORDER BY version"
+        ).fetchall()
+        assert len(applied) == 21
+        assert applied[0][0] == "0001"
+        assert applied[-1][0] == "0021"
+
+        columns = connection.execute(
+            """
+            SELECT column_name
+            FROM information_schema.columns
+            WHERE table_schema='public'
+              AND table_name='simple_cash_movements'
+            """
+        ).fetchall()
+        column_names = {row[0] for row in columns}
+        assert {"idempotency_key", "reversal_of_movement_id"} <= column_names
+
+        reversal_constraint = connection.execute(
+            """
+            SELECT pg_get_constraintdef(oid)
+            FROM pg_constraint
+            WHERE conrelid='public.simple_cash_movements'::regclass
+              AND conname='ck_simple_cash_movement_signed_reversal'
+            """
+        ).fetchone()
+        assert reversal_constraint is not None
+        assert "reversal_of_movement_id" in reversal_constraint[0]
+
+        unique_reversal_index = connection.execute(
+            """
+            SELECT indexdef FROM pg_indexes
+            WHERE schemaname='public'
+              AND indexname='uq_simple_cash_movement_reversal'
+            """
+        ).fetchone()
+        assert unique_reversal_index is not None
+        assert "UNIQUE" in unique_reversal_index[0]
