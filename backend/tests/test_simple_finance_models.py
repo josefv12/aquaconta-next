@@ -20,6 +20,7 @@ from app.main import (
     SimpleTransactionRequest,
     require_write_role,
     sync_biofloc,
+    validate_opening_balance_update,
 )
 
 
@@ -653,3 +654,43 @@ def test_biofloc_sync_rejects_concurrent_run_for_same_business(monkeypatch):
     assert calls == []
     assert len(connection.statements) == 1
     assert "pg_try_advisory_lock" in connection.statements[0]
+
+
+
+def test_first_opening_balance_can_be_configured_after_movements_if_date_covers_them():
+    current = {
+        "opening_balance": Decimal("0.00"),
+        "opening_date": date(2026, 12, 23),
+        "opening_balance_configured": False,
+    }
+
+    validate_opening_balance_update(
+        current,
+        date(2026, 10, 14),
+        Decimal("250000.00"),
+        date(2026, 10, 1),
+    )
+
+
+def test_opening_balance_rejects_date_after_first_existing_movement():
+    with pytest.raises(HTTPException) as error:
+        validate_opening_balance_update(
+            {"opening_balance": Decimal("0.00"), "opening_date": date(2026, 12, 23),
+             "opening_balance_configured": False},
+            date(2026, 10, 14),
+            Decimal("250000.00"),
+            date(2026, 10, 15),
+        )
+    assert error.value.status_code == 409
+
+
+def test_configured_opening_balance_cannot_be_rewritten_after_movements():
+    with pytest.raises(HTTPException) as error:
+        validate_opening_balance_update(
+            {"opening_balance": Decimal("100000.00"), "opening_date": date(2026, 10, 1),
+             "opening_balance_configured": True},
+            date(2026, 10, 14),
+            Decimal("200000.00"),
+            date(2026, 10, 1),
+        )
+    assert error.value.status_code == 409
