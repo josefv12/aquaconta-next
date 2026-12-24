@@ -462,3 +462,25 @@ AquaConta no debe declararse terminada hasta que:
 5. Definir credenciales Biofloc por empresa o fijar el negocio autorizado mediante `BIOFLOC_AQUACONTA_BUSINESS_ID`.
 6. Aprobar una política de respaldos y completar una restauración de prueba.
 7. Completar pruebas E2E autenticadas; el CI actual cubre pruebas backend, migraciones y compilación frontend, no un recorrido E2E de usuario completo.
+
+
+---
+
+## Cierre de despliegue — 24/12/2026 (11:55 COT)
+
+### CI y producción
+
+- CI **365**: SUCCESS. Backend: **64 pruebas aprobadas**; compilación Python aprobada. Frontend: `tsc -b` y `vite build` aprobados.
+- AquaConta API y Web están **LIVE** en Render, ambos en el commit `0ed7d8d`.
+- La API respondió `GET /api/v1/health` con HTTP 200 después del despliegue.
+- La variable `BIOFLOC_AQUACONTA_BUSINESS_ID` quedó configurada en el servicio API para vincular las credenciales globales de Biofloc con la empresa productiva actual.
+- Biofloc ERP está LIVE con el commit `dcb9858`, que corrige el desglose de costos para no duplicar insumos Biofloc y excluye del indicador de gastos no asignados los gastos ya vinculados a lotes.
+- Neon conserva las migraciones `0026`, `0027` y `0028`; no hubo cambios de esquema ni escrituras sobre movimientos históricos en esta continuación.
+
+### Validación que aún depende de una sesión autenticada
+
+El despliegue no equivale a una sincronización de negocio. El último registro de integración anterior al despliegue de esta versión seguía sin `cost_detail`. La nueva API ya está publicada y la vista de Ciclos productivos fuerza una sincronización cuando detecta que falta el detalle. Falta abrir la aplicación con una sesión válida y entrar a **Ciclos productivos**; después se debe comprobar el detalle recibido, su suma contra el costo directo y la conciliación de inventario.
+
+### Dictamen actualizado
+
+El código y los dos despliegues de AquaConta quedaron publicados y el CI está aprobado. La integridad de movimientos, la selección de empresa, la creación de empresas y la idempotencia de traslados cuentan con pruebas backend o de compilación. No se declara cerrada la auditoría integral hasta completar la sincronización autenticada, confirmar el movimiento de $200.000, ejecutar una restauración de respaldo y probar la gestión de usuarios/E2E con una segunda empresa.
