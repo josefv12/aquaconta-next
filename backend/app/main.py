@@ -1582,7 +1582,8 @@ def save_cycle_projection(
 
 
 
-@app.get("/api/v1/integrations/biofloc/expenses",tags=["simple-finance"])
+@app.get("/api/v1/finance/shared-expenses",tags=["simple-finance"])
+@app.get("/api/v1/integrations/biofloc/expenses",tags=["simple-finance"],include_in_schema=False)
 def shared_expenses(identity:dict[str,str]=Depends(current_identity))->dict[str,Any]:
     """Only expenses explicitly marked as shared inside AquaConta are listed here."""
     try:
@@ -1649,7 +1650,8 @@ def shared_expenses(identity:dict[str,str]=Depends(current_identity))->dict[str,
     } for row in expenses]}
 
 
-@app.post("/api/v1/integrations/biofloc/expenses/{source_external_id}/allocations/equal",tags=["integrations"],status_code=201)
+@app.post("/api/v1/finance/shared-expenses/{source_external_id}/allocations/equal",tags=["simple-finance"],status_code=201)
+@app.post("/api/v1/integrations/biofloc/expenses/{source_external_id}/allocations/equal",tags=["integrations"],status_code=201,include_in_schema=False)
 def allocate_biofloc_expense_equally(
     source_external_id:str,
     identity:dict[str,str]=Depends(current_identity),
@@ -1783,7 +1785,8 @@ def allocate_biofloc_expense_equally(
 
 
 
-@app.put("/api/v1/integrations/biofloc/expenses/{source_external_id}/allocations",tags=["integrations"])
+@app.put("/api/v1/finance/shared-expenses/{source_external_id}/allocations",tags=["simple-finance"])
+@app.put("/api/v1/integrations/biofloc/expenses/{source_external_id}/allocations",tags=["integrations"],include_in_schema=False)
 def adjust_biofloc_expense_allocation(
     source_external_id:str,
     request:ManualExpenseAllocationRequest,
