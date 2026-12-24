@@ -8,6 +8,8 @@ from fastapi import HTTPException
 
 from app.domain.accounting import cycles_active_for_expense, split_amount_equally
 
+import app.main as main_module
+
 from app.main import (
     SimpleBudgetInput,
     SimpleBudgetLineInput,
@@ -17,6 +19,7 @@ from app.main import (
     SimpleSettlementRequest,
     SimpleTransactionRequest,
     require_write_role,
+    sync_biofloc,
 )
 
 
@@ -573,3 +576,77 @@ def test_biofloc_sync_marks_removed_source_records_without_deleting_history():
     assert "source_deleted_at=NULL" in sync_source
     assert "source_deleted_at IS NULL" in cycles_source
     assert "DELETE FROM integration_source_records" not in sync_source
+
+
+
+class _FakeAdvisoryLockCursor:
+    def __init__(self, acquired: bool, statements: list[str]):
+        self.acquired = acquired
+        self.statements = statements
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        return False
+
+    def execute(self, statement, params=None):
+        self.statements.append(statement)
+
+    def fetchone(self):
+        return (self.acquired,)
+
+
+class _FakeAdvisoryLockConnection:
+    def __init__(self, acquired: bool):
+        self.acquired = acquired
+        self.statements: list[str] = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        return False
+
+    def cursor(self):
+        return _FakeAdvisoryLockCursor(self.acquired, self.statements)
+
+
+def test_biofloc_sync_acquires_and_releases_business_scoped_lock(monkeypatch):
+    connection = _FakeAdvisoryLockConnection(acquired=True)
+    calls = []
+    monkeypatch.setattr(main_module.psycopg, "connect", lambda *args, **kwargs: connection)
+    monkeypatch.setattr(
+        main_module,
+        "_sync_biofloc_impl",
+        lambda identity: calls.append(identity["business_id"]) or {"status": "SUCCEEDED"},
+    )
+    identity = {"user_id": str(uuid4()), "business_id": str(uuid4()), "role": "OWNER"}
+
+    result = sync_biofloc(identity)
+
+    assert result == {"status": "SUCCEEDED"}
+    assert calls == [identity["business_id"]]
+    assert len(connection.statements) == 2
+    assert "pg_try_advisory_lock" in connection.statements[0]
+    assert "pg_advisory_unlock" in connection.statements[1]
+
+
+def test_biofloc_sync_rejects_concurrent_run_for_same_business(monkeypatch):
+    connection = _FakeAdvisoryLockConnection(acquired=False)
+    calls = []
+    monkeypatch.setattr(main_module.psycopg, "connect", lambda *args, **kwargs: connection)
+    monkeypatch.setattr(
+        main_module,
+        "_sync_biofloc_impl",
+        lambda identity: calls.append(identity["business_id"]) or {"status": "SUCCEEDED"},
+    )
+    identity = {"user_id": str(uuid4()), "business_id": str(uuid4()), "role": "OWNER"}
+
+    with pytest.raises(HTTPException) as error:
+        sync_biofloc(identity)
+
+    assert error.value.status_code == 409
+    assert calls == []
+    assert len(connection.statements) == 1
+    assert "pg_try_advisory_lock" in connection.statements[0]
