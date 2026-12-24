@@ -3092,16 +3092,19 @@ def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict
     try:
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
-                cursor.execute("SELECT id,outstanding_balance,status,description,grace_interest_pending FROM simple_loans WHERE id=%s AND business_id=%s FOR UPDATE",
+                cursor.execute("SELECT id,outstanding_balance,status,description,grace_interest_pending,installments_count,grace_period_months,start_date FROM simple_loans WHERE id=%s AND business_id=%s FOR UPDATE",
                                (loan_id,identity["business_id"]))
                 loan=cursor.fetchone()
                 if not loan: raise HTTPException(status_code=404,detail="Préstamo no encontrado")
                 if loan["status"]=="PAID" and principal_amount > 0 or principal_amount>loan["outstanding_balance"]:
                     raise HTTPException(status_code=422,detail="El abono supera el saldo pendiente o el préstamo ya está pagado")
+                months_elapsed=max(0,(request.payment_date.year-loan["start_date"].year)*12+request.payment_date.month-loan["start_date"].month-(1 if request.payment_date.day<loan["start_date"].day else 0))
+                if months_elapsed <= loan["grace_period_months"]:
+                    raise HTTPException(status_code=422,detail="Durante el período de gracia no se aceptan pagos")
                 if grace_interest_amount > loan["grace_interest_pending"]:
                     raise HTTPException(status_code=422,detail="El pago supera los intereses de gracia pendientes")
-                if request.payment_date < date.today() - timedelta(days=3650):
-                    raise HTTPException(status_code=422,detail="Fecha de pago no válida")
+                if request.payment_date < add_calendar_months(loan["start_date"],loan["grace_period_months"]+1):
+                    raise HTTPException(status_code=422,detail="La primera cuota vence después del período de gracia")
                 balance=quantized_money(loan["outstanding_balance"]-principal_amount)
                 cursor.execute("UPDATE simple_loans SET outstanding_balance=%s,grace_interest_pending=%s,status=%s WHERE id=%s",
                                (balance,quantized_money(loan["grace_interest_pending"]-grace_interest_amount),"PAID" if balance==0 and loan["grace_interest_pending"]-grace_interest_amount==0 else "ACTIVE",loan_id))
