@@ -125,6 +125,31 @@ def validate_email(email: str) -> str:
     return normalized
 
 
+def select_business_membership(
+    memberships: list[dict[str, Any]],
+    business_id: UUID | None = None,
+) -> dict[str, Any]:
+    if not memberships:
+        raise HTTPException(status_code=401, detail="Email or password is incorrect")
+    if business_id is None:
+        if len(memberships) > 1:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "BUSINESS_SELECTION_REQUIRED",
+                    "businesses": [
+                        {"id": str(row["business_id"]), "name": row["business_name"], "role": str(row["role"])}
+                        for row in memberships
+                    ],
+                },
+            )
+        return memberships[0]
+    selected = next((row for row in memberships if str(row["business_id"]) == str(business_id)), None)
+    if selected is None:
+        raise HTTPException(status_code=403, detail="You are not a member of the selected business")
+    return selected
+
+
 @app.get("/", tags=["system"])
 def root() -> dict[str, str]:
     return {"name": "AquaConta Next API", "docs": "/api/docs", "health": "/api/v1/health"}
@@ -278,16 +303,7 @@ def login(request: LoginRequest) -> dict[str, Any]:
         {"id": str(row["business_id"]), "name": row["business_name"], "role": str(row["role"])}
         for row in memberships
     ]
-    if request.business_id is not None:
-        selected_id = str(request.business_id)
-        user = next((row for row in memberships if str(row["business_id"]) == selected_id), None)
-        if user is None:
-            raise HTTPException(status_code=403, detail="You are not a member of the selected business")
-    elif len(memberships) > 1:
-        raise HTTPException(
-            status_code=409,
-            detail={"code": "BUSINESS_SELECTION_REQUIRED", "businesses": businesses},
-        )
+    user = select_business_membership(memberships, request.business_id)
 
     token = issue_token(user["id"], user["business_id"], user["role"])
     return {
