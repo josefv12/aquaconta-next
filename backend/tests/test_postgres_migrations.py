@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import subprocess
 
 import psycopg
 import pytest
@@ -26,9 +27,15 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
     assert len(migrations) == 22, "Update this smoke test when adding a migration"
 
     with psycopg.connect(TEST_DATABASE_URL) as connection:
-        for migration in migrations:
-            connection.execute(migration.read_text(encoding="utf-8"), prepare=False)
+    for migration in migrations:
+        subprocess.run(
+            ["psql", TEST_DATABASE_URL, "-v", "ON_ERROR_STOP=1", "-f", str(migration)],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
 
+    with psycopg.connect(TEST_DATABASE_URL) as connection:
         applied = connection.execute(
             "SELECT version FROM schema_migrations ORDER BY version"
         ).fetchall()
