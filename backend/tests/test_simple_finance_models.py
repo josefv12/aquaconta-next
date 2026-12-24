@@ -641,6 +641,7 @@ def test_biofloc_sync_acquires_and_releases_business_scoped_lock(monkeypatch):
 def test_biofloc_sync_rejects_concurrent_run_for_same_business(monkeypatch):
     connection = _FakeAdvisoryLockConnection(acquired=False)
     calls = []
+    monkeypatch.setattr(main_module, "database_url", lambda: "postgresql://test")
     monkeypatch.setattr(main_module.psycopg, "connect", lambda *args, **kwargs: connection)
     monkeypatch.setattr(
         main_module,
