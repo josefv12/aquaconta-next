@@ -3463,6 +3463,27 @@ def simple_finance_summary(
                 )
                 totals["shared_expenses"]=cursor.fetchone()["shared_expenses"]
                 cursor.execute(
+                    """SELECT
+                         COALESCE(SUM(m.amount) FILTER (WHERE m.movement_type='INCOME'),0)::numeric(18,2) AS cash_collections,
+                         COALESCE(SUM(m.amount) FILTER (WHERE m.movement_type='EXPENSE'),0)::numeric(18,2) AS cash_disbursements
+                       FROM simple_cash_movements m
+                       LEFT JOIN financial_transactions t
+                         ON t.id=m.transaction_id AND t.business_id=m.business_id
+                       WHERE m.business_id=%s
+                         AND m.movement_type IN ('INCOME','EXPENSE')
+                         AND (%s::date IS NULL OR m.movement_date<=%s::date)
+                         AND (%s::date IS NULL OR date_trunc('month',m.movement_date)::date=%s::date)
+                         AND (%s::text IS NULL OR t.cycle_external_id=%s)""",
+                    (identity["business_id"],as_of,as_of,month_start,month_start,cycle_external_id,cycle_external_id),
+                )
+                cash_flow=cursor.fetchone()
+                totals["cash_collections"]=cash_flow["cash_collections"]
+                totals["cash_disbursements"]=cash_flow["cash_disbursements"]
+                totals["net_cash_flow"]=(
+                    Decimal(str(cash_flow["cash_collections"]))-
+                    Decimal(str(cash_flow["cash_disbursements"]))
+                ).quantize(Decimal("0.01"))
+                cursor.execute(
                     """INSERT INTO simple_cash_accounts(business_id,account_type,name)
                        VALUES (%s,'CASH','Caja principal'),(%s,'BANK','Cuenta bancaria principal')
                        ON CONFLICT (business_id,account_type) DO NOTHING""",
