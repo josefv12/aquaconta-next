@@ -34,6 +34,21 @@ ALTER TABLE simple_loans
     (has_grace_period = FALSE AND grace_period_months = 0)
   );
 
+
+-- A loan can have zero principal but still owe deferred grace interest.
+-- It remains ACTIVE until both capital and deferred interest reach zero.
+ALTER TABLE simple_loans
+  DROP CONSTRAINT IF EXISTS ck_simple_loan_balance_state;
+
+ALTER TABLE simple_loans
+  ADD CONSTRAINT ck_simple_loan_balance_state
+  CHECK (
+    (status = 'ACTIVE' AND (outstanding_balance > 0 OR grace_interest_pending > 0))
+    OR
+    (status = 'PAID' AND outstanding_balance = 0 AND grace_interest_pending = 0)
+  );
+
+
 INSERT INTO schema_migrations(version,name)
 VALUES ('0018','fixed_loan_installments_and_deferred_grace_interest')
 ON CONFLICT (version) DO NOTHING;
