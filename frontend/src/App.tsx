@@ -1099,6 +1099,16 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false }: { token
     }catch(e){setError(e instanceof Error?e.message:"Error al guardar");}
     finally{setSaving(false);}
   }
+  async function cancelTransaction(transaction:SimpleTransaction){
+    if(!window.confirm("¿Cancelar esta operación? No se eliminará del historial. Solo se permite si no tiene pagos, cobros ni distribuciones confirmadas."))return;
+    setSaving(true);setError("");setNotice("");
+    try{
+      const response=await fetch(api+"/api/v1/finance/transactions/"+transaction.id+"/cancel",{method:"POST",headers});
+      const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible cancelar la operación.");
+      setNotice("Operación cancelada. El registro permanece en el historial.");await load();
+    }catch(e){setError(e instanceof Error?e.message:"Error al cancelar");}
+    finally{setSaving(false);}
+  }
   async function settle(e:FormEvent){
     e.preventDefault();if(!settling)return;setSaving(true);setError("");
     try{
@@ -1145,7 +1155,7 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false }: { token
       </div><div className="voucher-form-actions"><button className="primary-action" disabled={saving}>{saving?"Guardando…":"Confirmar cobro o pago"}</button><button type="button" className="secondary-action" onClick={()=>setSettling(null)}>Cancelar</button></div></form>
     </section>}
     <section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Historial de ingresos y gastos</h2><p>Consulta operaciones pendientes, parciales y pagadas.</p></div><label>Mes <input type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label></div>
-      {loading?<div className="table-empty">Cargando movimientos…</div>:transactions.filter(t=>!filter||t.transaction_type===filter).length===0?<div className="table-empty"><strong>Aún no hay movimientos</strong><p>Registra tu primer ingreso o gasto para comenzar.</p></div>:<div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Fecha</th><th>Tipo / concepto</th><th>Descripción</th><th>Valor</th><th>Pagado / cobrado</th><th>Pendiente</th><th>Estado</th><th>Acción</th></tr></thead><tbody>{transactions.filter(t=>!filter||t.transaction_type===filter).map(t=><tr key={t.id}><td>{t.transaction_date}</td><td><strong>{t.transaction_type==="INCOME"?"Ingreso":"Gasto"}</strong><small>{t.category_name}</small></td><td>{t.description}<small>{t.third_party_name||t.cycle_external_id||""}</small></td><td>{cop(t.amount)}</td><td>{cop(t.paid_amount)}</td><td>{cop(t.pending_amount)}</td><td>{t.status==="PAID"?"Pagado":t.status==="PARTIAL"?"Parcial":"Pendiente"}</td><td>{Number(t.pending_amount)>0&&<button className="secondary-action" onClick={()=>{setSettling(t);setSettlementAmount(t.pending_amount);setShowForm(false);}}> {t.transaction_type==="INCOME"?"Cobrar":"Pagar"} </button>}</td></tr>)}</tbody></table></div>}
+      {loading?<div className="table-empty">Cargando movimientos…</div>:transactions.filter(t=>!filter||t.transaction_type===filter).length===0?<div className="table-empty"><strong>Aún no hay movimientos</strong><p>Registra tu primer ingreso o gasto para comenzar.</p></div>:<div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Fecha</th><th>Tipo / concepto</th><th>Descripción</th><th>Valor</th><th>Pagado / cobrado</th><th>Pendiente</th><th>Estado</th><th>Acción</th></tr></thead><tbody>{transactions.filter(t=>!filter||t.transaction_type===filter).map(t=><tr key={t.id}><td>{t.transaction_date}</td><td><strong>{t.transaction_type==="INCOME"?"Ingreso":"Gasto"}</strong><small>{t.category_name}</small></td><td>{t.description}<small>{t.third_party_name||t.cycle_external_id||""}</small></td><td>{cop(t.amount)}</td><td>{cop(t.paid_amount)}</td><td>{cop(t.pending_amount)}</td><td>{t.status==="CANCELLED"?"Cancelado":t.status==="PAID"?"Pagado":t.status==="PARTIAL"?"Parcial":"Pendiente"}</td><td>{t.status!=="CANCELLED"&&Number(t.pending_amount)>0&&<button className="secondary-action" onClick={()=>{setSettling(t);setSettlementAmount(t.pending_amount);setShowForm(false);}}> {t.transaction_type==="INCOME"?"Cobrar":"Pagar"} </button>}{t.status!=="CANCELLED"&&Number(t.paid_amount)===0&&<button className="secondary-action" disabled={saving} onClick={()=>void cancelTransaction(t)}>Cancelar operación</button>}</td></tr>)}</tbody></table></div>}
     </section>
   </section>;
 }
