@@ -157,3 +157,19 @@ No se cambiaron importes de movimientos ni el saldo pendiente del préstamo dura
 - Con la tasa efectiva anual del 26% y dos cuotas fijas, la cuota matemática inicial teórica es aproximadamente COP 51.463,13. El pago histórico supera esa referencia en COP 481,87.
 - No se modificó el pago real ni el saldo del préstamo para forzar la igualdad. El registro bancario y el movimiento de efectivo respaldan COP 51.945.
 - Falta confirmar si la diferencia fue un abono extraordinario a capital o si COP 51.945 era el importe pactado de la primera cuota. Hasta aclararlo, se conserva el dato real y no se reescribe el cronograma histórico.
+
+
+### Confirmación final del usuario — préstamo de herramienta
+- El usuario confirmó expresamente la opción A: el pago total de COP 51.945 se desglosa en COP 50.000 de capital y COP 1.945 de intereses.
+- Por tanto, el pago histórico y el saldo de capital en Neon ya son correctos; no se registra abono extraordinario adicional ni se altera el movimiento bancario.
+- La diferencia de COP 481,87 respecto de la cuota matemática teórica no se incorpora al capital: la confirmación del usuario valida el desglose real A. El importe contractual teórico no reemplaza el valor efectivamente pagado.
+- Verificación posterior de Neon: pago #1 COP 51.945, capital COP 50.000, interés COP 1.945, saldo pendiente COP 50.000; migración máxima 0025.
+- Se cierra esta conciliación sin nueva migración ni cambios de datos.
+
+### Estado de cierre de esta ronda
+- Repositorio: rama main, commit documental de referencia anterior a esta nota `32b9c8713fbb7f7559dce35c99fb73ce99b66640`.
+- CI 287: success para el commit `8488512805a8cb41bf1db58503902d00be0dfc62`; backend, PostgreSQL 17 y frontend ya quedaron validados en esa ejecución. CI 285 validó el conjunto de 25 migraciones y la prueba de cronograma del préstamo.
+- Render: API deploy `dep-dcmic6tckfvc73f7ltog` live y frontend deploy `dep-dcmickjtqb8s738fhc6g` live; los dos eventos `deploy_ended` informan `succeeded`. Ambos servicios están en plan Free; no se ha contratado infraestructura adicional.
+- Neon: migraciones 0021–0025 presentes; cuota y saldos verificados. No hay cambios de producción pendientes por esta conciliación.
+- Limitaciones externas que no se pueden declarar resueltas por código solamente: (1) ejecución Biofloc desatendida cada seis horas requiere un scheduler externo/plan compatible; (2) credenciales Biofloc por empresa antes de activar múltiples tenants; (3) pruebas E2E autenticadas en staging requieren entorno y credenciales aisladas. Se mantienen explícitamente como dependencias, no como fallos ocultos ni como tareas completadas.
+- No se ejecutaron escrituras ficticias en producción ni se añadieron módulos tributarios/legales.
