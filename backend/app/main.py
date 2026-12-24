@@ -1805,6 +1805,13 @@ def adjust_biofloc_expense_allocation(
                     SELECT id,payload FROM integration_source_records
                     WHERE business_id=%s AND source_system='AQUACONTA'
                       AND source_entity='expenses' AND source_external_id=%s
+                      AND EXISTS (
+                        SELECT 1 FROM financial_transactions t
+                        WHERE t.business_id=integration_source_records.business_id
+                          AND t.id::text=integration_source_records.source_external_id
+                          AND t.transaction_type='EXPENSE' AND t.is_shared_expense=TRUE
+                          AND t.status<>'CANCELLED' AND t.cycle_external_id IS NULL
+                      )
                     FOR UPDATE
                     """,
                     (identity["business_id"],source_external_id),
