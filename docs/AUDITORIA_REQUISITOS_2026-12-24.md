@@ -362,11 +362,20 @@ AquaConta no debe declararse terminada hasta que:
   - Conciliación de consumos Biofloc: bicarbonato 20,9400; melaza 151,2500; probiótico 0,3957; sal marina 29,6900. Las salidas de inventario coinciden con las aplicaciones (diferencia 0,0000 en los cuatro productos).
 - Estos importes provienen de consumo/salidas de inventario, no del total de compras. La nueva lógica aún requiere CI, despliegue y una sincronización real posterior para confirmar que el snapshot llega a AquaConta y que el resultado se calcula con la respuesta del endpoint.
 
+### 13.3 Ventas, cartera e indicadores de gestión
+- Migración `0028_structured_fish_sale_quantity_price` aplicada: `financial_transactions` guarda `quantity_kg` y `unit_price_per_kg`, con restricción para que ambos sean positivos y el importe coincida con kilos × precio/kg.
+- Se añadió la vista **Ventas**. Para la categoría `Venta de pescado`, el total se calcula en backend a partir de kilos y precio/kg; se conserva el vínculo al ciclo y al tercero, y la venta puede quedar pendiente para cobrarla después.
+- Las vistas de cuentas por cobrar y pagar ahora muestran solo saldos abiertos/parciales, con vencimiento y marca de vencida. Los cobros parciales continúan registrándose como movimientos de caja/banco.
+- Los informes consultan el resumen con `as_of` al último día del mes, de modo que caja y bancos históricos se calculen a la fecha del periodo, no con el saldo actual.
+- Se agregó el indicador de capital de trabajo financiero: caja + bancos + cuentas por cobrar − cuentas por pagar. Se identifica expresamente que no incluye inventarios ni activos fijos.
+- El resumen de préstamos calcula vencimientos y cuotas vencidas sin alterar el estado histórico almacenado; el pago ahora exige comenzar por la cuota pendiente más antigua.
+- El informe lista los gastos productivos sin asignar y no los reparte automáticamente. El total identificado para la empresa es COP 130.000.
+
 ### 13.3 Estado de validación y pendientes
 - Los builds frontend de las ejecuciones observadas terminaron correctamente.
 - Se detectó un error de indentación en el contexto de auditoría de las rutas financieras; fue corregido en el commit `b1b937822fa8b0b072d15e4ae35c8639e8fcfecb`. La ejecución CI correspondiente estaba pendiente al actualizar este informe; la ejecución 307, con las migraciones 0026 y 0027 y sus pruebas de auditoría, terminó correctamente. Los cambios posteriores de cálculo mensual requieren su propia ejecución CI.
 - Las últimas versiones de API y web aún no se habían confirmado como desplegadas en Render en el momento de esta actualización.
-- Ventas/cartera siguen pendientes de un flujo que solicite modalidad contado o crédito, vencimiento cuando corresponda y conciliación de recaudos. Biofloc tenía 0 ventas sincronizadas al momento de la consulta.
+- La captura financiera de ventas ya permite kilos y precio/kg, y la cartera usa los movimientos simples. Sigue pendiente importar automáticamente las ventas operativas de Biofloc; el origen tenía 0 ventas sincronizadas y no informa si cada venta fue de contado o crédito.
 - No se reclasificó el ingreso de COP 200.000 «capital de energia»: falta confirmar si fue aporte de capital o ingreso operativo.
 - Los estados financieros completos, indicadores, vencimientos/antigüedad, idempotencia de traslados, administración de usuarios, backups/restore y pruebas E2E siguen pendientes.
 
