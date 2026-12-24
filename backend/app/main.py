@@ -1647,29 +1647,12 @@ def save_cycle_projection(
 
 
 
-@app.get("/api/v1/integrations/biofloc/expenses",tags=["integrations"])
-def biofloc_expenses(identity:dict[str,str]=Depends(current_identity))->dict[str,Any]:
+@app.get("/api/v1/integrations/biofloc/expenses",tags=["simple-finance"])
+def shared_expenses(identity:dict[str,str]=Depends(current_identity))->dict[str,Any]:
+    """Only expenses explicitly marked as shared inside AquaConta are listed here."""
     try:
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
-                cursor.execute(
-                    """
-                    SELECT r.source_external_id,r.payload,r.synced_at,
-                           b.id AS allocation_batch_id,b.status AS allocation_status,
-                           b.method AS allocation_method,b.total_amount
-                    FROM integration_source_records r
-                    LEFT JOIN expense_allocation_batches b
-                      ON b.source_record_id=r.id AND b.status='POSTED'
-                    WHERE r.business_id=%s
-                      AND r.source_system IN ('BIOFLOC_ERP','AQUACONTA')
-                      AND r.source_entity='expenses'
-                    ORDER BY (r.payload->>'fecha') DESC,r.source_external_id DESC
-                    """,
-                    (identity["business_id"],),
-                )
-                expenses=cursor.fetchall()
-                # General expenses entered directly in AquaConta are also eligible
-                # for cycle allocation. They are mirrored only when first allocated.
                 cursor.execute(
                     """
                     SELECT t.id::text AS source_external_id,
@@ -1694,30 +1677,27 @@ def biofloc_expenses(identity:dict[str,str]=Depends(current_identity))->dict[str
                     LEFT JOIN expense_allocation_batches b
                       ON b.source_record_id=r.id AND b.status='POSTED'
                     WHERE t.business_id=%s AND t.transaction_type='EXPENSE'
-                      AND t.cycle_external_id IS NULL AND t.status<>'CANCELLED'
-                      AND lower(c.name) NOT LIKE '%interes%' AND lower(c.name) NOT LIKE '%financ%'
-                      AND r.id IS NULL
+                      AND t.is_shared_expense=TRUE AND t.status<>'CANCELLED'
                     ORDER BY t.transaction_date DESC,t.created_at DESC
                     """,
                     (identity["business_id"],),
                 )
-                expenses.extend(cursor.fetchall())
-                expenses.sort(key=lambda row: (str(row["payload"].get("fecha") or ""),str(row["source_external_id"])),reverse=True)
+                expenses=cursor.fetchall()
                 cursor.execute(
                     """
-                    SELECT a.cycle_external_id,a.amount,a.percentage,b.source_record_id,
-                           r.source_external_id
+                    SELECT a.cycle_external_id,a.amount,a.percentage,r.source_external_id
                     FROM expense_allocations a
                     JOIN expense_allocation_batches b ON b.id=a.batch_id
                     JOIN integration_source_records r ON r.id=b.source_record_id
                     WHERE b.business_id=%s AND b.status='POSTED'
+                      AND r.source_system='AQUACONTA' AND r.source_entity='expenses'
                     ORDER BY r.source_external_id,a.cycle_external_id
                     """,
                     (identity["business_id"],),
                 )
                 allocations=cursor.fetchall()
     except psycopg.Error as exc:
-        raise HTTPException(status_code=503,detail="Could not load Biofloc expense allocations") from exc
+        raise HTTPException(status_code=503,detail="Could not load AquaConta shared expenses") from exc
     allocation_map:dict[str,list[dict[str,Any]]]={}
     for allocation in allocations:
         allocation_map.setdefault(allocation["source_external_id"],[]).append({
@@ -1725,17 +1705,13 @@ def biofloc_expenses(identity:dict[str,str]=Depends(current_identity))->dict[str
             "amount":str(allocation["amount"]),
             "percentage":str(allocation["percentage"]),
         })
-    return {
-        "expenses":[{
-            "source_external_id":row["source_external_id"],
-            "payload":row["payload"],
-            "synced_at":row["synced_at"],
-            "allocation_status":row["allocation_status"],
-            "allocation_method":row["allocation_method"],
-            "allocated_total":str(row["total_amount"]) if row["total_amount"] is not None else None,
-            "allocations":allocation_map.get(row["source_external_id"],[]),
-        } for row in expenses]
-    }
+    return {"expenses":[{
+        "source_external_id":row["source_external_id"],"payload":row["payload"],
+        "synced_at":row["synced_at"],"allocation_status":row["allocation_status"],
+        "allocation_method":row["allocation_method"],
+        "allocated_total":str(row["total_amount"]) if row["total_amount"] is not None else None,
+        "allocations":allocation_map.get(row["source_external_id"],[]),
+    } for row in expenses]}
 
 
 @app.post("/api/v1/integrations/biofloc/expenses/{source_external_id}/allocations/equal",tags=["integrations"],status_code=201)
@@ -2566,6 +2542,7 @@ class SimpleTransactionRequest(BaseModel):
     cycle_external_id: str | None = Field(default=None, max_length=100)
     tank_external_id: str | None = Field(default=None, max_length=100)
     third_party_name: str | None = Field(default=None, max_length=180)
+    is_shared_expense: bool = False
 
 
 class SimpleSettlementRequest(BaseModel):
@@ -2677,13 +2654,13 @@ def create_simple_finance_transaction(request: SimpleTransactionRequest, identit
                 cursor.execute(
                     """INSERT INTO financial_transactions(
                          business_id,category_id,transaction_type,description,amount,transaction_date,due_date,
-                         cycle_external_id,tank_external_id,third_party_name)
-                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                         cycle_external_id,tank_external_id,third_party_name,is_shared_expense)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                        RETURNING id,transaction_type,description,amount,transaction_date,due_date,
-                                 cycle_external_id,tank_external_id,third_party_name,status,paid_amount""",
+                                 cycle_external_id,tank_external_id,third_party_name,status,paid_amount,is_shared_expense""",
                     (identity["business_id"], request.category_id, request.transaction_type, request.description.strip(),
                      amount, request.transaction_date, request.due_date, request.cycle_external_id,
-                     request.tank_external_id, request.third_party_name),
+                     request.tank_external_id, request.third_party_name, request.is_shared_expense if request.transaction_type == "EXPENSE" else False),
                 )
                 row = cursor.fetchone()
     except HTTPException:
