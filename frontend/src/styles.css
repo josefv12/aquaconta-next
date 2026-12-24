@@ -211,3 +211,34 @@ h1,h2,p{margin-top:0}h1{font:700 27px Manrope,sans-serif;letter-spacing:-.8px;ma
 .cash-opening-card-foot .primary-action{height:36px;flex:0 0 auto}
 @media(max-width:900px){.cash-opening-grid{grid-template-columns:1fr}}
 @media(max-width:600px){.cash-opening-card{padding:13px}.cash-opening-card-head{align-items:flex-start}.cash-opening-fields{grid-template-columns:1fr}.cash-opening-fields label:nth-child(3){grid-column:auto}.cash-opening-card-foot{align-items:flex-start;flex-direction:column}.cash-opening-card-foot .primary-action{width:100%}}
+
+
+/* Opening balances — refined two-account layout. */
+.cash-opening-panel{padding:22px;margin-top:17px;background:linear-gradient(145deg,#111f18,#0f1b15);border-color:#2a4032}
+.cash-opening-panel>.panel-heading{align-items:center;gap:14px;padding-bottom:17px;border-bottom:1px solid #26392d}
+.cash-opening-panel>.panel-heading h2{font-size:16px;letter-spacing:-.25px}
+.cash-opening-panel>.panel-heading p{margin-top:5px;font-size:10px;line-height:1.5}
+.cash-opening-currency{flex:0 0 auto;padding:7px 10px;border:1px solid #304a38;border-radius:7px;background:#14251b;color:#9bc9a8;font-size:8px;font-weight:700;letter-spacing:1px;white-space:nowrap}
+.cash-opening-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:17px}
+.cash-opening-card{padding:19px;background:linear-gradient(155deg,#14251b 0%,#0e1913 100%);border:1px solid #304638;border-radius:12px;box-shadow:0 8px 22px #00000012;transition:border-color .18s,transform .18s}
+.cash-opening-card:hover{border-color:#42664b;transform:translateY(-1px)}
+.cash-opening-card-cash .cash-opening-icon{background:#1b3d2a;color:#91d6a7}
+.cash-opening-card-bank .cash-opening-icon{background:#1b3040;color:#9fc3e6}
+.cash-opening-card-head{gap:12px;padding-bottom:16px}
+.cash-opening-card-head h3{font-size:14px}
+.cash-opening-card-head p{font-size:9px}
+.cash-opening-status{margin-left:auto;padding:6px 9px;font-size:8px;letter-spacing:.25px}
+.cash-opening-status.is-configured{background:#193323;border-color:#356343;color:#9bd9ac}
+.cash-opening-status.is-pending{background:#29271c;border-color:#51472c;color:#d8c28a}
+.cash-opening-fields{grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:14px 12px;margin-top:17px}
+.cash-opening-fields label{gap:8px;color:#a9bdb0;font-size:9px;line-height:1.35}
+.cash-opening-fields label:nth-child(3){grid-column:1/-1}
+.cash-opening-fields input{height:43px;padding:0 12px;border-color:#344b3a;border-radius:8px;background:#0a160f;color:#edf5ef;font-size:12px;transition:border-color .15s,box-shadow .15s,background .15s}
+.cash-opening-fields input:hover{border-color:#4b6c52}
+.cash-opening-fields input:focus{border-color:#79c797;background:#0d1b12;box-shadow:0 0 0 3px #75c49320}
+.cash-opening-fields input::placeholder{color:#708879}
+.cash-opening-card-foot{align-items:center;gap:15px;margin-top:17px;padding-top:15px}
+.cash-opening-card-foot p{flex:1;max-width:none;font-size:9px;line-height:1.6}
+.cash-opening-card-foot .primary-action{height:39px;padding:0 17px;border-radius:8px;font-size:10px}
+@media(max-width:1000px){.cash-opening-grid{grid-template-columns:1fr}.cash-opening-card{padding:18px}}
+@media(max-width:600px){.cash-opening-panel{padding:15px}.cash-opening-panel>.panel-heading{align-items:flex-start;flex-direction:column}.cash-opening-currency{align-self:flex-start}.cash-opening-card{padding:14px}.cash-opening-fields{grid-template-columns:1fr}.cash-opening-fields label:nth-child(3){grid-column:auto}.cash-opening-card-foot{align-items:stretch}.cash-opening-card-foot p{max-width:none}.cash-opening-card-foot .primary-action{width:100%}}
