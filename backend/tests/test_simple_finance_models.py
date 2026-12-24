@@ -476,3 +476,43 @@ def test_grace_interest_is_deferred_without_capitalizing_principal():
     assert rows[0]["due_date"] == "2027-02-01"
     assert rows[0]["closing_balance"] == "500000.00"
     assert rows[1]["closing_balance"] == "0.00"
+
+
+
+def test_first_payment_happens_after_all_grace_months_without_consuming_them():
+    from app.main import build_loan_schedule
+
+    loan = {
+        "principal_amount": Decimal("1000000"),
+        "outstanding_balance": Decimal("1000000"),
+        "annual_interest_rate": Decimal("0"),
+        "installments_count": 4,
+        "grace_period_months": 2,
+        "grace_interest_pending": Decimal("0"),
+        "start_date": date(2026, 12, 1),
+    }
+    rows = build_loan_schedule(loan)
+    assert len(rows) == 4
+    assert [row["installment_number"] for row in rows] == [1, 2, 3, 4]
+    assert rows[0]["due_date"] == "2027-03-01"
+    assert rows[0]["principal_amount"] == "250000.00"
+    assert rows[-1]["closing_balance"] == "0.00"
+
+
+def test_grace_interest_is_added_to_first_payment_not_principal():
+    from app.main import build_loan_schedule
+
+    loan = {
+        "principal_amount": Decimal("1000000"),
+        "outstanding_balance": Decimal("1000000"),
+        "annual_interest_rate": Decimal("12"),
+        "installments_count": 3,
+        "grace_period_months": 1,
+        "grace_interest_pending": Decimal("10000"),
+        "start_date": date(2026, 12, 1),
+    }
+    rows = build_loan_schedule(loan)
+    assert rows[0]["grace_interest_amount"] == "10000.00"
+    assert rows[0]["opening_balance"] == "1000000.00"
+    assert rows[1]["grace_interest_amount"] == "0.00"
+    assert rows[-1]["closing_balance"] == "0.00"
