@@ -1305,10 +1305,6 @@ def sync_biofloc(identity: dict[str, str] = Depends(current_identity)) -> dict[s
                     """,
                     (records_read,records_written,run_id),
                 )
-
-                    """,
-                    (records_read,records_written,run_id),
-                )
     except (httpx.HTTPError,KeyError,ValueError,psycopg.Error) as exc:
         if run_id:
             try:
