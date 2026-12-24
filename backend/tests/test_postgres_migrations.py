@@ -24,7 +24,7 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
     repo_root = Path(__file__).resolve().parents[2]
     migration_dir = repo_root / "database" / "migrations"
     migrations = sorted(migration_dir.glob("[0-9][0-9][0-9][0-9]_*.sql"))
-    assert len(migrations) == 23, "Update this smoke test when adding a migration"
+    assert len(migrations) == 24, "Update this smoke test when adding a migration"
 
     for migration in migrations:
         subprocess.run(
@@ -39,8 +39,8 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
             "SELECT version FROM schema_migrations ORDER BY version"
         ).fetchall()
         applied_versions = {row[0] for row in applied}
-        assert {"0001", "0002", "0005", "0006", "0020", "0021", "0022", "0023"} <= applied_versions
-        assert applied[-1][0] == "0023"
+        assert {"0001", "0002", "0005", "0006", "0020", "0021", "0022", "0023", "0024"} <= applied_versions
+        assert applied[-1][0] == "0024"
 
         columns = connection.execute(
             """
@@ -78,6 +78,28 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
         ).fetchone()
         assert unique_reversal_index is not None
         assert "UNIQUE" in unique_reversal_index[0]
+
+        cancellation_columns = connection.execute(
+            """
+            SELECT column_name
+            FROM information_schema.columns
+            WHERE table_schema='public'
+              AND table_name='financial_transactions'
+              AND column_name IN ('cancelled_at','cancelled_by')
+            """
+        ).fetchall()
+        assert {row[0] for row in cancellation_columns} == {"cancelled_at", "cancelled_by"}
+
+        audit_action_constraint = connection.execute(
+            """
+            SELECT pg_get_constraintdef(oid)
+            FROM pg_constraint
+            WHERE conrelid='public.audit_events'::regclass
+              AND conname='audit_events_action_check'
+            """
+        ).fetchone()
+        assert audit_action_constraint is not None
+        assert "CANCELLED" in audit_action_constraint[0]
 
         required_tenant_triggers = {
             "trg_tenant_simple_cash_movements",
