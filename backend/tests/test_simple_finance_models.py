@@ -540,3 +540,24 @@ def test_loan_schedule_skips_already_paid_installment_numbers():
     assert rows[0]["due_date"] == "2027-02-01"
     assert rows[0]["principal_amount"] == "250000.00"
     assert rows[-1]["closing_balance"] == "0.00"
+
+
+
+def test_deferred_grace_interest_remains_payable_after_principal_is_zero():
+    from app.main import build_loan_schedule
+
+    loan = {
+        "principal_amount": Decimal("1000000"),
+        "outstanding_balance": Decimal("0"),
+        "annual_interest_rate": Decimal("12"),
+        "installments_count": 12,
+        "grace_period_months": 2,
+        "grace_interest_pending": Decimal("20000"),
+        "start_date": date(2026, 12, 1),
+    }
+    rows = build_loan_schedule(loan)
+    assert len(rows) == 1
+    assert rows[0]["principal_amount"] == "0.00"
+    assert rows[0]["interest_amount"] == "0.00"
+    assert rows[0]["grace_interest_amount"] == "20000.00"
+    assert rows[0]["installment_amount"] == "20000.00"
