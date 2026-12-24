@@ -2928,12 +2928,6 @@ def build_loan_schedule(loan: dict[str, Any]) -> list[dict[str, Any]]:
     grace_months = int(loan["grace_period_months"])
     start = loan["start_date"]
     grace_interest_due = Decimal(str(loan.get("grace_interest_pending", "0"))).quantize(Decimal("0.01"))
-    if monthly_rate:
-        factor = (Decimal("1") + monthly_rate) ** installments_count
-        fixed_installment = principal_balance * monthly_rate * factor / (factor - Decimal("1"))
-    else:
-        fixed_installment = principal_balance / installments_count
-    fixed_installment = fixed_installment.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     # Future schedule is based on remaining capital. A prior principal prepayment
     # is reflected, but the original installment count is never silently extended.
     scheduled = []
@@ -2941,6 +2935,8 @@ def build_loan_schedule(loan: dict[str, Any]) -> list[dict[str, Any]]:
     months_elapsed = max(0, (today.year-start.year)*12 + today.month-start.month - (1 if today.day < start.day else 0))
     completed_periods = min(installments_count, max(0, months_elapsed - grace_months))
     remaining_periods = installments_count - completed_periods
+    if remaining_periods == 0:
+        return []
     for index in range(remaining_periods):
         installment_number = completed_periods + index + 1
         due = add_calendar_months(start, grace_months + installment_number)
