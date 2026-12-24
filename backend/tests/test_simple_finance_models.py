@@ -416,7 +416,7 @@ def test_simple_finance_summary_supports_historical_cutoff_without_current_paid_
     assert "a.opening_date<=%s::date" in source
     assert "opening_balance_configured=TRUE" in source
     assert "fecha')::date<=%s::date" in source
-    assert "no conserva la fecha de cancelación" in source
+    assert "fecha efectiva registrada en el historial" in source
 
 
 def test_write_permissions_reject_read_only_roles():
@@ -620,6 +620,7 @@ class _FakeAdvisoryLockConnection:
 def test_biofloc_sync_acquires_and_releases_business_scoped_lock(monkeypatch):
     connection = _FakeAdvisoryLockConnection(acquired=True)
     calls = []
+    monkeypatch.setattr(main_module, "database_url", lambda: "postgresql://test")
     monkeypatch.setattr(main_module.psycopg, "connect", lambda *args, **kwargs: connection)
     monkeypatch.setattr(
         main_module,
