@@ -2921,10 +2921,10 @@ def loan_monthly_rate(annual_rate: Decimal) -> Decimal:
     return (Decimal("1") + annual_rate / Decimal("100")) ** (Decimal("1") / Decimal("12")) - Decimal("1")
 
 
-def build_loan_schedule(loan: dict[str, Any], as_of: date | None = None) -> list[dict[str, Any]]:
-    """Contractual monthly installments. Grace-period interest is never capitalized."""
+def build_loan_schedule(loan: dict[str, Any]) -> list[dict[str, Any]]:
+    """Build the fixed repayment schedule; deferred grace interest is a separate amount."""
     monthly_rate = loan_monthly_rate(Decimal(str(loan["annual_interest_rate"])))
-    principal_balance = Decimal(str(loan["outstanding_balance"]))
+    principal_balance = Decimal(str(loan["outstanding_balance"])).quantize(Decimal("0.01"))
     installments_count = int(loan["installments_count"])
     grace_months = int(loan["grace_period_months"])
     start = loan["start_date"]
@@ -2948,7 +2948,7 @@ def build_loan_schedule(loan: dict[str, Any], as_of: date | None = None) -> list
         scheduled.append({
             "installment_number": index + 1,
             "due_date": due.isoformat(),
-            "opening_balance": str(principal_balance.quantize(Decimal("0.01"))),
+            "opening_balance": str(principal_balance),
             "principal_amount": str(capital),
             "interest_amount": str(interest),
             "grace_interest_amount": str(deferred_due),
@@ -2956,6 +2956,8 @@ def build_loan_schedule(loan: dict[str, Any], as_of: date | None = None) -> list
             "closing_balance": str(closing),
         })
         principal_balance = closing
+        if principal_balance == 0:
+            break
     return scheduled
 
 
