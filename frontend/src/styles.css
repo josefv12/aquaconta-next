@@ -275,3 +275,18 @@ h1,h2,p{margin-top:0}h1{font:700 27px Manrope,sans-serif;letter-spacing:-.8px;ma
 .cash-movement-amount.is-expense{color:#efa5a0}
 .cash-movement-row.cash-movement-income:hover{background:#14281b}
 .cash-movement-row.cash-movement-expense:hover{background:#2a1b1a}
+
+
+.monthly-trend{padding:18px 20px 14px;min-height:230px}
+.trend-legend{display:flex;justify-content:flex-end;gap:18px;margin-bottom:14px;color:var(--muted,#7b8492);font-size:12px}
+.trend-legend span{display:flex;align-items:center;gap:7px}
+.trend-legend i{display:inline-block;width:9px;height:9px;border-radius:3px}
+.trend-income{background:#2b9d82}.trend-expense{background:#d77b75}
+.trend-bars{height:145px;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:clamp(4px,1vw,12px);align-items:end;border-bottom:1px solid var(--border,#e8ebef);padding:0 2px}
+.trend-month{height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:7px;min-width:0}
+.trend-columns{height:calc(100% - 23px);width:100%;display:flex;align-items:flex-end;justify-content:center;gap:3px}
+.trend-bar{display:block;width:min(14px,40%);min-height:2px;border-radius:4px 4px 0 0}
+.trend-bar.income{background:#2b9d82}.trend-bar.expense{background:#d77b75}
+.trend-month small{font-size:10px;color:var(--muted,#7b8492);text-transform:capitalize}
+.trend-caption{font-size:11px;color:var(--muted,#7b8492);margin:12px 0 0}
+@media(max-width:640px){.monthly-trend{padding:14px 10px}.trend-bars{gap:3px}.trend-month small{font-size:9px}.trend-legend{justify-content:center}}
