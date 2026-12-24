@@ -567,15 +567,18 @@ def test_cash_settlement_reversal_is_append_only_and_updates_paid_balance():
 
 def test_biofloc_sync_marks_removed_source_records_without_deleting_history():
     import inspect
-    from app.main import sync_biofloc, biofloc_cycles
+    from app.main import sync_biofloc, _sync_biofloc_impl, biofloc_cycles
 
     sync_source = inspect.getsource(sync_biofloc)
+    implementation_source = inspect.getsource(_sync_biofloc_impl)
     cycles_source = inspect.getsource(biofloc_cycles)
-    assert "last_seen_sync_run_id" in sync_source
-    assert "source_deleted_at=now()" in sync_source
-    assert "source_deleted_at=NULL" in sync_source
+    assert "pg_try_advisory_lock" in sync_source
+    assert "pg_advisory_unlock" in sync_source
+    assert "last_seen_sync_run_id" in implementation_source
+    assert "source_deleted_at=now()" in implementation_source
+    assert "source_deleted_at=NULL" in implementation_source
     assert "source_deleted_at IS NULL" in cycles_source
-    assert "DELETE FROM integration_source_records" not in sync_source
+    assert "DELETE FROM integration_source_records" not in implementation_source
 
 
 
