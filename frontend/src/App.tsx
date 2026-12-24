@@ -1257,13 +1257,62 @@ function SimpleBudgetsPage({token}:{token:string}){
   </section>;
 }
 function SimpleReportsPage({token}:{token:string}){
-  const [month,setMonth]=useState(todayInBogota().slice(0,7));const [data,setData]=useState<{income_recognized:string;expenses_recognized:string;receivable:string;payable:string;shared_expenses?:string}|null>(null);const [cash,setCash]=useState<{cash_location:string;balance:string}[]>([]);const [error,setError]=useState("");
-  useEffect(()=>{fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/summary?month="+month,{headers:{Authorization:"Bearer "+token}}).then(async r=>{if(!r.ok)throw new Error("No fue posible cargar el informe.");const d=await r.json();setData(d.summary);setCash(d.cash_balances);}).catch(e=>setError(e instanceof Error?e.message:"Error"));},[token,month]);
-  const cop=(v:string|number)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:0}).format(Number(v||0));
+  const [month,setMonth]=useState(todayInBogota().slice(0,7));
+  const [data,setData]=useState<{income_recognized:string;expenses_recognized:string;receivable:string;payable:string;shared_expenses?:string}|null>(null);
+  const [cash,setCash]=useState<{cash_location:string;balance:string}[]>([]);
+  const [cycles,setCycles]=useState<any[]>([]);
+  const [loading,setLoading]=useState(true);
+  const [error,setError]=useState("");
+  const cop=(v:string|number|undefined)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:0}).format(Number(v||0));
+  const [year,monthNumber]=month.split("-").map(Number);
+  useEffect(()=>{
+    let cancelled=false;
+    async function load(){
+      setLoading(true);setError("");
+      try{
+        const headers={Authorization:"Bearer "+token};
+        const [financeResponse,cycleResponse]=await Promise.all([
+          fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/summary?month="+month,{headers}),
+          fetch(import.meta.env.VITE_API_URL+"/api/v1/cycles/financial-summary?year="+year+"&month="+monthNumber,{headers})
+        ]);
+        if(!financeResponse.ok)throw new Error("No fue posible cargar el resumen financiero.");
+        if(!cycleResponse.ok)throw new Error("No fue posible cargar los resultados por ciclo.");
+        const [finance,cycleData]=await Promise.all([financeResponse.json(),cycleResponse.json()]);
+        if(!cancelled){setData(finance.summary);setCash(finance.cash_balances);setCycles(cycleData.cycles??[]);}
+      }catch(reason){if(!cancelled)setError(reason instanceof Error?reason.message:"Error de conexión.");}
+      finally{if(!cancelled)setLoading(false);}
+    }
+    void load();
+    return ()=>{cancelled=true;};
+  },[token,month,year,monthNumber]);
   const income=Number(data?.income_recognized||0),expense=Number(data?.expenses_recognized||0);
-  return <section className="vouchers-page"><div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> ANÁLISIS</div><h1>Informes financieros</h1><p className="subtitle">Entiende cuánto ingresó, cuánto gastaste y cuánto te deben o debes.</p></div><label>Mes <input type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label></div>{error&&<div className="inline-error">{error}</div>}
-    <div className="metrics-grid">{[{label:"Ingresos",value:income},{label:"Costos y gastos",value:expense},{label:"Gastos compartidos",value:Number(data?.shared_expenses||0)},{label:"Resultado del mes",value:income-expense},{label:"Por cobrar",value:Number(data?.receivable||0)},{label:"Por pagar",value:Number(data?.payable||0)},{label:"Dinero disponible",value:cash.reduce((s,x)=>s+Number(x.balance),0)}].map(x=><article className="metric-card" key={x.label}><div className="metric-top"><span>{x.label}</span></div><strong className="metric-value">{cop(x.value)}</strong><p>{month}</p></article>)}</div>
-    <div className="notice"><div className="notice-icon"><CircleHelp size={18}/></div><div><strong>Cómo leer el informe</strong><p>Ingresos y gastos corresponden a operaciones registradas. Dinero disponible corresponde a saldos iniciales más cobros y pagos reales. El resultado del mes no es necesariamente el efectivo que tienes.</p></div></div>
+  const balance=cash.reduce((sum,item)=>sum+Number(item.balance),0);
+  return <section className="vouchers-page">
+    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> ANÁLISIS</div><h1>Informes financieros</h1><p className="subtitle">Resultados mensuales, acumulados y proyectados de la operación piscícola.</p></div><label>Mes de corte <input type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label></div>
+    {error&&<div className="inline-error">{error}</div>}
+    {loading?<div className="table-empty">Calculando informes con los movimientos registrados…</div>:<>
+      <div className="report-section-heading"><h2>Resumen de la empresa · {month}</h2><span className="period-label">VALORES REALES</span></div>
+      <div className="metrics-grid">
+        {[{label:"Ingresos reconocidos",value:income},{label:"Costos y gastos",value:expense},{label:"Gastos compartidos distribuidos",value:Number(data?.shared_expenses||0)},{label:"Resultado del mes",value:income-expense},{label:"Por cobrar",value:Number(data?.receivable||0)},{label:"Por pagar",value:Number(data?.payable||0)},{label:"Dinero disponible",value:balance}].map(item=><article className="metric-card" key={item.label}><div className="metric-top"><span>{item.label}</span></div><strong className="metric-value">{cop(item.value)}</strong><p>{month}</p></article>)}
+      </div>
+      <div className="notice"><div className="notice-icon"><CircleHelp size={18}/></div><div><strong>Cómo leer estos valores</strong><p>Los gastos compartidos distribuidos son un desglose de gastos ya reconocidos y no se suman nuevamente al gasto total de la empresa. El dinero disponible corresponde a caja y bancos; no es el resultado contable.</p></div></div>
+      <div className="report-section-heading"><h2>Resultados por ciclo productivo</h2><span className="period-label">{cycles.length} CICLOS</span></div>
+      {cycles.length===0?<div className="table-empty"><strong>No hay ciclos sincronizados para consultar.</strong><p>Los informes por ciclo aparecerán cuando Biofloc tenga lotes disponibles y sincronizados.</p></div>:cycles.map((cycle:any)=><section className="panel vouchers-list-panel" key={cycle.cycle_external_id}>
+        <div className="panel-heading"><div><h2>{cycle.cycle_external_id}</h2><p>Perspectivas financieras al cierre de {month}</p></div><span className="period-label">CICLO PRODUCTIVO</span></div>
+        <div className="report-metric-grid">
+          <article><span>Acumulado · resultado después de compartidos</span><strong>{cop(cycle.accumulated?.result_after_shared_allocations)}</strong><p>Desde el inicio del ciclo hasta el mes seleccionado</p></article>
+          <article><span>Mes · resultado después de compartidos</span><strong>{cop(cycle.monthly?.result_after_shared_allocations)}</strong><p>Solo movimientos del mes seleccionado</p></article>
+          <article className="report-result"><span>Proyectado hasta cosecha</span><strong>{cycle.projected?cop(cycle.projected.projected_operating_result):"Sin proyección"}</strong><p>{cycle.projected?.projected_harvest_date?"Cosecha estimada: "+cycle.projected.projected_harvest_date:"Configura los kilos, precio y costos restantes para calcularlo."}</p></article>
+        </div>
+        <div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Perspectiva</th><th>Ingresos</th><th>Costos de producción</th><th>Gastos operativos</th><th>Gastos compartidos</th><th>Resultado</th></tr></thead><tbody>
+          <tr><td>Acumulado</td><td>{cop(cycle.accumulated?.income)}</td><td>{cop(cycle.accumulated?.production_cost)}</td><td>{cop(cycle.accumulated?.operating_expenses)}</td><td>{cop(cycle.accumulated?.allocated_shared_expenses)}</td><td>{cop(cycle.accumulated?.result_after_shared_allocations)}</td></tr>
+          <tr><td>Mensual</td><td>{cop(cycle.monthly?.income)}</td><td>{cop(cycle.monthly?.production_cost)}</td><td>{cop(cycle.monthly?.operating_expenses)}</td><td>{cop(cycle.monthly?.allocated_shared_expenses)}</td><td>{cop(cycle.monthly?.result_after_shared_allocations)}</td></tr>
+          {cycle.projected&&<tr><td>Proyectado</td><td>{cop(cycle.projected?.expected_revenue)}</td><td>{cop(cycle.projected?.remaining_costs)}</td><td>—</td><td>Incluidos en acumulado</td><td>{cop(cycle.projected?.projected_operating_result)}</td></tr>}
+        </tbody></table></div>
+        <p className="template-footnote">Costo directo de Biofloc informativo: {cop(cycle.biofloc_direct_cost)}. No se suma al resultado financiero hasta que esté registrado como movimiento/costo en AquaConta.</p>
+      </section>)}
+      <p className="template-footnote">El acumulado incluye registros desde el inicio del ciclo hasta el mes seleccionado. El mensual contiene solo ese mes. La proyección se muestra únicamente cuando se ha configurado y no se mezcla con resultados reales.</p>
+    </>}
   </section>;
 }
 
