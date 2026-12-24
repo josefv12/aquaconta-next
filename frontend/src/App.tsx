@@ -1411,6 +1411,7 @@ function App() {
   const [token, setToken] = useState<string | null>(() => window.localStorage.getItem("aquaconta_token"));
   const [session, setSession] = useState<AuthSession | null>(null);
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
+  const [monthlyTrend, setMonthlyTrend] = useState<{label:string;income:number;expense:number}[]>([]);
   const [databaseName, setDatabaseName] = useState<string>("");
   const [businessMenuOpen, setBusinessMenuOpen] = useState(false);
   const [businessSwitchError, setBusinessSwitchError] = useState("");
@@ -1521,6 +1522,27 @@ function App() {
       .catch(() => setDashboard(null));
   }, [token, reportYear, reportMonth]);
 
+  useEffect(() => {
+    if (!token) { setMonthlyTrend([]); return; }
+    let cancelled = false;
+    const headers = { Authorization: `Bearer ${token}` };
+    const current = new Date();
+    const periods = Array.from({length:12},(_,index)=>{
+      const d = new Date(Date.UTC(reportYear, reportMonth - 1 - (11-index), 1));
+      return { year:d.getUTCFullYear(), month:d.getUTCMonth()+1, label:new Intl.DateTimeFormat("es-CO",{month:"short",timeZone:"UTC"}).format(d) };
+    });
+    Promise.all(periods.map(async period=>{
+      const monthKey = `${period.year}-${String(period.month).padStart(2,"0")}`;
+      const endDay = new Date(Date.UTC(period.year,period.month,0)).getUTCDate();
+      const asOf = `${monthKey}-${String(endDay).padStart(2,"0")}`;
+      const response = await fetch(`${import.meta.env.VITE_API_URL}/api/v1/finance/summary?month=${monthKey}&as_of=${asOf}`,{headers});
+      if(!response.ok) throw new Error("No fue posible cargar el historial mensual.");
+      const payload = await response.json();
+      return {label:period.label,income:Number(payload.summary?.income_recognized??0),expense:Number(payload.summary?.expenses_recognized??0)};
+    })).then(rows=>{if(!cancelled)setMonthlyTrend(rows);}).catch(()=>{if(!cancelled)setMonthlyTrend([]);});
+    return ()=>{cancelled=true;};
+  }, [token, reportYear, reportMonth]);
+
   if (!session) return <AuthPage onAuthenticated={handleAuthenticated} />;
 
   return (
@@ -1625,10 +1647,20 @@ function App() {
           <div className="lower-grid">
             <section className="panel chart-panel">
               <div className="panel-heading"><div><h2>Movimiento de dinero</h2><p>Comportamiento mensual de ingresos y egresos</p></div><button className="muted-select">Este año <ChevronDown size={14} /></button></div>
-              <div className="empty-chart">
-                <div className="chart-art"><BarChart3 size={27} /></div>
-                <strong>{dashboard && (Number(dashboard.income_recognized)>0||Number(dashboard.expenses_recognized)>0) ? "Movimientos del periodo registrados" : "Aún no hay movimientos"}</strong>
-                <p>{dashboard && (Number(dashboard.income_recognized)>0||Number(dashboard.expenses_recognized)>0) ? "Los indicadores reflejan ingresos y gastos registrados, separados de los cobros y pagos." : "Cuando registres ingresos y egresos, aquí verás su evolución."}</p>
+              <div className="monthly-trend" aria-label="Ingresos y egresos de los últimos doce meses">
+                {monthlyTrend.length===0 ? <div className="empty-chart"><div className="chart-art"><BarChart3 size={27}/></div><strong>Sin historial mensual disponible</strong><p>El gráfico aparecerá cuando la API pueda consultar los periodos financieros.</p></div> : <>
+                  <div className="trend-legend"><span><i className="trend-income"/>Ingresos</span><span><i className="trend-expense"/>Egresos</span></div>
+                  <div className="trend-bars">{monthlyTrend.map((item,index)=>{
+                    const maximum=Math.max(1,...monthlyTrend.flatMap(row=>[row.income,row.expense]));
+                    const incomeHeight=Math.max(2,item.income/maximum*100);
+                    const expenseHeight=Math.max(2,item.expense/maximum*100);
+                    return <div className="trend-month" key={index} title={`${item.label}: ingresos ${formatCOP(item.income)} · egresos ${formatCOP(item.expense)}`}>
+                      <div className="trend-columns"><span className="trend-bar income" style={{height:`${incomeHeight}%`}}/><span className="trend-bar expense" style={{height:`${expenseHeight}%`}}/></div>
+                      <small>{item.label}</small>
+                    </div>;
+                  })}</div>
+                  <p className="trend-caption">Comparación mensual de ingresos y gastos reconocidos · últimos 12 meses</p>
+                </>}
               </div>
             </section>
             <section className="panel balance-panel">
