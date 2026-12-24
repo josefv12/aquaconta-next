@@ -1546,7 +1546,7 @@ def cycle_financial_summary(
                     JOIN financial_categories c ON c.id=t.category_id
                     WHERE t.business_id=%s AND t.transaction_type='EXPENSE'
                       AND t.cycle_external_id IS NULL
-                      AND c.name IN ('Alimento','Alevinos','Insumos de biofloc','Energía','Mano de obra','Sanidad y manejo')
+                      AND c.name IN ('Alimento','Alevinos','Insumos de biofloc','Energía','Mano de obra','Sanidad y manejo','Mantenimiento','Transporte','Administración','Otros gastos')
                       AND (t.status<>'CANCELLED' OR t.cancelled_at::date>=(%s::date + INTERVAL '1 month')::date)
                       AND date_trunc('month',t.transaction_date)::date<=%s
                       AND NOT EXISTS (
@@ -1569,7 +1569,7 @@ def cycle_financial_summary(
                     JOIN financial_categories c ON c.id=t.category_id
                     WHERE t.business_id=%s AND t.transaction_type='EXPENSE'
                       AND t.cycle_external_id IS NULL
-                      AND c.name IN ('Alimento','Alevinos','Insumos de biofloc','Energía','Mano de obra','Sanidad y manejo')
+                      AND c.name IN ('Alimento','Alevinos','Insumos de biofloc','Energía','Mano de obra','Sanidad y manejo','Mantenimiento','Transporte','Administración','Otros gastos')
                       AND (t.status<>'CANCELLED' OR t.cancelled_at::date>=(%s::date + INTERVAL '1 month')::date)
                       AND date_trunc('month',t.transaction_date)::date<=%s
                       AND NOT EXISTS (
