@@ -1130,8 +1130,8 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false }: { token
           <label>Fecha<input type="date" value={transactionDate} onChange={e=>setTransactionDate(e.target.value)} required/></label>
           <label>Vencimiento (opcional)<input type="date" value={dueDate} onChange={e=>setDueDate(e.target.value)}/></label>
           <label>Persona o empresa (opcional)<input value={thirdParty} onChange={e=>setThirdParty(e.target.value)} placeholder="Proveedor o cliente"/></label>
-          <label>Ciclo productivo (opcional)<input value={cycle} onChange={e=>setCycle(e.target.value)} placeholder="Código del ciclo en Biofloc"/></label>
-          {type==="EXPENSE"&&<label className="shared-expense-checkbox"><input type="checkbox" checked={isSharedExpense} onChange={e=>setIsSharedExpense(e.target.checked)}/> Marcar como gasto compartido <small>Se mostrará en Gastos compartidos para distribuirlo entre ciclos.</small></label>}
+          <label>Ciclo productivo (opcional)<input value={cycle} disabled={isSharedExpense} onChange={e=>setCycle(e.target.value)} placeholder={isSharedExpense?"No aplica a gastos compartidos":"Código del ciclo en Biofloc"}/>{isSharedExpense&&<small>Un gasto compartido se distribuye después entre los ciclos; no lo asocies aquí a uno solo.</small>}</label>
+          {type==="EXPENSE"&&<label className="shared-expense-checkbox"><input type="checkbox" checked={isSharedExpense} onChange={e=>{setIsSharedExpense(e.target.checked);if(e.target.checked)setCycle("");}}/> Marcar como gasto compartido <small>Se mostrará en Gastos compartidos para distribuirlo entre ciclos.</small></label>}
         </div><div className="voucher-form-actions"><button className="primary-action" disabled={saving||!category}>{saving?"Guardando…":"Guardar movimiento"}</button></div>
       </form></section>}
     {settling&&<section className="panel voucher-form-panel"><div className="panel-heading"><div><h2>{settling.transaction_type==="INCOME"?"Registrar cobro":"Registrar pago"}</h2><p>Saldo pendiente: {cop(settling.pending_amount)}</p></div></div>
