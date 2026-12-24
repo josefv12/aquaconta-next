@@ -265,3 +265,13 @@ h1,h2,p{margin-top:0}h1{font:700 27px Manrope,sans-serif;letter-spacing:-.8px;ma
 .loan-detail-panel .metrics-grid{margin:17px 0}
 @media(max-width:850px){.loan-estimate-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.loan-create-panel{padding:15px}.loan-create-grid{grid-template-columns:1fr;gap:13px}.loan-estimate-grid{grid-template-columns:1fr 1fr}.loan-estimate-grid article strong{font-size:14px}}
+
+/* Diferenciación visual de entradas y salidas en caja y bancos. */
+.cash-movement-type{display:inline-flex;align-items:center;padding:4px 9px;border-radius:6px;font-size:9px;font-weight:700;letter-spacing:.1px;white-space:nowrap}
+.cash-movement-type.is-income{color:#9cddb0;background:#173624;border:1px solid #2d6441}
+.cash-movement-type.is-expense{color:#efa5a0;background:#3a211f;border:1px solid #70403b}
+.cash-movement-amount{font-size:10px;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.cash-movement-amount.is-income{color:#9cddb0}
+.cash-movement-amount.is-expense{color:#efa5a0}
+.cash-movement-row.cash-movement-income:hover{background:#14281b}
+.cash-movement-row.cash-movement-expense:hover{background:#2a1b1a}
