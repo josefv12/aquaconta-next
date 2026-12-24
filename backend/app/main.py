@@ -88,13 +88,29 @@ def current_identity(
         raise HTTPException(status_code=401, detail="Authentication required")
     try:
         payload = jwt.decode(credentials.credentials, jwt_secret(), algorithms=["HS256"])
-        return {
-            "user_id": str(UUID(payload["sub"])),
-            "business_id": str(UUID(payload["business_id"])),
-            "role": str(payload["role"]),
-        }
+        user_id = str(UUID(payload["sub"]))
+        business_id = str(UUID(payload["business_id"]))
     except (jwt.InvalidTokenError, KeyError, ValueError) as exc:
         raise HTTPException(status_code=401, detail="Invalid or expired session") from exc
+    # Re-check membership and current role on every request so disabled users
+    # or changed memberships do not retain access until the JWT expires.
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """SELECT m.role
+                       FROM app_users u
+                       JOIN business_memberships m ON m.user_id=u.id
+                       JOIN businesses b ON b.id=m.business_id
+                       WHERE u.id=%s AND b.id=%s AND u.is_active=TRUE""",
+                    (user_id,business_id),
+                )
+                membership=cursor.fetchone()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="Could not validate active business membership") from exc
+    if not membership:
+        raise HTTPException(status_code=401,detail="User is not an active member of this business")
+    return {"user_id":user_id,"business_id":business_id,"role":str(membership["role"])}
 
 
 def validate_email(email: str) -> str:
