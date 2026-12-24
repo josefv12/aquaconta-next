@@ -1321,6 +1321,7 @@ function SimpleReportsPage({token}:{token:string}){
   const [data,setData]=useState<{income_recognized:string;expenses_recognized:string;receivable:string;payable:string;shared_expenses?:string}|null>(null);
   const [cash,setCash]=useState<{cash_location:string;balance:string}[]>([]);
   const [cycles,setCycles]=useState<any[]>([]);
+  const [unassignedCosts,setUnassignedCosts]=useState<{id:string;transaction_date:string;description:string;amount:string;category_name:string;status:string;third_party_name:string|null}[]>([]);
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState("");
   const cop=(v:string|number|null|undefined)=>v==null?"Pendiente":new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:0}).format(Number(v));
@@ -1340,7 +1341,7 @@ function SimpleReportsPage({token}:{token:string}){
         if(!financeResponse.ok)throw new Error("No fue posible cargar el resumen financiero.");
         if(!cycleResponse.ok)throw new Error("No fue posible cargar los resultados por ciclo.");
         const [finance,cycleData]=await Promise.all([financeResponse.json(),cycleResponse.json()]);
-        if(!cancelled){setData(finance.summary);setCash(finance.cash_balances);setCycles(cycleData.cycles??[]);}
+        if(!cancelled){setData(finance.summary);setCash(finance.cash_balances);setCycles(cycleData.cycles??[]);setUnassignedCosts(cycleData.unassigned_production_costs??[]);}
       }catch(reason){if(!cancelled)setError(reason instanceof Error?reason.message:"Error de conexión.");}
       finally{if(!cancelled)setLoading(false);}
     }
@@ -1358,6 +1359,7 @@ function SimpleReportsPage({token}:{token:string}){
         {[{label:"Ingresos reconocidos",value:income},{label:"Costos y gastos",value:expense},{label:"Gastos compartidos distribuidos",value:Number(data?.shared_expenses||0)},{label:"Resultado de movimientos registrados",value:income-expense},{label:"Por cobrar",value:Number(data?.receivable||0)},{label:"Por pagar",value:Number(data?.payable||0)},{label:"Dinero disponible",value:balance},{label:"Capital de trabajo (sin inventarios)",value:balance+Number(data?.receivable||0)-Number(data?.payable||0)}].map(item=><article className="metric-card" key={item.label}><div className="metric-top"><span>{item.label}</span></div><strong className="metric-value">{cop(item.value)}</strong><p>{month}</p></article>)}
       </div>
       <div className="notice"><div className="notice-icon"><CircleHelp size={18}/></div><div><strong>Cómo leer estos valores</strong><p>Los gastos compartidos distribuidos son un desglose de gastos ya reconocidos y no se suman nuevamente al gasto total de la empresa. El dinero disponible corresponde a caja y bancos; no es el resultado contable. El capital de trabajo mostrado se calcula como caja + bancos + cartera por cobrar − cuentas por pagar; no incluye inventarios ni activos fijos.</p></div></div>
+      {unassignedCosts.length>0&&<section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Gastos productivos sin asignar</h2><p>Estos movimientos no tienen ciclo ni distribución compartida confirmada; por eso bloquean el acumulado.</p></div><span className="period-label">{cop(unassignedCosts.reduce((sum,item)=>sum+Number(item.amount),0))}</span></div><div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Fecha</th><th>Categoría</th><th>Descripción</th><th>Tercero</th><th>Valor</th><th>Estado</th></tr></thead><tbody>{unassignedCosts.map(item=><tr key={item.id}><td>{item.transaction_date}</td><td>{item.category_name}</td><td>{item.description}</td><td>{item.third_party_name??"—"}</td><td>{cop(item.amount)}</td><td>{item.status==="PAID"?"Pagado":item.status==="PARTIAL"?"Parcial":"Pendiente"}</td></tr>)}</tbody></table></div><p className="template-footnote">Clasifica cada gasto asociándolo a un ciclo o marcándolo como compartido y distribuyéndolo. No se modifica automáticamente.</p></section>}
       <div className="report-section-heading"><h2>Resultados por ciclo productivo</h2><span className="period-label">{cycles.length} CICLOS</span></div>
       {cycles.length===0?<div className="table-empty"><strong>No hay ciclos sincronizados para consultar.</strong><p>Los informes por ciclo aparecerán cuando Biofloc tenga lotes disponibles y sincronizados.</p></div>:cycles.map((cycle:any)=><section className="panel vouchers-list-panel" key={cycle.cycle_external_id}>
         <div className="panel-heading"><div><h2>{cycle.cycle_external_id}</h2><p>Perspectivas financieras al cierre de {month}</p></div><span className="period-label">CICLO PRODUCTIVO</span></div>
