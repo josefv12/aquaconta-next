@@ -2874,16 +2874,10 @@ def create_simple_cash_transfer(
                     (identity["business_id"],identity["business_id"]),
                 )
                 cursor.execute(
-                    """SELECT a.account_type,a.opening_balance,a.opening_date,a.opening_balance_configured,
-                              (a.opening_balance+COALESCE(SUM(CASE WHEN m.movement_type='INCOME' THEN m.amount
-                                                                   WHEN m.movement_type='EXPENSE' THEN -m.amount ELSE 0 END),0))::numeric(18,2) AS balance
-                       FROM simple_cash_accounts a
-                       LEFT JOIN simple_cash_movements m ON m.business_id=a.business_id
-                         AND m.cash_location=a.account_type
-                         AND (a.opening_balance_configured=FALSE OR m.movement_date>=a.opening_date)
-                       WHERE a.business_id=%s AND a.account_type=%s AND a.is_active=TRUE
-                       GROUP BY a.id,a.account_type,a.opening_balance,a.opening_date,a.opening_balance_configured
-                       FOR UPDATE OF a""",
+                    """SELECT account_type,opening_balance,opening_date,opening_balance_configured
+                       FROM simple_cash_accounts
+                       WHERE business_id=%s AND account_type=%s AND is_active=TRUE
+                       FOR UPDATE""",
                     (identity["business_id"],request.source),
                 )
                 source=cursor.fetchone()
@@ -2891,7 +2885,17 @@ def create_simple_cash_transfer(
                     raise HTTPException(status_code=404,detail="Cuenta de origen no encontrada")
                 if request.movement_date < source["opening_date"] and source["opening_balance_configured"]:
                     raise HTTPException(status_code=422,detail="La fecha del traslado es anterior a la fecha de saldo inicial")
-                if amount > source["balance"]:
+                cursor.execute(
+                    """SELECT ( %s::numeric + COALESCE(SUM(CASE WHEN movement_type='INCOME' THEN amount
+                                                               WHEN movement_type='EXPENSE' THEN -amount ELSE 0 END),0))::numeric(18,2) AS balance
+                       FROM simple_cash_movements
+                       WHERE business_id=%s AND cash_location=%s
+                         AND (%s::boolean=FALSE OR movement_date>=%s::date)""",
+                    (source["opening_balance"],identity["business_id"],request.source,
+                     source["opening_balance_configured"],source["opening_date"]),
+                )
+                source_balance=cursor.fetchone()["balance"]
+                if amount > source_balance:
                     raise HTTPException(status_code=422,detail="El traslado supera el saldo disponible en la cuenta de origen")
                 cursor.execute(
                     """INSERT INTO simple_cash_movements(
