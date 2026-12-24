@@ -1060,6 +1060,7 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false }: { token
   const [settlementAmount,setSettlementAmount]=useState("");
   const [cashLocation,setCashLocation]=useState<"CASH"|"BANK">("BANK");
   const [movementDate,setMovementDate]=useState(todayInBogota());
+  const [settlementKey,setSettlementKey]=useState("");
   const [month,setMonth]=useState("");
   const api=import.meta.env.VITE_API_URL;
   const headers={Authorization:"Bearer "+token,"Content-Type":"application/json"};
@@ -1101,11 +1102,13 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false }: { token
   async function settle(e:FormEvent){
     e.preventDefault();if(!settling)return;setSaving(true);setError("");
     try{
+      const key=settlementKey||crypto.randomUUID();
+      if(!settlementKey)setSettlementKey(key);
       const response=await fetch(api+"/api/v1/finance/transactions/"+settling.id+"/settlements",{method:"POST",headers,body:JSON.stringify({
-        amount:settlementAmount,movement_date:movementDate,cash_location:cashLocation
+        idempotency_key:key,amount:settlementAmount,movement_date:movementDate,cash_location:cashLocation
       })});
       const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible registrar el movimiento de dinero.");
-      setNotice("Cobro o pago registrado correctamente.");setSettling(null);setSettlementAmount("");await load();
+      setNotice("Cobro o pago registrado correctamente.");setSettling(null);setSettlementAmount("");setSettlementKey("");await load();
     }catch(e){setError(e instanceof Error?e.message:"Error al registrar");}
     finally{setSaving(false);}
   }
