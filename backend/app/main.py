@@ -1537,6 +1537,26 @@ def cycle_financial_summary(
                 financial_rows=cursor.fetchall()
                 cursor.execute(
                     """
+                    SELECT COALESCE(SUM(t.amount),0)::numeric(18,2) AS amount
+                    FROM financial_transactions t
+                    JOIN financial_categories c ON c.id=t.category_id
+                    WHERE t.business_id=%s AND t.transaction_type='EXPENSE'
+                      AND t.cycle_external_id IS NULL
+                      AND c.name IN ('Alimento','Alevinos','Insumos de biofloc','Energía','Mano de obra','Sanidad y manejo')
+                      AND (t.status<>'CANCELLED' OR t.cancelled_at::date>=(%s::date + INTERVAL '1 month')::date)
+                      AND date_trunc('month',t.transaction_date)::date<=%s
+                      AND NOT EXISTS (
+                        SELECT 1 FROM integration_source_records r
+                        JOIN expense_allocation_batches b ON b.source_record_id=r.id AND b.status='POSTED'
+                        WHERE r.business_id=t.business_id AND r.source_system='AQUACONTA'
+                          AND r.source_entity='expenses' AND r.source_external_id=t.id::text
+                      )
+                    """,
+                    (identity["business_id"],period_month,period_month),
+                )
+                unassigned_production_cost=cursor.fetchone()["amount"]
+                cursor.execute(
+                    """
                     SELECT cycle_external_id,tank_external_id,projected_harvest_date,expected_harvest_kg,
                            expected_sale_price_kg,remaining_feed_cost,remaining_biofloc_cost,
                            remaining_labor_cost,remaining_other_cost,notes
@@ -1626,7 +1646,8 @@ def cycle_financial_summary(
             feed_cost_present=False
             fingerling_cost_present=False
         manual_cost_conflict=manual_production_cost_by_cycle.get(code,Decimal("0.00"))>0
-        biofloc_costs_complete=bool(cost_detail) and reported_direct_cost>0 and detail_matches_total and inventory_reconciled and feed_cost_present and fingerling_cost_present and not manual_cost_conflict
+        unassigned_cost_conflict=unassigned_production_cost>0
+        biofloc_costs_complete=bool(cost_detail) and reported_direct_cost>0 and detail_matches_total and inventory_reconciled and feed_cost_present and fingerling_cost_present and not manual_cost_conflict and not unassigned_cost_conflict
         if not cost_detail:
             biofloc_costs_reason="BIOFLOC_COST_DETAIL_MISSING"
         elif not detail_matches_total:
@@ -1639,6 +1660,8 @@ def cycle_financial_summary(
             biofloc_costs_reason="BIOFLOC_FINGERLING_COST_MISSING"
         elif manual_cost_conflict:
             biofloc_costs_reason="AQUACONTA_MANUAL_PRODUCTION_COST_REVIEW"
+        elif unassigned_cost_conflict:
+            biofloc_costs_reason="AQUACONTA_UNASSIGNED_PRODUCTION_COST_REVIEW"
         elif reported_direct_cost<=0:
             biofloc_costs_reason="BIOFLOC_DIRECT_COST_NOT_RECORDED"
         else:
@@ -1698,6 +1721,7 @@ def cycle_financial_summary(
             "biofloc_costs_complete":biofloc_costs_complete,
             "biofloc_costs_reason":biofloc_costs_reason,
             "biofloc_direct_cost":str(reported_direct_cost),
+            "unassigned_production_cost":str(unassigned_production_cost),
             "biofloc_cost_detail_reconciled":detail_matches_total,
             "biofloc_cost_detail_rows":len(detail_rows),
             "biofloc_unallocated_tank_cost":str(cost_detail.get("costos_estanque_no_asignados",direct_cost.get("costos_estanque_no_asignados","0"))),
