@@ -94,8 +94,9 @@ La sincronización automática por empresa sigue siendo el siguiente bloque crí
 ### Saldos iniciales
 - Se corrigió la regla de backend: permite configurar por primera vez el saldo inicial después de movimientos existentes si la fecha inicial es igual o anterior al primer movimiento.
 - Una vez configurado, no permite reescribir el saldo inicial si existen movimientos posteriores.
-- Los dos saldos iniciales reales continúan sin configurar; no se inventaron valores.
-- Con los movimientos existentes, sin saldo inicial adicional, los saldos calculados son: caja COP 50.000; banco COP 48.055. Son acumulados de movimientos registrados, no una confirmación del efectivo/banco real disponible.
+- Se verificó que las dos cuentas ya tenían `opening_balance=0.00` en Neon, pero `opening_balance_configured=false` y una fecha predeterminada posterior a los movimientos; por eso la aplicación no trataba el cero como saldo inicial confirmado.
+- Siguiendo la aclaración del usuario, se confirmó el saldo inicial de caja y banco en COP 0.00, con fecha 2026-10-14 (primer día de movimientos), y `opening_balance_configured=true`.
+- Verificación posterior en Neon: caja COP 50.000 y banco COP 48.055, calculados desde cero con los movimientos históricos existentes. No se modificó, duplicó ni eliminó ningún movimiento.
 
 ### Despliegues
 - API Render: deploy `dep-dcmic6tckfvc73f7ltog`, commit `750170e`, estado `live`.
@@ -116,3 +117,11 @@ No se añadieron módulos tributarios ni legales. No se alteraron importes, pago
 - API Render: deploy `dep-dcmic6tckfvc73f7ltog`, commit `750170e`, estado `live`.
 - Frontend Render: deploy `dep-dcmickjtqb8s738fhc6g`, commit `d81794f`, estado `live`.
 - Ambos servicios registraron eventos `deploy_ended` con resultado `succeeded`.
+
+
+### Cierre de saldos iniciales — verificado en Neon
+- Caja: saldo inicial COP 0.00, fecha 2026-10-14, configurado.
+- Banco: saldo inicial COP 0.00, fecha 2026-10-14, configurado.
+- La fecha corresponde al primer movimiento registrado de cada cuenta.
+- Saldos reconstruidos tras la actualización: caja COP 50.000; banco COP 48.055.
+- La actualización fue una transacción SQL sobre las dos cuentas, sin cambios a los siete movimientos históricos.
