@@ -1211,6 +1211,7 @@ def biofloc_integration_status(identity: dict[str, str] = Depends(current_identi
                     SELECT source_entity,COUNT(*)::integer AS records,MAX(synced_at) AS last_synced_at
                     FROM integration_source_records
                     WHERE business_id=%s AND source_system='BIOFLOC_ERP'
+                      AND source_deleted_at IS NULL
                     GROUP BY source_entity ORDER BY source_entity
                     """,
                     (identity["business_id"],),
@@ -1223,6 +1224,37 @@ def biofloc_integration_status(identity: dict[str, str] = Depends(current_identi
 
 @app.post("/api/v1/integrations/biofloc/sync", tags=["integrations"])
 def sync_biofloc(identity: dict[str, str] = Depends(current_identity)) -> dict[str, Any]:
+    require_write_role(identity)
+    lock_key = f"aquaconta:biofloc-sync:{identity['business_id']}"
+    try:
+        # Hold a session-level lock while the remote snapshot is fetched and committed.
+        # Concurrent snapshots for the same business could otherwise tombstone records
+        # written by the other run. Different businesses remain independent.
+        with psycopg.connect(database_url(), connect_timeout=8, autocommit=True) as lock_connection:
+            with lock_connection.cursor() as lock_cursor:
+                lock_cursor.execute(
+                    "SELECT pg_try_advisory_lock(hashtextextended(%s, 0))",
+                    (lock_key,),
+                )
+                acquired = lock_cursor.fetchone()[0]
+            if not acquired:
+                raise HTTPException(
+                    status_code=409,
+                    detail="A Biofloc synchronization is already running for this business",
+                )
+            try:
+                return _sync_biofloc_impl(identity)
+            finally:
+                with lock_connection.cursor() as lock_cursor:
+                    lock_cursor.execute(
+                        "SELECT pg_advisory_unlock(hashtextextended(%s, 0))",
+                        (lock_key,),
+                    )
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Could not acquire the Biofloc synchronization lock") from exc
+
+
+def _sync_biofloc_impl(identity: dict[str, str]) -> dict[str, Any]:
     require_write_role(identity)
     base_url,email,password=biofloc_settings()
     run_id: UUID | None = None
