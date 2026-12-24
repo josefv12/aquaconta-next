@@ -18,7 +18,7 @@ SET installments_count = GREATEST(1, LEAST(360,
     first_payment_date = COALESCE(first_payment_date, start_date + INTERVAL '1 month')
 WHERE maturity_date IS NOT NULL;
 
--- No maturity date existed for some rows; keep a 12-installment default.
+-- For rows without a maturity date, retain the 12-installment default.
 UPDATE simple_loans
 SET first_payment_date = COALESCE(first_payment_date, start_date + INTERVAL '1 month')
 WHERE first_payment_date IS NULL;
