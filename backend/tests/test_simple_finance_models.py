@@ -20,6 +20,7 @@ from app.main import (
     SimpleTransactionRequest,
     require_write_role,
     sync_biofloc,
+    scheduled_biofloc_sync,
     validate_opening_balance_update,
 )
 
@@ -694,3 +695,13 @@ def test_configured_opening_balance_cannot_be_rewritten_after_movements():
             date(2026, 10, 1),
         )
     assert error.value.status_code == 409
+
+
+
+def test_scheduled_biofloc_sync_rejects_invalid_scheduler_token(monkeypatch):
+    monkeypatch.setenv("BIOFLOC_SYNC_SCHEDULER_TOKEN", "a" * 48)
+
+    with pytest.raises(HTTPException) as error:
+        scheduled_biofloc_sync("wrong-token")
+
+    assert error.value.status_code == 403
