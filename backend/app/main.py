@@ -1525,7 +1525,7 @@ def cycle_financial_summary(
                            (SUM(CASE WHEN t.transaction_type='INCOME' THEN t.amount ELSE 0 END)
                             -SUM(CASE WHEN t.transaction_type='EXPENSE' THEN t.amount ELSE 0 END))::numeric(18,2) AS operating_result,
                            COALESCE(ARRAY_AGG(DISTINCT c.name) FILTER (WHERE t.transaction_type='EXPENSE' AND c.name IN
-                             ('Alimento','Alevinos','Insumos de biofloc','Energía','Mano de obra','Sanidad y manejo')),ARRAY[]::text[]) AS production_cost_categories
+                             ('Alimento','Alevinos','Insumos de biofloc','Energía','Mano de obra','Sanidad y manejo','Mantenimiento','Transporte','Administración','Otros gastos')),ARRAY[]::text[]) AS production_cost_categories
                     FROM financial_transactions t
                     JOIN financial_categories c ON c.id=t.category_id
                     WHERE t.business_id=%s AND t.cycle_external_id IS NOT NULL
