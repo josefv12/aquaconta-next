@@ -3092,17 +3092,15 @@ def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict
                     raise HTTPException(status_code=422,detail="El pago supera los intereses de gracia pendientes")
                 if request.payment_date < date.today() - timedelta(days=3650):
                     raise HTTPException(status_code=422,detail="Fecha de pago no válida")
-                # Validate principal and deferred-interest portions independently.
-                    raise HTTPException(status_code=422,detail="El abono supera el saldo pendiente o el préstamo ya está pagado")
                 balance=quantized_money(loan["outstanding_balance"]-principal_amount)
                 cursor.execute("UPDATE simple_loans SET outstanding_balance=%s,grace_interest_pending=%s,status=%s WHERE id=%s",
                                (balance,quantized_money(loan["grace_interest_pending"]-grace_interest_amount),"PAID" if balance==0 and loan["grace_interest_pending"]-grace_interest_amount==0 else "ACTIVE",loan_id))
                 cursor.execute(
                     """INSERT INTO simple_loan_payments(loan_id,amount,principal_amount,interest_amount,payment_date,cash_location,description)
                        VALUES (%s,%s,%s,%s,%s,%s,%s)""",
-                    (loan_id,total_amount,principal_amount,interest_amount,request.payment_date,request.cash_location,request.description or "Pago de préstamo"),
+                    (loan_id,total_amount,principal_amount,quantized_money(interest_amount+grace_interest_amount),request.payment_date,request.cash_location,request.description or "Pago de préstamo"),
                 )
-                if interest_amount > 0:
+                if interest_amount + grace_interest_amount > 0:
                     cursor.execute(
                         """SELECT id FROM financial_categories
                            WHERE business_id=%s AND name='Intereses y financiación' AND category_type='EXPENSE' AND is_active=TRUE
