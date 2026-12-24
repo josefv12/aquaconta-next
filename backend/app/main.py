@@ -1533,6 +1533,15 @@ def _biofloc_source_record_id(entity: str, payload: dict[str, Any]) -> Any:
     return None
 
 
+def _validate_biofloc_inventory_snapshot(items: list[dict[str, Any]], existing_active_count: int) -> None:
+    """Reject an empty inventory snapshot when it would hide previously known stock."""
+    if not items and existing_active_count > 0:
+        raise ValueError(
+            "Biofloc returned an empty inventory snapshot while AquaConta still has active inventory records"
+        )
+
+
+
 def _sync_biofloc_impl(identity: dict[str, str]) -> dict[str, Any]:
     require_write_role(identity)
     base_url,email,password=biofloc_settings()
@@ -1601,6 +1610,18 @@ def _sync_biofloc_impl(identity: dict[str, str]) -> dict[str, Any]:
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
                 cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(uuid4())))
+                cursor.execute(
+                    """
+                    SELECT COUNT(*) AS active_count
+                    FROM integration_source_records
+                    WHERE business_id=%s AND source_system='BIOFLOC_ERP'
+                      AND source_entity='inventory_stock' AND source_deleted_at IS NULL
+                    """,
+                    (identity["business_id"],),
+                )
+                existing_inventory_count = cursor.fetchone()["active_count"]
+                _validate_biofloc_inventory_snapshot(inventory_stock, existing_inventory_count)
+
                 for entity,items in source_sets:
                     for payload in items:
                         source_id=_biofloc_source_record_id(entity,payload)
