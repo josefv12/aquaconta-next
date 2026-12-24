@@ -156,7 +156,7 @@ No se cambiaron importes de movimientos ni el saldo pendiente del préstamo dura
 - Pago registrado: COP 51.945; desglose persistido: COP 50.000 de capital y COP 1.945 de intereses; saldo de capital posterior: COP 50.000.
 - Con la tasa efectiva anual del 26% y dos cuotas fijas, la cuota matemática inicial teórica es aproximadamente COP 51.463,13. El pago histórico supera esa referencia en COP 481,87.
 - No se modificó el pago real ni el saldo del préstamo para forzar la igualdad. El registro bancario y el movimiento de efectivo respaldan COP 51.945.
-- Falta confirmar si la diferencia fue un abono extraordinario a capital o si COP 51.945 era el importe pactado de la primera cuota. Hasta aclararlo, se conserva el dato real y no se reescribe el cronograma histórico.
+- Estado: confirmado posteriormente por el usuario como opción A (COP 50.000 de capital + COP 1.945 de intereses); ver la sección de confirmación final. No hubo abono extraordinario adicional.
 
 
 ### Confirmación final del usuario — préstamo de herramienta
@@ -167,7 +167,7 @@ No se cambiaron importes de movimientos ni el saldo pendiente del préstamo dura
 - Se cierra esta conciliación sin nueva migración ni cambios de datos.
 
 ### Estado de cierre de esta ronda
-- Repositorio: rama main, commit documental de referencia anterior a esta nota `32b9c8713fbb7f7559dce35c99fb73ce99b66640`.
+- Repositorio: rama main; esta actualización de auditoría queda registrada en el commit `e7b7461b2d19734fb84c5ed3d60c53d392005574`.
 - CI 287: success para el commit `8488512805a8cb41bf1db58503902d00be0dfc62`; backend, PostgreSQL 17 y frontend ya quedaron validados en esa ejecución. CI 285 validó el conjunto de 25 migraciones y la prueba de cronograma del préstamo.
 - Render: API deploy `dep-dcmic6tckfvc73f7ltog` live y frontend deploy `dep-dcmickjtqb8s738fhc6g` live; los dos eventos `deploy_ended` informan `succeeded`. Ambos servicios están en plan Free; no se ha contratado infraestructura adicional.
 - Neon: migraciones 0021–0025 presentes; cuota y saldos verificados. No hay cambios de producción pendientes por esta conciliación.
