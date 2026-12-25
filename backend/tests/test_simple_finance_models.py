@@ -281,6 +281,18 @@ def test_loan_payment_requires_positive_amount_and_cash_or_bank():
 
 
 
+
+def test_cycle_summary_settlement_query_parameters_match_sql_placeholder_order():
+    import inspect
+    from app.main import cycle_financial_summary
+
+    source = inspect.getsource(cycle_financial_summary)
+    settlement_query = source.split("SELECT t.cycle_external_id,t.transaction_type,", 1)[1].split(
+        'settlement_rows=cursor.fetchall()', 1
+    )[0]
+    assert "m.movement_date<=%s" in settlement_query
+    assert '(date(year,month,calendar.monthrange(year,month)[1]),identity["business_id"],date(year,month,calendar.monthrange(year,month)[1]),date(year,month,calendar.monthrange(year,month)[1]))' in settlement_query
+
 def test_cycle_summary_uses_aquaconta_allocation_completeness_rule():
     import inspect
     from app.main import cycle_financial_summary
