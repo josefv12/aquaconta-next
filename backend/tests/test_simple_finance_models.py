@@ -293,6 +293,19 @@ def test_cycle_summary_settlement_query_parameters_match_sql_placeholder_order()
     assert "m.movement_date<=%s" in settlement_query
     assert '(date(year,month,calendar.monthrange(year,month)[1]),identity["business_id"],date(year,month,calendar.monthrange(year,month)[1]),date(year,month,calendar.monthrange(year,month)[1]))' in settlement_query
 
+
+def test_finance_transaction_list_supports_page_specific_filters():
+    import inspect
+    from app.main import list_simple_finance_transactions
+
+    source = inspect.getsource(list_simple_finance_transactions)
+    assert 'transaction_type: Literal["INCOME", "EXPENSE"] | None = None' in source
+    assert "category_name: str | None = None" in source
+    assert "open_only: bool = False" in source
+    assert "t.transaction_type=%s" in source
+    assert "c.name=%s" in source
+    assert "t.status NOT IN ('PAID','CANCELLED') AND t.amount>t.paid_amount" in source
+
 def test_cycle_summary_uses_aquaconta_allocation_completeness_rule():
     import inspect
     from app.main import cycle_financial_summary
