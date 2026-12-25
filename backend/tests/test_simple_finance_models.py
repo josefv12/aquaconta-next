@@ -281,6 +281,14 @@ def test_loan_payment_requires_positive_amount_and_cash_or_bank():
 
 
 
+def test_cycle_summary_uses_aquaconta_allocation_completeness_rule():
+    import inspect
+    from app.main import cycle_financial_summary
+
+    source = inspect.getsource(cycle_financial_summary)
+    assert "_biofloc_costs_complete_with_aquaconta_allocations(" in source
+
+
 def test_biofloc_missing_prorations_are_resolved_by_aquaconta_allocations():
     finances = {
         "costos_completos": False,
