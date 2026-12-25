@@ -910,6 +910,59 @@ def list_financial_documents(
     return {"documents": rows}
 
 
+@app.get("/api/v1/financial-documents/aging", tags=["finance"])
+def financial_documents_aging(
+    as_of: date | None = None,
+    identity: dict[str, str] = Depends(current_identity),
+) -> dict[str, Any]:
+    """Age open receivables/payables by due date without changing their balances."""
+    cutoff = as_of or datetime.now(ZoneInfo("America/Bogota")).date()
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT document_type,
+                           CASE
+                             WHEN due_date IS NULL THEN 'WITHOUT_DUE_DATE'
+                             WHEN due_date >= %s THEN 'NOT_OVERDUE'
+                             WHEN due_date >= %s - INTERVAL '30 days' THEN '1_30'
+                             WHEN due_date >= %s - INTERVAL '60 days' THEN '31_60'
+                             WHEN due_date >= %s - INTERVAL '90 days' THEN '61_90'
+                             ELSE 'OVER_90'
+                           END AS aging_bucket,
+                           COUNT(*)::integer AS document_count,
+                           COALESCE(SUM(balance_amount),0)::numeric(18,2) AS balance
+                    FROM financial_documents
+                    WHERE business_id=%s AND status IN ('OPEN','PARTIAL')
+                      AND balance_amount>0
+                    GROUP BY document_type,aging_bucket
+                    ORDER BY document_type,aging_bucket
+                    """,
+                    (cutoff, cutoff, cutoff, cutoff, identity["business_id"]),
+                )
+                rows = cursor.fetchall()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="Could not calculate receivables/payables aging") from exc
+
+    buckets = ("NOT_OVERDUE", "1_30", "31_60", "61_90", "OVER_90", "WITHOUT_DUE_DATE")
+    result: dict[str, Any] = {}
+    for document_type in ("RECEIVABLE", "PAYABLE"):
+        indexed = {row["aging_bucket"]: row for row in rows if row["document_type"] == document_type}
+        result[document_type.lower()] = {
+            bucket: {
+                "document_count": int(indexed[bucket]["document_count"]) if bucket in indexed else 0,
+                "balance": str(indexed[bucket]["balance"]) if bucket in indexed else "0.00",
+            }
+            for bucket in buckets
+        }
+        result[document_type.lower()]["total_balance"] = str(sum(
+            (indexed[bucket]["balance"] for bucket in buckets if bucket in indexed),
+            Decimal("0.00"),
+        ).quantize(Decimal("0.01")))
+    return {"as_of": cutoff.isoformat(), **result}
+
+
 @app.post("/api/v1/financial-documents", tags=["finance"], status_code=201)
 def create_financial_document(
     request: FinancialDocumentRequest,
