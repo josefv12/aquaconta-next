@@ -21,7 +21,6 @@ from app.main import (
     SimpleTransactionRequest,
     require_write_role,
     sync_biofloc,
-    scheduled_biofloc_sync,
     validate_opening_balance_update,
     build_loan_schedule,
 )
@@ -280,6 +279,36 @@ def test_loan_payment_requires_positive_amount_and_cash_or_bank():
             cash_location="CARD",
         )
 
+
+
+def test_biofloc_missing_prorations_are_resolved_by_aquaconta_allocations():
+    finances = {
+        "costos_completos": False,
+        "costos_completos_motivo": "COSTOS_INCOMPLETOS_SIN_PRORRATEOS",
+    }
+    assert main_module._biofloc_costs_complete_with_aquaconta_allocations(
+        finances, Decimal("180000.00"), Decimal("0.00")
+    )
+
+
+def test_biofloc_missing_prorations_remain_incomplete_if_expenses_are_unassigned():
+    finances = {
+        "costos_completos": False,
+        "costos_completos_motivo": "COSTOS_INCOMPLETOS_SIN_PRORRATEOS",
+    }
+    assert not main_module._biofloc_costs_complete_with_aquaconta_allocations(
+        finances, Decimal("180000.00"), Decimal("25000.00")
+    )
+
+
+def test_biofloc_other_incomplete_reasons_are_not_overridden_by_allocations():
+    finances = {
+        "costos_completos": False,
+        "costos_completos_motivo": "COSTOS_INCOMPLETOS_SIN_CONCILIACION",
+    }
+    assert not main_module._biofloc_costs_complete_with_aquaconta_allocations(
+        finances, Decimal("180000.00"), Decimal("0.00")
+    )
 
 
 def test_shared_expense_is_split_equally_and_reconciles_to_one_hundred_percent():
@@ -750,14 +779,10 @@ def test_configured_opening_balance_cannot_be_rewritten_after_movements():
 
 
 
-def test_scheduled_biofloc_sync_rejects_invalid_scheduler_token(monkeypatch):
-    monkeypatch.setenv("BIOFLOC_SYNC_SCHEDULER_TOKEN", "a" * 48)
-
-    with pytest.raises(HTTPException) as error:
-        scheduled_biofloc_sync("wrong-token")
-
-    assert error.value.status_code == 403
-
+def test_biofloc_synchronization_is_manual_only():
+    paths = {route.path for route in main_module.app.routes}
+    assert "/api/v1/integrations/biofloc/sync" in paths
+    assert "/api/v1/internal/integrations/biofloc/sync" not in paths
 
 
 def test_reconciled_legacy_first_loan_payment_leaves_only_second_installment():
