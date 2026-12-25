@@ -44,3 +44,21 @@ def test_lots_snapshot_allows_empty_when_no_active_cycles_exist():
 def test_lots_snapshot_rejects_empty_when_active_cycles_exist():
     with pytest.raises(ValueError, match="empty lots snapshot"):
         _validate_biofloc_inventory_snapshot([], 2, "lots")
+
+
+def test_biofloc_explicit_incomplete_cost_status_is_respected():
+    from app.main import _biofloc_source_costs_complete
+
+    assert not _biofloc_source_costs_complete({"costos_completos": False})
+
+
+def test_biofloc_explicit_complete_cost_status_is_respected():
+    from app.main import _biofloc_source_costs_complete
+
+    assert _biofloc_source_costs_complete({"costos_completos": True})
+
+
+def test_biofloc_legacy_payload_without_completeness_flag_uses_detail_checks():
+    from app.main import _biofloc_source_costs_complete
+
+    assert _biofloc_source_costs_complete({})
