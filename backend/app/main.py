@@ -3944,6 +3944,8 @@ def create_simple_cash_transfer(
     identity: dict[str,str] = Depends(current_identity),
 ) -> dict[str,Any]:
     require_write_role(identity)
+    if request.source == request.destination:
+        raise HTTPException(status_code=422,detail="La cuenta de origen y destino deben ser diferentes")
     amount=quantized_money(request.amount)
     source_key,destination_key=cash_transfer_idempotency_keys(request.idempotency_key)
     source_description=f"Traslado a {request.destination}: {request.description}"
@@ -3997,15 +3999,19 @@ def create_simple_cash_transfer(
                 cursor.execute(
                     """SELECT account_type,opening_balance,opening_date,opening_balance_configured
                        FROM simple_cash_accounts
-                       WHERE business_id=%s AND account_type=%s AND is_active=TRUE
+                       WHERE business_id=%s AND account_type IN (%s,%s) AND is_active=TRUE
+                       ORDER BY account_type
                        FOR UPDATE""",
-                    (identity["business_id"],request.source),
+                    (identity["business_id"],request.source,request.destination),
                 )
-                source=cursor.fetchone()
-                if not source:
-                    raise HTTPException(status_code=404,detail="Cuenta de origen no encontrada")
-                if request.movement_date < source["opening_date"] and source["opening_balance_configured"]:
-                    raise HTTPException(status_code=422,detail="La fecha del traslado es anterior a la fecha de saldo inicial")
+                accounts={row["account_type"]:row for row in cursor.fetchall()}
+                source=accounts.get(request.source)
+                destination=accounts.get(request.destination)
+                if not source or not destination:
+                    raise HTTPException(status_code=404,detail="No se encontraron las cuentas de origen y destino")
+                for account in (source,destination):
+                    if account["opening_balance_configured"] and request.movement_date < account["opening_date"]:
+                        raise HTTPException(status_code=422,detail="La fecha del traslado no puede ser anterior al saldo inicial de ninguna de las cuentas")
                 cursor.execute(
                     """SELECT ( %s::numeric + COALESCE(SUM(CASE WHEN movement_type='INCOME' THEN amount
                                                                WHEN movement_type='EXPENSE' THEN -amount ELSE 0 END),0))::numeric(18,2) AS balance
