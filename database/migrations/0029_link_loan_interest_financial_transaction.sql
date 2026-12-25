@@ -8,7 +8,7 @@ ALTER TABLE simple_loan_payments
 WITH matched_transactions AS (
   SELECT
     lp.id AS payment_id,
-    MIN(ft.id) AS transaction_id
+    (ARRAY_AGG(ft.id))[1] AS transaction_id
   FROM simple_loan_payments lp
   JOIN simple_loans l ON l.id = lp.loan_id
   JOIN financial_transactions ft
