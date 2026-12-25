@@ -1133,7 +1133,6 @@ type SimpleSummary = {
 function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly = false }: { token: string; filter?: "INCOME" | "EXPENSE"; openSharedExpense?: boolean; salesOnly?: boolean }) {
   const [categories,setCategories]=useState<SimpleCategory[]>([]);
   const [transactions,setTransactions]=useState<SimpleTransaction[]>([]);
-  const [summary,setSummary]=useState<SimpleSummary>({income_recognized:"0",expenses_recognized:"0",receivable:"0",payable:"0"});
   const [aging,setAging]=useState<Record<string,{document_count:number;balance:string}>|null>(null);
   const [showForm,setShowForm]=useState(false);
   const [type,setType]=useState<"INCOME"|"EXPENSE">(filter??(salesOnly?"INCOME":"EXPENSE"));
@@ -1198,16 +1197,6 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
         setAging(filter==="INCOME"?agingData.receivable:agingData.payable);
       }catch{setAging(null);}
     }else if(!filter){setAging(null);}
-    // El resumen agregado no debe bloquear ni reemplazar el detalle de movimientos.
-    if(!filter&&!salesOnly){
-      try{
-        const summaryResponse=await fetch(api+"/api/v1/finance/summary"+(month?"?month="+month:""),{headers});
-        if(summaryResponse.ok){
-          const summaryData=await summaryResponse.json();
-          setSummary(summaryData.summary);
-        }
-      }catch{/* El detalle permanece disponible aunque falle el resumen. */}
-    }
     setLoading(false);
   }
   useEffect(()=>{void load();},[token,month]);
