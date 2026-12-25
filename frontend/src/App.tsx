@@ -1161,37 +1161,54 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
   const headers={Authorization:"Bearer "+token,"Content-Type":"application/json"};
   const cop=(value:string|number)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:0}).format(Number(value||0));
   async function load(){
-    setLoading(true);setError("");
+    setLoading(true);setError("");setNotice("");
+    const params=new URLSearchParams();
+    if(month)params.set("month",month);
+    if(filter){params.set("transaction_type",filter);params.set("open_only","true");}
+    if(salesOnly){params.set("transaction_type","INCOME");params.set("category_name","Venta de pescado");}
+    const query=params.toString();
     try{
-      const params=new URLSearchParams();
-      if(month)params.set("month",month);
-      if(filter){params.set("transaction_type",filter);params.set("open_only","true");}
-      if(salesOnly){params.set("transaction_type","INCOME");params.set("category_name","Venta de pescado");}
-      const query=params.toString();
-      const [c,t,a]=await Promise.all([
-        fetch(api+"/api/v1/finance/categories",{headers}),
-        fetch(api+"/api/v1/finance/transactions"+(query?"?"+query:""),{headers}),
-        filter?fetch(api+"/api/v1/financial-documents/aging",{headers}):Promise.resolve(null)
-      ]);
-      for(const response of [c,t,a])if(response&&!response.ok)throw new Error("No fue posible cargar los movimientos financieros.");
-      const cd=await c.json(),td=await t.json(),ad=a?await a.json():null;
-      setCategories(cd.categories);
-      setTransactions(Array.isArray(td.transactions)?td.transactions:[]);
-      setAging(ad?(filter==="INCOME"?ad.receivable:ad.payable):null);
-      if(!category&&cd.categories.length)setCategory(cd.categories.find((x:SimpleCategory)=>x.category_type===type)?.id??cd.categories[0].id);
-      if(!filter&&!salesOnly){
-        try{
-          const summaryResponse=await fetch(api+"/api/v1/finance/summary"+(month?"?month="+month:""),{headers});
-          if(summaryResponse.ok){
-            const summaryData=await summaryResponse.json();
-            setSummary(summaryData.summary);
-          }
-        }catch{
-          // El resumen es complementario: no debe impedir mostrar los movimientos.
+      // La lista es la fuente principal de esta pantalla. Su carga no depende
+      // de categorías, antigüedad de cartera ni del resumen agregado.
+      const transactionResponse=await fetch(api+"/api/v1/finance/transactions"+(query?"?"+query:""),{headers});
+      if(!transactionResponse.ok)throw new Error("No fue posible cargar los movimientos financieros.");
+      const transactionData=await transactionResponse.json();
+      setTransactions(Array.isArray(transactionData.transactions)?transactionData.transactions:[]);
+    }catch(e){
+      setTransactions([]);
+      setError(e instanceof Error?e.message:"Error al cargar los movimientos");
+    }
+    const [categoryResult,agingResult]=await Promise.allSettled([
+      fetch(api+"/api/v1/finance/categories",{headers}),
+      filter?fetch(api+"/api/v1/financial-documents/aging",{headers}):Promise.resolve(null)
+    ]);
+    if(categoryResult.status==="fulfilled"&&categoryResult.value.ok){
+      try{
+        const categoryData=await categoryResult.value.json();
+        const loadedCategories=Array.isArray(categoryData.categories)?categoryData.categories:[];
+        setCategories(loadedCategories);
+        if(!category&&loadedCategories.length)setCategory(loadedCategories.find((x:SimpleCategory)=>x.category_type===type)?.id??loadedCategories[0].id);
+      }catch{setError(current=>current||"No fue posible cargar las categorías.");}
+    }else if(categoryResult.status==="rejected"||categoryResult.value?.ok===false){
+      setError(current=>current||"Los movimientos cargaron, pero no fue posible cargar las categorías.");
+    }
+    if(agingResult.status==="fulfilled"&&agingResult.value&&agingResult.value.ok){
+      try{
+        const agingData=await agingResult.value.json();
+        setAging(filter==="INCOME"?agingData.receivable:agingData.payable);
+      }catch{setAging(null);}
+    }else if(!filter){setAging(null);}
+    // El resumen agregado no debe bloquear ni reemplazar el detalle de movimientos.
+    if(!filter&&!salesOnly){
+      try{
+        const summaryResponse=await fetch(api+"/api/v1/finance/summary"+(month?"?month="+month:""),{headers});
+        if(summaryResponse.ok){
+          const summaryData=await summaryResponse.json();
+          setSummary(summaryData.summary);
         }
-      }
-    }catch(e){setError(e instanceof Error?e.message:"Error de conexión");}
-    finally{setLoading(false);}
+      }catch{/* El detalle permanece disponible aunque falle el resumen. */}
+    }
+    setLoading(false);
   }
   useEffect(()=>{void load();},[token,month]);
   useEffect(()=>{if(filter){setType(filter);setShowForm(false);setSettling(null);}else if(salesOnly){setType("INCOME");setShowForm(false);setSettling(null);}},[filter,salesOnly]);
@@ -1237,13 +1254,15 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
     }catch(e){setError(e instanceof Error?e.message:"Error al registrar");}
     finally{setSaving(false);}
   }
-  const moneyCards=[
-    {label:"Ingresos registrados",value:cop(summary.income_recognized)},
-    {label:"Gastos registrados",value:cop(summary.expenses_recognized)},
-    {label:"Por cobrar",value:cop(summary.receivable)},
-    {label:"Por pagar",value:cop(summary.payable)}
-  ];
   const visibleTransactions=transactions;
+  const movementRows=visibleTransactions.filter(t=>t.status!=="CANCELLED");
+  const moneyCards=[
+    {label:"Ingresos registrados",value:cop(movementRows.filter(t=>t.transaction_type==="INCOME"&&t.category_name!=="Aportes del propietario").reduce((sum,t)=>sum+Number(t.amount||0),0))},
+    {label:"Aportes del propietario",value:cop(movementRows.filter(t=>t.transaction_type==="INCOME"&&t.category_name==="Aportes del propietario").reduce((sum,t)=>sum+Number(t.amount||0),0))},
+    {label:"Gastos registrados",value:cop(movementRows.filter(t=>t.transaction_type==="EXPENSE").reduce((sum,t)=>sum+Number(t.amount||0),0))},
+    {label:"Por cobrar",value:cop(movementRows.filter(t=>t.transaction_type==="INCOME").reduce((sum,t)=>sum+Math.max(0,Number(t.pending_amount)),0))},
+    {label:"Por pagar",value:cop(movementRows.filter(t=>t.transaction_type==="EXPENSE").reduce((sum,t)=>sum+Math.max(0,Number(t.pending_amount)),0))}
+  ];
   const activeSales=visibleTransactions.filter(t=>t.status!=="CANCELLED");
   const openAmount=visibleTransactions.reduce((sum,t)=>sum+Math.max(0,Number(t.pending_amount)),0);
   const originalAmount=visibleTransactions.reduce((sum,t)=>sum+Number(t.amount||0),0);
