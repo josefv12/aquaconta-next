@@ -1127,9 +1127,6 @@ type SimpleTransaction = {
   third_party_name: string | null; status: string; paid_amount: string; pending_amount: string;
   category_name: string; category_id: string; quantity_kg?: string|null; unit_price_per_kg?: string|null;
 };
-type SimpleSummary = {
-  income_recognized: string; expenses_recognized: string; receivable: string; payable: string; shared_expenses?: string;
-};
 function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly = false }: { token: string; filter?: "INCOME" | "EXPENSE"; openSharedExpense?: boolean; salesOnly?: boolean }) {
   const [categories,setCategories]=useState<SimpleCategory[]>([]);
   const [transactions,setTransactions]=useState<SimpleTransaction[]>([]);
