@@ -1617,28 +1617,6 @@ def sync_biofloc(identity: dict[str, str] = Depends(current_identity)) -> dict[s
         raise HTTPException(status_code=503, detail="Could not acquire the Biofloc synchronization lock") from exc
 
 
-@app.post("/api/v1/internal/integrations/biofloc/sync", tags=["internal"], include_in_schema=False)
-def scheduled_biofloc_sync(
-    scheduler_token: str | None = Header(default=None, alias="X-Scheduler-Token"),
-) -> dict[str, Any]:
-    expected_token = os.getenv("BIOFLOC_SYNC_SCHEDULER_TOKEN", "")
-    if (
-        len(expected_token) < 32
-        or not scheduler_token
-        or not hmac.compare_digest(scheduler_token, expected_token)
-    ):
-        raise HTTPException(status_code=403, detail="Invalid scheduler credentials")
-
-    owner = _resolve_biofloc_integration_owner()
-    return sync_biofloc(
-        {
-            "user_id": owner["user_id"],
-            "business_id": owner["business_id"],
-            "role": "OWNER",
-        }
-    )
-
-
 def _biofloc_source_record_id(entity: str, payload: dict[str, Any]) -> Any:
     """Resolve stable IDs from each Biofloc read-only source collection."""
     source_id = payload.get("id")
