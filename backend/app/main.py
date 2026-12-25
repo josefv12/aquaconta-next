@@ -2048,7 +2048,11 @@ def cycle_financial_summary(
         manual_month_cost_conflict=bool(manual_production_cost_categories_by_cycle_month.get(code,set()) & source_cost_categories)
         unassigned_cost_conflict=unassigned_production_cost>0
         unassigned_month_cost_conflict=unassigned_production_cost_month>0
-        source_cost_detail_complete=bool(cost_detail) and reported_direct_cost>0 and detail_matches_total and inventory_reconciled and feed_cost_present and fingerling_cost_present and biofloc_source_costs_complete
+        # Detail validity and source-level completeness are separate concepts.
+        # A reconciled consumption ledger can be recognized as an available cost even
+        # when Biofloc warns that other allocations or expenses are still incomplete.
+        cost_detail_valid=bool(cost_detail) and reported_direct_cost>0 and detail_matches_total and inventory_reconciled and feed_cost_present and fingerling_cost_present
+        source_cost_detail_complete=cost_detail_valid and biofloc_source_costs_complete
         biofloc_costs_complete=source_cost_detail_complete and not manual_cost_conflict and not unassigned_cost_conflict
         biofloc_month_complete=source_cost_detail_complete and not manual_month_cost_conflict and not unassigned_month_cost_conflict
         if not biofloc_source_costs_complete:
@@ -2084,7 +2088,7 @@ def cycle_financial_summary(
 
         biofloc_cost_to_period=Decimal("0.00")
         biofloc_cost_to_month=Decimal("0.00")
-        if source_cost_detail_complete:
+        if cost_detail_valid:
             period_end=date(year,month,calendar.monthrange(year,month)[1])
             for detail_item in detail_rows:
                 try:
@@ -2101,10 +2105,13 @@ def cycle_financial_summary(
                     biofloc_cost_to_period+=detail_amount
                 if detail_date.year==year and detail_date.month==month:
                     biofloc_cost_to_month+=detail_amount
-        if source_cost_detail_complete and biofloc_costs_complete:
+        # Recognize reconciled source costs in the cycle's cost totals even if
+        # the source marks overall profitability incomplete. Never publish a final
+        # profit figure until the source completeness flag and conflict checks pass.
+        if cost_detail_valid and not manual_cost_conflict and not unassigned_cost_conflict:
             accumulated["production_cost"]+=biofloc_cost_to_period
             accumulated["operating_result"]-=biofloc_cost_to_period
-        if source_cost_detail_complete and biofloc_month_complete:
+        if cost_detail_valid and not manual_month_cost_conflict and not unassigned_month_cost_conflict:
             monthly["production_cost"]+=biofloc_cost_to_month
             monthly["operating_result"]-=biofloc_cost_to_month
         if projection:
@@ -2138,6 +2145,7 @@ def cycle_financial_summary(
             "monthly":{**{key:str(value) for key,value in monthly.items()},"allocated_shared_expenses":str(monthly_allocated),"result_after_shared_allocations":str(monthly["operating_result"]-monthly_allocated),"result_complete":biofloc_month_complete,"result_unavailable_reason":None if biofloc_month_complete else biofloc_month_reason or "BIOFLOC_COSTS_INCOMPLETE","unassigned_production_cost":str(unassigned_production_cost_month)},
             "projected":projected,
             "biofloc_costs_complete":biofloc_costs_complete,
+            "biofloc_cost_detail_valid":cost_detail_valid,
             "biofloc_costs_reason":biofloc_costs_reason,
             "biofloc_direct_cost":str(reported_direct_cost),
             "unassigned_production_cost":str(unassigned_production_cost),
