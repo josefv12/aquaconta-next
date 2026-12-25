@@ -1168,17 +1168,28 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
       if(filter){params.set("transaction_type",filter);params.set("open_only","true");}
       if(salesOnly){params.set("transaction_type","INCOME");params.set("category_name","Venta de pescado");}
       const query=params.toString();
-      const [c,t,s,a]=await Promise.all([
+      const [c,t,a]=await Promise.all([
         fetch(api+"/api/v1/finance/categories",{headers}),
         fetch(api+"/api/v1/finance/transactions"+(query?"?"+query:""),{headers}),
-        filter||salesOnly?Promise.resolve(null):fetch(api+"/api/v1/finance/summary"+(month?"?month="+month:""),{headers}),
         filter?fetch(api+"/api/v1/financial-documents/aging",{headers}):Promise.resolve(null)
       ]);
-      for(const response of [c,t,s,a])if(response&&!response.ok)throw new Error("No fue posible cargar la información financiera.");
-      const cd=await c.json(),td=await t.json(),sd=s?await s.json():null,ad=a?await a.json():null;
-      setCategories(cd.categories);setTransactions(td.transactions);if(sd)setSummary(sd.summary);
+      for(const response of [c,t,a])if(response&&!response.ok)throw new Error("No fue posible cargar los movimientos financieros.");
+      const cd=await c.json(),td=await t.json(),ad=a?await a.json():null;
+      setCategories(cd.categories);
+      setTransactions(Array.isArray(td.transactions)?td.transactions:[]);
       setAging(ad?(filter==="INCOME"?ad.receivable:ad.payable):null);
       if(!category&&cd.categories.length)setCategory(cd.categories.find((x:SimpleCategory)=>x.category_type===type)?.id??cd.categories[0].id);
+      if(!filter&&!salesOnly){
+        try{
+          const summaryResponse=await fetch(api+"/api/v1/finance/summary"+(month?"?month="+month:""),{headers});
+          if(summaryResponse.ok){
+            const summaryData=await summaryResponse.json();
+            setSummary(summaryData.summary);
+          }
+        }catch{
+          // El resumen es complementario: no debe impedir mostrar los movimientos.
+        }
+      }
     }catch(e){setError(e instanceof Error?e.message:"Error de conexión");}
     finally{setLoading(false);}
   }
