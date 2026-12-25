@@ -915,14 +915,30 @@ def financial_documents_aging(
     as_of: date | None = None,
     identity: dict[str, str] = Depends(current_identity),
 ) -> dict[str, Any]:
-    """Age open receivables/payables by due date without changing their balances."""
+    """Age open simple-finance receivables/payables using actual dated settlements."""
     cutoff = as_of or datetime.now(ZoneInfo("America/Bogota")).date()
     try:
         with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
                     """
-                    SELECT document_type,
+                    WITH open_items AS (
+                      SELECT t.id,t.transaction_type,t.due_date,
+                             GREATEST(t.amount-COALESCE((
+                               SELECT SUM(m.amount)
+                               FROM simple_cash_movements m
+                               WHERE m.business_id=t.business_id
+                                 AND m.transaction_id=t.id
+                                 AND m.movement_type=t.transaction_type
+                                 AND m.movement_date<=%s
+                             ),0),0)::numeric(18,2) AS balance
+                      FROM financial_transactions t
+                      WHERE t.business_id=%s
+                        AND t.transaction_type IN ('INCOME','EXPENSE')
+                        AND t.transaction_date<=%s
+                        AND (t.status<>'CANCELLED' OR t.cancelled_at::date>%s)
+                    )
+                    SELECT transaction_type,
                            CASE
                              WHEN due_date IS NULL THEN 'WITHOUT_DUE_DATE'
                              WHEN due_date >= %s THEN 'NOT_OVERDUE'
@@ -932,14 +948,13 @@ def financial_documents_aging(
                              ELSE 'OVER_90'
                            END AS aging_bucket,
                            COUNT(*)::integer AS document_count,
-                           COALESCE(SUM(balance_amount),0)::numeric(18,2) AS balance
-                    FROM financial_documents
-                    WHERE business_id=%s AND status IN ('OPEN','PARTIAL')
-                      AND balance_amount>0
-                    GROUP BY document_type,aging_bucket
-                    ORDER BY document_type,aging_bucket
+                           COALESCE(SUM(balance),0)::numeric(18,2) AS balance
+                    FROM open_items
+                    WHERE balance>0
+                    GROUP BY transaction_type,aging_bucket
+                    ORDER BY transaction_type,aging_bucket
                     """,
-                    (cutoff, cutoff, cutoff, cutoff, identity["business_id"]),
+                    (cutoff, identity["business_id"], cutoff, cutoff, cutoff, cutoff, cutoff, cutoff),
                 )
                 rows = cursor.fetchall()
     except psycopg.Error as exc:
@@ -947,16 +962,16 @@ def financial_documents_aging(
 
     buckets = ("NOT_OVERDUE", "1_30", "31_60", "61_90", "OVER_90", "WITHOUT_DUE_DATE")
     result: dict[str, Any] = {}
-    for document_type in ("RECEIVABLE", "PAYABLE"):
-        indexed = {row["aging_bucket"]: row for row in rows if row["document_type"] == document_type}
-        result[document_type.lower()] = {
+    for transaction_type, key in (("INCOME", "receivable"), ("EXPENSE", "payable")):
+        indexed = {row["aging_bucket"]: row for row in rows if row["transaction_type"] == transaction_type}
+        result[key] = {
             bucket: {
                 "document_count": int(indexed[bucket]["document_count"]) if bucket in indexed else 0,
                 "balance": str(indexed[bucket]["balance"]) if bucket in indexed else "0.00",
             }
             for bucket in buckets
         }
-        result[document_type.lower()]["total_balance"] = str(sum(
+        result[key]["total_balance"] = str(sum(
             (indexed[bucket]["balance"] for bucket in buckets if bucket in indexed),
             Decimal("0.00"),
         ).quantize(Decimal("0.01")))
