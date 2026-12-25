@@ -14,6 +14,7 @@ from app.main import (
     SimpleBudgetInput,
     SimpleBudgetLineInput,
     SimpleCashAccountRequest,
+    SimpleCashTransferRequest,
     SimpleLoanInput,
     SimpleLoanPaymentInput,
     SimpleSettlementRequest,
@@ -63,6 +64,28 @@ def test_simple_transaction_rejects_invalid_values(overrides):
 
     with pytest.raises(ValidationError):
         SimpleTransactionRequest(**payload)
+
+
+def test_cash_transfer_rejects_same_source_and_destination():
+    with pytest.raises(ValidationError):
+        SimpleCashTransferRequest(
+            source="CASH",
+            destination="CASH",
+            amount=Decimal("10000"),
+            movement_date=date(2026, 12, 25),
+            idempotency_key=uuid4(),
+        )
+
+
+def test_cash_transfer_accepts_distinct_accounts():
+    transfer = SimpleCashTransferRequest(
+        source="CASH",
+        destination="BANK",
+        amount=Decimal("10000"),
+        movement_date=date(2026, 12, 25),
+        idempotency_key=uuid4(),
+    )
+    assert transfer.source != transfer.destination
 
 
 def test_settlement_requires_positive_amount_and_known_cash_location():
