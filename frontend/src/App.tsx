@@ -1081,6 +1081,7 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
   const [categories,setCategories]=useState<SimpleCategory[]>([]);
   const [transactions,setTransactions]=useState<SimpleTransaction[]>([]);
   const [summary,setSummary]=useState<SimpleSummary>({income_recognized:"0",expenses_recognized:"0",receivable:"0",payable:"0"});
+  const [aging,setAging]=useState<Record<string,{document_count:number;balance:string}>|null>(null);
   const [showForm,setShowForm]=useState(false);
   const [type,setType]=useState<"INCOME"|"EXPENSE">(filter??(salesOnly?"INCOME":"EXPENSE"));
   const [category,setCategory]=useState("");
@@ -1110,14 +1111,16 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
     setLoading(true);setError("");
     try{
       const suffix=month?"?month="+month:"";
-      const [c,t,s]=await Promise.all([
+      const [c,t,s,a]=await Promise.all([
         fetch(api+"/api/v1/finance/categories",{headers}),
         fetch(api+"/api/v1/finance/transactions"+suffix,{headers}),
-        fetch(api+"/api/v1/finance/summary"+suffix,{headers})
+        fetch(api+"/api/v1/finance/summary"+suffix,{headers}),
+        filter?fetch(api+"/api/v1/financial-documents/aging",{headers}):Promise.resolve(null)
       ]);
-      for(const response of [c,t,s])if(!response.ok)throw new Error("No fue posible cargar la información financiera.");
-      const cd=await c.json(),td=await t.json(),sd=await s.json();
+      for(const response of [c,t,s,a])if(response&&!response.ok)throw new Error("No fue posible cargar la información financiera.");
+      const cd=await c.json(),td=await t.json(),sd=await s.json(),ad=a?await a.json():null;
       setCategories(cd.categories);setTransactions(td.transactions);setSummary(sd.summary);
+      setAging(ad?(filter==="INCOME"?ad.receivable:ad.payable):null);
       if(!category&&cd.categories.length)setCategory(cd.categories.find((x:SimpleCategory)=>x.category_type===type)?.id??cd.categories[0].id);
     }catch(e){setError(e instanceof Error?e.message:"Error de conexión");}
     finally{setLoading(false);}
@@ -1179,6 +1182,7 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
     <div className="notice"><div className="notice-icon"><Wallet size={19}/></div><div><strong>Una cosa es registrar el ingreso o gasto y otra recibir o pagar el dinero.</strong><p>El registro muestra el resultado financiero. Cuando cobres o pagues, registra ese movimiento para actualizar caja o banco.</p></div><span className="notice-tag">GESTIÓN SIMPLE</span></div>
     {error&&<div className="inline-error">{error}</div>}{notice&&<div className="notice"><div className="notice-icon"><Activity size={18}/></div><div><strong>{notice}</strong></div></div>}
     <div className="metrics-grid">{moneyCards.map(card=><article className="metric-card" key={card.label}><div className="metric-top"><span>{card.label}</span></div><strong className="metric-value">{card.value}</strong><p>{month||"Todos los periodos"}</p></article>)}</div>
+    {filter&&aging&&<section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Antigüedad de cartera</h2><p>Clasificación por días de vencimiento · corte de hoy</p></div><span className="period-label">{filter==="INCOME"?"POR COBRAR":"POR PAGAR"}</span></div><div className="metrics-grid">{([{key:"NOT_OVERDUE",label:"Sin vencer"},{key:"1_30",label:"1–30 días"},{key:"31_60",label:"31–60 días"},{key:"61_90",label:"61–90 días"},{key:"OVER_90",label:"Más de 90 días"},{key:"WITHOUT_DUE_DATE",label:"Sin vencimiento"}] as const).map(item=><article className="metric-card" key={item.key}><div className="metric-top"><span>{item.label}</span></div><strong className="metric-value">{cop(aging[item.key]?.balance??"0")}</strong><p>{aging[item.key]?.document_count??0} documentos</p></article>)}</div><p className="template-footnote">La antigüedad usa la fecha de vencimiento registrada en cada documento. Los documentos sin vencimiento se muestran por separado y no se consideran vencidos.</p></section>}
     {showForm&&<section className="panel voucher-form-panel"><div className="panel-heading"><div><h2>{salesOnly?"Registrar venta de pescado":"Nuevo ingreso o gasto"}</h2><p>Los campos marcados son necesarios para guardar la operación.</p></div></div>
       <form onSubmit={save} className="voucher-form">
         <div className="form-grid">
