@@ -1163,16 +1163,20 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
   async function load(){
     setLoading(true);setError("");
     try{
-      const suffix=month?"?month="+month:"";
+      const params=new URLSearchParams();
+      if(month)params.set("month",month);
+      if(filter){params.set("transaction_type",filter);params.set("open_only","true");}
+      if(salesOnly){params.set("transaction_type","INCOME");params.set("category_name","Venta de pescado");}
+      const query=params.toString();
       const [c,t,s,a]=await Promise.all([
         fetch(api+"/api/v1/finance/categories",{headers}),
-        fetch(api+"/api/v1/finance/transactions"+suffix,{headers}),
-        fetch(api+"/api/v1/finance/summary"+suffix,{headers}),
+        fetch(api+"/api/v1/finance/transactions"+(query?"?"+query:""),{headers}),
+        filter||salesOnly?Promise.resolve(null):fetch(api+"/api/v1/finance/summary"+(month?"?month="+month:""),{headers}),
         filter?fetch(api+"/api/v1/financial-documents/aging",{headers}):Promise.resolve(null)
       ]);
       for(const response of [c,t,s,a])if(response&&!response.ok)throw new Error("No fue posible cargar la información financiera.");
-      const cd=await c.json(),td=await t.json(),sd=await s.json(),ad=a?await a.json():null;
-      setCategories(cd.categories);setTransactions(td.transactions);setSummary(sd.summary);
+      const cd=await c.json(),td=await t.json(),sd=s?await s.json():null,ad=a?await a.json():null;
+      setCategories(cd.categories);setTransactions(td.transactions);if(sd)setSummary(sd.summary);
       setAging(ad?(filter==="INCOME"?ad.receivable:ad.payable):null);
       if(!category&&cd.categories.length)setCategory(cd.categories.find((x:SimpleCategory)=>x.category_type===type)?.id??cd.categories[0].id);
     }catch(e){setError(e instanceof Error?e.message:"Error de conexión");}
@@ -1228,13 +1232,34 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
     {label:"Por cobrar",value:cop(summary.receivable)},
     {label:"Por pagar",value:cop(summary.payable)}
   ];
-  const visibleTransactions=transactions.filter(t=>salesOnly?t.category_name==="Venta de pescado":!filter||(t.transaction_type===filter&&t.status!=="PAID"&&t.status!=="CANCELLED"&&Number(t.pending_amount)>0));
+  const visibleTransactions=transactions;
+  const activeSales=visibleTransactions.filter(t=>t.status!=="CANCELLED");
+  const openAmount=visibleTransactions.reduce((sum,t)=>sum+Math.max(0,Number(t.pending_amount)),0);
+  const originalAmount=visibleTransactions.reduce((sum,t)=>sum+Number(t.amount||0),0);
+  const settledAmount=visibleTransactions.reduce((sum,t)=>sum+Number(t.paid_amount||0),0);
+  const salesKg=activeSales.reduce((sum,t)=>sum+Number(t.quantity_kg||0),0);
+  const pageMoneyCards=salesOnly?[
+    {label:"Ventas registradas",value:cop(activeSales.reduce((sum,t)=>sum+Number(t.amount||0),0))},
+    {label:"Kilos vendidos",value:salesKg.toLocaleString("es-CO",{maximumFractionDigits:3})+" kg"},
+    {label:"Cobrado",value:cop(activeSales.reduce((sum,t)=>sum+Number(t.paid_amount||0),0))},
+    {label:"Pendiente por cobrar",value:cop(activeSales.reduce((sum,t)=>sum+Math.max(0,Number(t.pending_amount)),0))}
+  ]:filter==="INCOME"?[
+    {label:"Total por cobrar",value:cop(openAmount)},
+    {label:"Valor original",value:cop(originalAmount)},
+    {label:"Ya cobrado",value:cop(settledAmount)},
+    {label:"Documentos abiertos",value:String(visibleTransactions.length)}
+  ]:filter==="EXPENSE"?[
+    {label:"Total por pagar",value:cop(openAmount)},
+    {label:"Valor original",value:cop(originalAmount)},
+    {label:"Ya pagado",value:cop(settledAmount)},
+    {label:"Documentos abiertos",value:String(visibleTransactions.length)}
+  ]:moneyCards;
   const isOverdue=(t:SimpleTransaction)=>Boolean(t.due_date&&Number(t.pending_amount)>0&&t.due_date<todayInBogota());
   return <section className="vouchers-page">
-    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> FINANZAS</div><h1>{salesOnly?"Ventas de pescado":filter==="INCOME"?"Cuentas por cobrar":filter==="EXPENSE"?"Cuentas por pagar":"Movimientos financieros"}</h1><p className="subtitle">Registra operaciones y consulta los saldos pendientes, sin códigos contables.</p></div><button className="primary-action" onClick={()=>{setShowForm(v=>!v);setSettling(null);}}> {showForm?"Cancelar":salesOnly?"+ Registrar venta":"+ Registrar movimiento"}</button></div>
+    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> FINANZAS</div><h1>{salesOnly?"Ventas de pescado":filter==="INCOME"?"Cuentas por cobrar":filter==="EXPENSE"?"Cuentas por pagar":"Movimientos financieros"}</h1><p className="subtitle">{salesOnly?"Consulta exclusivamente las ventas de pescado registradas.":filter==="INCOME"?"Consulta únicamente los ingresos pendientes o parciales por cobrar.":filter==="EXPENSE"?"Consulta únicamente los gastos pendientes o parciales por pagar.":"Consulta todos los ingresos, gastos y movimientos financieros."}</p></div><button className="primary-action" onClick={()=>{setShowForm(v=>!v);setSettling(null);}}> {showForm?"Cancelar":salesOnly?"+ Registrar venta":"+ Registrar movimiento"}</button></div>
     <div className="notice"><div className="notice-icon"><Wallet size={19}/></div><div><strong>Una cosa es registrar el ingreso o gasto y otra recibir o pagar el dinero.</strong><p>El registro muestra el resultado financiero. Cuando cobres o pagues, registra ese movimiento para actualizar caja o banco.</p></div><span className="notice-tag">GESTIÓN SIMPLE</span></div>
     {error&&<div className="inline-error">{error}</div>}{notice&&<div className="notice"><div className="notice-icon"><Activity size={18}/></div><div><strong>{notice}</strong></div></div>}
-    <div className="metrics-grid">{moneyCards.map(card=><article className="metric-card" key={card.label}><div className="metric-top"><span>{card.label}</span></div><strong className="metric-value">{card.value}</strong><p>{month||"Todos los periodos"}</p></article>)}</div>
+    <div className="metrics-grid">{pageMoneyCards.map(card=><article className="metric-card" key={card.label}><div className="metric-top"><span>{card.label}</span></div><strong className="metric-value">{card.value}</strong><p>{month||"Todos los periodos"}</p></article>)}</div>
     {filter&&aging&&<section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Antigüedad de cartera</h2><p>Clasificación por días de vencimiento · corte de hoy</p></div><span className="period-label">{filter==="INCOME"?"POR COBRAR":"POR PAGAR"}</span></div><div className="metrics-grid">{([{key:"NOT_OVERDUE",label:"Sin vencer"},{key:"1_30",label:"1–30 días"},{key:"31_60",label:"31–60 días"},{key:"61_90",label:"61–90 días"},{key:"OVER_90",label:"Más de 90 días"},{key:"WITHOUT_DUE_DATE",label:"Sin vencimiento"}] as const).map(item=><article className="metric-card" key={item.key}><div className="metric-top"><span>{item.label}</span></div><strong className="metric-value">{cop(aging[item.key]?.balance??"0")}</strong><p>{aging[item.key]?.document_count??0} documentos</p></article>)}</div><p className="template-footnote">La antigüedad usa la fecha de vencimiento registrada en cada documento. Los documentos sin vencimiento se muestran por separado y no se consideran vencidos.</p></section>}
     {showForm&&<section className="panel voucher-form-panel"><div className="panel-heading"><div><h2>{salesOnly?"Registrar venta de pescado":"Nuevo ingreso o gasto"}</h2><p>Los campos marcados son necesarios para guardar la operación.</p></div></div>
       <form onSubmit={save} className="voucher-form">
