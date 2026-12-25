@@ -15,7 +15,7 @@ def test_api_responses_include_security_headers_and_disable_caching():
 
 
 def test_api_responses_are_not_cached():
-    response = TestClient(app).get("/")
+    response = TestClient(app).get("/api/openapi.json")
 
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
