@@ -1536,6 +1536,11 @@ def _biofloc_source_record_id(entity: str, payload: dict[str, Any]) -> Any:
     return None
 
 
+def _biofloc_source_costs_complete(finances: dict[str, Any]) -> bool:
+    """Respect an explicit incomplete-cost status reported by Biofloc."""
+    return finances.get("costos_completos") is not False
+
+
 def _validate_biofloc_inventory_snapshot(
     items: list[dict[str, Any]],
     existing_active_count: int,
@@ -1984,7 +1989,7 @@ def cycle_financial_summary(
             inventory_reconciled=False
             feed_cost_present=False
             fingerling_cost_present=False
-        biofloc_source_costs_complete=biofloc_finances.get("costos_completos") is not False
+        biofloc_source_costs_complete=_biofloc_source_costs_complete(biofloc_finances)
         biofloc_other_cost=Decimal(str(cost_detail.get("otros",cost_detail.get("otros_costos_directos","0")) or "0"))
         source_cost_categories={"Alimento","Alevinos","Insumos de biofloc"}
         if biofloc_other_cost>0:
