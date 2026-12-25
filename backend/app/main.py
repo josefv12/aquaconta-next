@@ -1270,12 +1270,16 @@ def dashboard_report(
                       ),0)::numeric(18,2) AS production_cost,
                       COALESCE(SUM(t.amount) FILTER (
                         WHERE t.transaction_type='EXPENSE' AND NOT (c.name=ANY(%s))
+                          AND c.name<>'Intereses y financiación'
                       ),0)::numeric(18,2) AS operating_expenses,
+                      COALESCE(SUM(t.amount) FILTER (
+                        WHERE t.transaction_type='EXPENSE' AND c.name='Intereses y financiación'
+                      ),0)::numeric(18,2) AS financial_expenses,
                       COUNT(*)::integer AS transaction_count
                     FROM financial_transactions t
                     JOIN financial_categories c ON c.id=t.category_id
                     WHERE t.business_id=%s
-                      AND (t.status<>'CANCELLED' OR t.cancelled_at>%s::date)
+                      AND (t.status<>'CANCELLED' OR t.cancelled_at::date>%s::date)
                       AND t.transaction_date>=%s AND t.transaction_date<=%s
                     """,
                     (list(production_categories), list(production_categories),
@@ -1341,7 +1345,9 @@ def dashboard_report(
         "income": str(totals["income"]),
         "production_cost": str(totals["production_cost"]),
         "operating_expenses": str(totals["operating_expenses"]),
+        "financial_expenses": str(totals["financial_expenses"]),
         "operating_result": str(operating_result),
+        "net_result_after_financing": str(operating_result - totals["financial_expenses"]),
         "cash_collections": str(cash_flow["cash_collections"]),
         "cash_financing_inflows": str(cash_flow["cash_financing_inflows"]),
         "cash_disbursements": str(cash_flow["cash_disbursements"]),
