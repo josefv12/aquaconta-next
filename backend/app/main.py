@@ -3322,6 +3322,9 @@ def create_simple_finance_category(request: SimpleCategoryRequest, identity: dic
 def list_simple_finance_transactions(
     cycle_external_id: str | None = None,
     month: str | None = None,
+    transaction_type: Literal["INCOME", "EXPENSE"] | None = None,
+    category_name: str | None = None,
+    open_only: bool = False,
     identity: dict[str, str] = Depends(current_identity),
 ) -> dict[str, Any]:
     try:
@@ -3336,9 +3339,13 @@ def list_simple_finance_transactions(
                        WHERE t.business_id=%s
                          AND (%s::text IS NULL OR t.cycle_external_id=%s)
                          AND (%s::date IS NULL OR date_trunc('month',t.transaction_date)::date=%s::date)
+                         AND (%s::text IS NULL OR t.transaction_type=%s)
+                         AND (%s::text IS NULL OR c.name=%s)
+                         AND (%s::boolean=FALSE OR (t.status NOT IN ('PAID','CANCELLED') AND t.amount>t.paid_amount))
                        ORDER BY t.transaction_date DESC,t.created_at DESC""",
                     (identity["business_id"], cycle_external_id, cycle_external_id,
-                     f"{month}-01" if month else None, f"{month}-01" if month else None),
+                     f"{month}-01" if month else None, f"{month}-01" if month else None,
+                     transaction_type, transaction_type, category_name, category_name, open_only),
                 )
                 rows = cursor.fetchall()
     except psycopg.Error as exc:
