@@ -155,6 +155,18 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
         assert loan_payment_transaction_index is not None
         assert "UNIQUE" in loan_payment_transaction_index[0]
 
+        loan_payment_transaction_fk = connection.execute(
+            """
+            SELECT constraint_type
+            FROM information_schema.table_constraints
+            WHERE table_schema='public'
+              AND table_name='simple_loan_payments'
+              AND constraint_name='simple_loan_payments_financial_transaction_id_fkey'
+            """
+        ).fetchone()
+        assert loan_payment_transaction_fk is not None
+        assert loan_payment_transaction_fk[0] == "FOREIGN KEY"
+
         required_tenant_triggers = {
             "trg_tenant_simple_cash_movements",
             "trg_tenant_simple_budget_lines",
