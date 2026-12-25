@@ -112,6 +112,28 @@ h1,h2,p{margin-top:0}h1{font:700 27px Manrope,sans-serif;letter-spacing:-.8px;ma
 @media(max-width:760px){.sync-summary{grid-template-columns:1fr}.sync-summary strong{font-size:10px}}
 
 .cycle-detail-panel{margin-top:16px;min-height:0}
+.cycle-finance-heading{align-items:center;margin-bottom:18px}
+.cycle-finance-heading h2{font-size:19px;letter-spacing:-.02em}
+.cycle-finance-heading p{font-size:12px;line-height:1.55;max-width:680px}
+.cycle-finance-context{display:flex;align-items:center;gap:8px;margin:18px 0 10px;color:#c7dccd;font-size:12px;font-weight:700}
+.cycle-finance-context-dot{width:7px;height:7px;border-radius:50%;background:#79c995;box-shadow:0 0 0 4px rgba(121,201,149,.1)}
+.cycle-finance-context small{margin-left:auto;color:#82998b;font-size:10px;font-weight:500}
+.cycle-finance-comparison{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:0}
+.cycle-finance-card{padding:18px;border-radius:12px;background:linear-gradient(145deg,#102018,#0c1711)}
+.cycle-finance-card>strong{font-size:13px;color:#d9e9dd;margin-bottom:16px}
+.cycle-finance-card>div{align-items:center;gap:14px;padding:11px 0}
+.cycle-finance-card>div span{font-size:11px;line-height:1.45;color:#9bb0a0}
+.cycle-finance-card>div b{font-size:12px;color:#e0eee3;font-variant-numeric:tabular-nums}
+.cycle-finance-card .cycle-result{margin-top:8px;padding-top:14px;border-top:1px solid #3b5944}
+.cycle-finance-card .cycle-result span,.cycle-finance-card .cycle-result b{font-size:12px;color:#a9dfb7}
+.cycle-finance-card p{font-size:11px;line-height:1.65}
+.cycle-reconciliation-panel{margin-top:18px;padding:18px}
+.cycle-reconciliation-panel .panel-heading h2{font-size:17px}
+.cycle-reconciliation-panel .panel-heading p{font-size:12px;line-height:1.55}
+.cycle-reconciliation-panel .cycle-finance-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}
+.cycle-reconciliation-note{max-width:900px;margin-top:16px;font-size:11px;line-height:1.65}
+@media(max-width:700px){.cycle-finance-comparison,.cycle-reconciliation-panel .cycle-finance-grid{grid-template-columns:1fr}.cycle-finance-context{flex-wrap:wrap}.cycle-finance-context small{width:100%;margin-left:15px}}
+
 .cycle-finance-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:17px}
 .cycle-finance-card{padding:14px;border:1px solid #2a4031;background:#0d1912;border-radius:9px;min-width:0}
 .cycle-finance-card>strong{display:block;font:700 11px Manrope,sans-serif;color:#cce0d1;margin-bottom:14px}
