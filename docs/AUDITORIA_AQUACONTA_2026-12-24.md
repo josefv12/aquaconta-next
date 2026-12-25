@@ -145,3 +145,25 @@ Esta sección actualiza los estados anteriores cuando exista contradicción. No 
 - Se añadió prueba unitaria de la política de tombstones y una prueba PostgreSQL que aplica las migraciones a una base limpia.
 - CI run `51597207085` (run 257) aprobó backend, migraciones PostgreSQL 17 y frontend.
 - La sincronización automática programada continúa sin activarse. Las credenciales actuales son globales en Render y no existe aún una asociación de conexión Biofloc por empresa; programarla con esa configuración podría asignar datos del origen a la empresa equivocada. Se mantiene la sincronización manual autenticada hasta resolver el vínculo por tenant.
+
+
+## Verificación y corrección adicional — 2026-12-25
+
+### Hallazgo corregido: intereses de préstamos en informes históricos
+- Se detectó que el pago de un préstamo registraba el gasto por intereses como una transacción financiera pagada, pero el movimiento de caja se guardaba por el total de capital + intereses sin vínculo a esa transacción.
+- El resumen histórico a fecha de corte reconstruía CxP únicamente con movimientos vinculados a la transacción. Por eso, el gasto de intereses podía aparecer como pendiente en un corte histórico aunque el pago del préstamo ya se hubiera efectuado.
+- Se agregó la migración `0029_link_loan_interest_financial_transaction.sql`, que incorpora un vínculo explícito desde el pago del préstamo a su transacción de intereses y hace backfill solo cuando existe una coincidencia única por empresa, descripción, fecha e importe.
+- El endpoint de nuevos pagos ahora guarda ese vínculo. El resumen histórico usa el pago de intereses vinculado como respaldo cuando no existe un movimiento de caja directamente relacionado con la transacción de intereses. El movimiento de caja continúa registrando una sola salida por el total de capital + intereses, evitando duplicar el efectivo.
+- La migración `0029` fue aplicada en Neon el 2026-12-25. El pago histórico de 2026-11-14 quedó enlazado a su gasto de intereses de COP 1.945; no se modificó el movimiento de caja por COP 51.945 ni el saldo del préstamo.
+- Verificación SQL: 0 pagos de intereses sin vínculo; 0 fuentes con más de un lote de gastos compartidos en estado POSTED.
+
+### Conciliación de caja y banco observada en Neon
+- Caja: saldo inicial configurado COP 0, movimientos netos COP 50.000, saldo calculado COP 50.000.
+- Banco: saldo inicial configurado COP 0, movimientos netos COP 48.055, saldo calculado COP 48.055.
+- Los indicadores `opening_balance_configured` están en TRUE. Esto confirma la configuración técnica de saldo inicial cero, pero no certifica que COP 0 fuera el efectivo/banco real al 2026-10-14. La conciliación con extracto bancario y conteo de caja sigue pendiente de confirmación del propietario.
+- No se alteraron saldos iniciales ni movimientos históricos.
+
+### Estado de publicación y pruebas
+- Se añadió prueba de esquema para la migración 0029 al smoke test PostgreSQL.
+- El workflow CI del commit `31ed440777dbe21b98d611b8722e4a5ddeeb3f63` estaba en ejecución en el momento de esta nota; no se declara aprobado hasta verificar su resultado.
+- Render debe confirmar el despliegue del commit que contiene la corrección antes de considerar disponible el arreglo para pagos futuros.
