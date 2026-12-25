@@ -3738,6 +3738,13 @@ def simple_finance_summary(
                              WHERE m.business_id=financial_transactions.business_id
                                AND m.transaction_id=financial_transactions.id
                                AND m.movement_type='EXPENSE' AND m.movement_date<=%s::date
+                           ),(
+                             SELECT SUM(lp.interest_amount+lp.grace_interest_amount)
+                             FROM simple_loan_payments lp
+                             JOIN simple_loans l ON l.id=lp.loan_id
+                             WHERE l.business_id=financial_transactions.business_id
+                               AND lp.financial_transaction_id=financial_transactions.id
+                               AND lp.payment_date<=%s::date
                            ),0) END ELSE 0 END),0) AS payable
                        FROM financial_transactions
                        JOIN financial_categories c ON c.id=financial_transactions.category_id
@@ -3746,7 +3753,7 @@ def simple_finance_summary(
                          AND (%s::date IS NULL OR transaction_date<=%s::date)
                          AND (%s::date IS NULL OR date_trunc('month',transaction_date)::date=%s::date)
                          AND (%s::text IS NULL OR cycle_external_id=%s)""",
-                    (as_of,as_of,as_of,as_of,identity["business_id"],as_of,as_of,as_of,as_of,
+                    (as_of,as_of,as_of,as_of,as_of,identity["business_id"],as_of,as_of,as_of,as_of,
                      month_start,month_start,cycle_external_id,cycle_external_id),
                 )
                 totals = cursor.fetchone()
@@ -4467,11 +4474,13 @@ def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict
                     """INSERT INTO simple_loan_payments(
                          loan_id,amount,principal_amount,interest_amount,grace_interest_amount,
                          installment_number,payment_date,cash_location,description)
-                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                       RETURNING id""",
                     (loan_id,total_amount,principal_amount,interest_amount,grace_interest_amount,
                      request.installment_number,request.payment_date,request.cash_location,
                      request.description or "Pago de préstamo"),
                 )
+                loan_payment_id=cursor.fetchone()["id"]
                 if interest_amount + grace_interest_amount > 0:
                     cursor.execute(
                         """SELECT id FROM financial_categories
@@ -4491,9 +4500,15 @@ def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict
                         """INSERT INTO financial_transactions(
                              business_id,category_id,transaction_type,description,amount,transaction_date,
                              status,paid_amount,third_party_name)
-                           VALUES (%s,%s,'EXPENSE',%s,%s,%s,'PAID',%s,%s)""",
+                           VALUES (%s,%s,'EXPENSE',%s,%s,%s,'PAID',%s,%s)
+                           RETURNING id""",
                         (identity["business_id"],interest_category["id"],"Intereses del préstamo: "+loan["description"],
                          quantized_money(interest_amount+grace_interest_amount),request.payment_date,quantized_money(interest_amount+grace_interest_amount),None),
+                    )
+                    interest_transaction_id=cursor.fetchone()["id"]
+                    cursor.execute(
+                        "UPDATE simple_loan_payments SET financial_transaction_id=%s WHERE id=%s",
+                        (interest_transaction_id,loan_payment_id),
                     )
                 total_cash_outflow = total_amount
                 cursor.execute(
