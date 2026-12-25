@@ -304,3 +304,41 @@ h1,h2,p{margin-top:0}h1{font:700 27px Manrope,sans-serif;letter-spacing:-.8px;ma
 
 /* Desglose visible de costos Biofloc en la lista de ciclos */
 .cycle-cost-summary{display:flex;flex-direction:column;gap:3px;min-width:145px;white-space:nowrap}.cycle-cost-summary strong{font-size:13px;color:var(--text-primary,#e8f0eb);margin-bottom:2px}.cycle-cost-summary small{font-size:11px;color:var(--text-muted,#91a49a);line-height:1.35}
+
+
+/* Ficha de costos Biofloc: desglose, dona, tabla e integridad */
+.cycle-cost-detail{margin-top:18px;padding:18px;background:#0b1510;border:1px solid #26392d;border-radius:12px}
+.cycle-cost-detail>.panel-heading{align-items:flex-start;margin-bottom:12px}
+.cycle-cost-detail>.panel-heading h2{font:700 16px Manrope,sans-serif;color:#dce9df;margin:0 0 5px}
+.cycle-cost-detail>.panel-heading p{font-size:12px;color:#91a398;margin:0}
+.cycle-cost-total{font:800 18px Manrope,sans-serif;color:#e5f2e8;white-space:nowrap}
+.cycle-cost-chart-layout{display:grid;grid-template-columns:minmax(220px,1fr) minmax(240px,1fr);align-items:center;gap:22px;padding:12px 0 18px}
+.cycle-cost-donut-wrap{display:grid;place-items:center;min-height:260px}
+.cycle-cost-donut{width:230px;height:230px;border-radius:50%;display:grid;place-items:center;position:relative;box-shadow:0 0 0 1px #435247}
+.cycle-cost-donut-hole{width:112px;height:112px;border-radius:50%;background:#0b1510;border:1px solid #25372c;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:5px;text-align:center;padding:8px}
+.cycle-cost-donut-hole strong{font:700 12px Manrope,sans-serif;color:#e2eee5}
+.cycle-cost-donut-hole span{font-size:9px;color:#8da095}
+.cycle-cost-legend{display:flex;flex-direction:column;gap:0}
+.cycle-cost-legend>div{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:12px;padding:13px 0;border-bottom:1px solid #223329}
+.cycle-cost-legend>div>span{display:flex;align-items:center;gap:9px;color:#c8d6cc;font-size:12px}
+.cycle-cost-legend i{width:11px;height:11px;border-radius:50%;display:inline-block;flex:0 0 11px}
+.cycle-cost-legend strong{font-size:12px;color:#e1ebe4}
+.cycle-cost-legend small{font-size:10px;color:#8ea095;min-width:40px;text-align:right}
+.cycle-cost-table-wrap{overflow-x:auto}
+.cycle-cost-table-wrap table{width:100%;min-width:300px}
+.cycle-cost-table-wrap th,.cycle-cost-table-wrap td{padding:11px 9px}
+.cycle-cost-table-wrap th:last-child,.cycle-cost-table-wrap td:last-child{text-align:right}
+.cycle-cost-total-row td{font-weight:800;border-top:1px solid #506653;color:#e5f1e8}
+.cycle-cost-reconciliation{font-size:11px;color:#a8b8ad;margin:12px 0 16px}
+.cycle-cost-integrity{padding:13px 14px;border:1px solid #3b3024;border-radius:10px;background:#17140f}
+.cycle-cost-integrity>div{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.cycle-cost-integrity>div strong{font:700 13px Manrope,sans-serif;color:#dce6de}
+.cycle-cost-integrity p{font-size:12px;line-height:1.7;color:#c2c9c2;margin:10px 0 0}
+.cycle-cost-integrity code{font-size:11px;color:#e1d8cb;background:#30291f;padding:2px 5px;border-radius:4px}
+.cycle-cost-inventory-note{font-size:12px;line-height:1.7;color:#aab9ae;margin:14px 0 0}
+.cycle-cost-raw-details{margin-top:17px;border-top:1px solid #26392d;padding-top:13px}
+.cycle-cost-raw-details summary{cursor:pointer;color:#a9d5b5;font-size:12px;font-weight:700}
+.cycle-cost-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0}
+.cycle-cost-metrics>div{padding:12px;background:#101d15;border:1px solid #293d30;border-radius:8px;display:flex;flex-direction:column;gap:7px}
+.cycle-cost-metrics span{font-size:10px;color:#8da095}.cycle-cost-metrics strong{font-size:12px;color:#d9e7dc}
+@media(max-width:760px){.cycle-cost-chart-layout{grid-template-columns:1fr;gap:6px}.cycle-cost-donut-wrap{min-height:230px}.cycle-cost-donut{width:205px;height:205px}.cycle-cost-legend{padding:0 4px}.cycle-cost-metrics{grid-template-columns:1fr}.cycle-cost-total{font-size:14px}}
