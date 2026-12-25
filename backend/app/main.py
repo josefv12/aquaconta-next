@@ -3874,15 +3874,15 @@ class SimpleCashTransferRequest(BaseModel):
     idempotency_key: UUID
     description: str = Field(default="Traslado entre cuentas",min_length=3,max_length=240)
 
-
-def cash_transfer_idempotency_keys(key: UUID) -> tuple[UUID, UUID]:
-    return uuid5(key, "source"), uuid5(key, "destination")
-
     @model_validator(mode="after")
     def validate_distinct_accounts(self):
         if self.source == self.destination:
             raise ValueError("La cuenta de origen y destino deben ser diferentes")
         return self
+
+
+def cash_transfer_idempotency_keys(key: UUID) -> tuple[UUID, UUID]:
+    return uuid5(key, "source"), uuid5(key, "destination")
 
 
 
