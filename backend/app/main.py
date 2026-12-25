@@ -1659,6 +1659,21 @@ def _biofloc_source_costs_complete(finances: dict[str, Any]) -> bool:
     return finances.get("costos_completos") is not False
 
 
+def _biofloc_costs_complete_with_aquaconta_allocations(
+    finances: dict[str, Any],
+    allocated_shared_expenses: Decimal,
+    unassigned_production_cost: Decimal,
+) -> bool:
+    """Resolve Biofloc's missing-proration warning only when AquaConta has allocated it."""
+    if _biofloc_source_costs_complete(finances):
+        return True
+    return (
+        finances.get("costos_completos_motivo") == "COSTOS_INCOMPLETOS_SIN_PRORRATEOS"
+        and allocated_shared_expenses > Decimal("0.00")
+        and unassigned_production_cost <= Decimal("0.00")
+    )
+
+
 def _validate_biofloc_inventory_snapshot(
     items: list[dict[str, Any]],
     existing_active_count: int,
@@ -2136,7 +2151,6 @@ def cycle_financial_summary(
             inventory_reconciled=False
             feed_cost_present=False
             fingerling_cost_present=False
-        biofloc_source_costs_complete=_biofloc_source_costs_complete(biofloc_finances)
         biofloc_other_cost=Decimal(str(cost_detail.get("otros",cost_detail.get("otros_costos_directos","0")) or "0"))
         source_cost_categories={"Alimento","Alevinos","Insumos de biofloc"}
         if biofloc_other_cost>0:
@@ -2145,6 +2159,9 @@ def cycle_financial_summary(
         manual_month_cost_conflict=bool(manual_production_cost_categories_by_cycle_month.get(code,set()) & source_cost_categories)
         unassigned_cost_conflict=unassigned_production_cost>0
         unassigned_month_cost_conflict=unassigned_production_cost_month>0
+        biofloc_source_costs_complete=_biofloc_costs_complete_with_aquaconta_allocations(
+            biofloc_finances,accumulated_allocated,unassigned_production_cost
+        )
         # Detail validity and source-level completeness are separate concepts.
         # A reconciled consumption ledger can be recognized as an available cost even
         # when Biofloc warns that other allocations or expenses are still incomplete.
