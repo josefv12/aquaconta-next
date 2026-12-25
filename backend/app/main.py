@@ -1984,6 +1984,7 @@ def cycle_financial_summary(
             inventory_reconciled=False
             feed_cost_present=False
             fingerling_cost_present=False
+        biofloc_source_costs_complete=biofloc_finances.get("costos_completos") is not False
         biofloc_other_cost=Decimal(str(cost_detail.get("otros",cost_detail.get("otros_costos_directos","0")) or "0"))
         source_cost_categories={"Alimento","Alevinos","Insumos de biofloc"}
         if biofloc_other_cost>0:
@@ -1992,10 +1993,12 @@ def cycle_financial_summary(
         manual_month_cost_conflict=bool(manual_production_cost_categories_by_cycle_month.get(code,set()) & source_cost_categories)
         unassigned_cost_conflict=unassigned_production_cost>0
         unassigned_month_cost_conflict=unassigned_production_cost_month>0
-        source_cost_detail_complete=bool(cost_detail) and reported_direct_cost>0 and detail_matches_total and inventory_reconciled and feed_cost_present and fingerling_cost_present
+        source_cost_detail_complete=bool(cost_detail) and reported_direct_cost>0 and detail_matches_total and inventory_reconciled and feed_cost_present and fingerling_cost_present and biofloc_source_costs_complete
         biofloc_costs_complete=source_cost_detail_complete and not manual_cost_conflict and not unassigned_cost_conflict
         biofloc_month_complete=source_cost_detail_complete and not manual_month_cost_conflict and not unassigned_month_cost_conflict
-        if not cost_detail:
+        if not biofloc_source_costs_complete:
+            biofloc_costs_reason="BIOFLOC_SOURCE_REPORTS_INCOMPLETE"
+        elif not cost_detail:
             biofloc_costs_reason="BIOFLOC_COST_DETAIL_MISSING"
         elif not detail_matches_total:
             biofloc_costs_reason="BIOFLOC_COST_DETAIL_RECONCILIATION_MISMATCH"
