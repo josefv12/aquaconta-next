@@ -146,7 +146,9 @@ type DashboardData = {
   income?: string;
   production_cost?: string;
   operating_expenses?: string;
+  financial_expenses?: string;
   operating_result?: string;
+  net_result_after_financing?: string;
   cash_collections?: string;
   cash_disbursements?: string;
   net_cash_flow?: string;
@@ -1010,7 +1012,9 @@ function FinancialReportsPage({token}:{token:string}){
         <article><span>Ingresos causados</span><strong>{money(data.income)}</strong></article>
         <article><span>Costos de producción</span><strong>{money(data.production_cost)}</strong></article>
         <article><span>Gastos operativos</span><strong>{money(data.operating_expenses)}</strong></article>
-        <article className="report-result"><span>Resultado operativo</span><strong>{money(data.operating_result)}</strong></article>
+        <article><span>Gastos financieros</span><strong>{money(data.financial_expenses)}</strong></article>
+        <article className="report-result"><span>Resultado operativo</span><strong>{money(data.operating_result)}</strong><small>Antes de financiación</small></article>
+        <article className="report-result"><span>Resultado después de financiación</span><strong>{money(data.net_result_after_financing)}</strong></article>
       </div>
       <div className="report-section-heading"><h2>Flujo de efectivo</h2><span>Movimientos cobrados y pagados</span></div>
       <div className="report-metric-grid cash-report-grid">
