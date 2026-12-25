@@ -2095,9 +2095,12 @@ def cycle_financial_summary(
                     detail_date=date.fromisoformat(str(detail_item.get("fecha",""))[:10])
                     detail_amount=Decimal(str(detail_item.get("costo_total") or "0")).quantize(Decimal("0.01"))
                 except (ValueError,TypeError,ArithmeticError):
+                    cost_detail_valid=False
                     source_cost_detail_complete=False
                     biofloc_costs_complete=False
                     biofloc_month_complete=False
+                    biofloc_cost_to_period=Decimal("0.00")
+                    biofloc_cost_to_month=Decimal("0.00")
                     biofloc_costs_reason="BIOFLOC_COST_DETAIL_INVALID_DATE_OR_AMOUNT"
                     biofloc_month_reason=biofloc_costs_reason
                     break
