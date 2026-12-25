@@ -2048,11 +2048,11 @@ def cycle_financial_summary(
                         AND m.movement_type=t.transaction_type AND m.movement_date<=%s
                     ) payments ON TRUE
                     WHERE t.business_id=%s AND t.cycle_external_id IS NOT NULL
-                      AND t.status<>'CANCELLED'
+                      AND (t.status<>'CANCELLED' OR t.cancelled_at::date>%s)
                       AND t.transaction_date<=%s
                     GROUP BY t.cycle_external_id,t.transaction_type
                     """,
-                    (identity["business_id"],date(year,month,calendar.monthrange(year,month)[1]),date(year,month,calendar.monthrange(year,month)[1])),
+                    (identity["business_id"],date(year,month,calendar.monthrange(year,month)[1]),date(year,month,calendar.monthrange(year,month)[1]),date(year,month,calendar.monthrange(year,month)[1])),
                 )
                 settlement_rows=cursor.fetchall()
                 cursor.execute(
