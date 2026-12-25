@@ -342,3 +342,24 @@ h1,h2,p{margin-top:0}h1{font:700 27px Manrope,sans-serif;letter-spacing:-.8px;ma
 .cycle-cost-metrics>div{padding:12px;background:#101d15;border:1px solid #293d30;border-radius:8px;display:flex;flex-direction:column;gap:7px}
 .cycle-cost-metrics span{font-size:10px;color:#8da095}.cycle-cost-metrics strong{font-size:12px;color:#d9e7dc}
 @media(max-width:760px){.cycle-cost-chart-layout{grid-template-columns:1fr;gap:6px}.cycle-cost-donut-wrap{min-height:230px}.cycle-cost-donut{width:205px;height:205px}.cycle-cost-legend{padding:0 4px}.cycle-cost-metrics{grid-template-columns:1fr}.cycle-cost-total{font-size:14px}}
+
+
+/* Navegacion e indicadores de la ficha de ciclo */
+.cycle-tabs{display:flex;gap:7px;flex-wrap:wrap;margin:18px 0 14px;padding:5px;border:1px solid #26392d;border-radius:11px;background:#0a130e}
+.cycle-tab{border:1px solid transparent;background:transparent;color:#9eafa3;border-radius:8px;padding:9px 13px;font-size:12px;font-weight:700;cursor:pointer}
+.cycle-tab:hover{background:#15251a;color:#dce9df}
+.cycle-tab.active{background:#1b3826;border-color:#31583c;color:#b9e8c4}
+.cycle-overview-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0}
+.cycle-kpi{display:flex;flex-direction:column;gap:7px;padding:15px;background:#101d15;border:1px solid #293d30;border-radius:10px;min-width:0}
+.cycle-kpi span{font-size:11px;color:#94a69a}.cycle-kpi strong{font:700 19px Manrope,sans-serif;color:#e1eee4;overflow-wrap:anywhere}.cycle-kpi small{font-size:10px;line-height:1.45;color:#809287}
+.cycle-cost-filter{display:flex;justify-content:flex-end;margin:12px 0}
+.cycle-cost-filter label{display:flex;align-items:center;gap:9px;color:#9eafa3;font-size:11px}
+.cycle-cost-filter select{background:#101d15;border:1px solid #344b3a;border-radius:7px;color:#dce9df;padding:8px 10px}
+.cycle-monthly-trend{margin-top:18px;padding:15px;background:#101d15;border:1px solid #293d30;border-radius:10px}
+.cycle-monthly-trend h3{font-size:13px;color:#dce9df;margin:0 0 14px}
+.cycle-month-row{display:grid;grid-template-columns:75px minmax(80px,1fr) minmax(100px,auto);gap:12px;align-items:center;margin:10px 0}
+.cycle-month-row span{font-size:11px;color:#9eafa3}.cycle-month-row>div{height:9px;border-radius:9px;background:#26372b;overflow:hidden}
+.cycle-month-row i{height:100%;display:block;background:linear-gradient(90deg,#367b4a,#70bd7f);border-radius:9px}
+.cycle-month-row strong{font-size:11px;color:#dce9df;text-align:right}
+@media(max-width:850px){.cycle-overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.cycle-tabs{overflow-x:auto;flex-wrap:nowrap}.cycle-tab{white-space:nowrap}}
+@media(max-width:480px){.cycle-overview-grid{grid-template-columns:1fr}.cycle-month-row{grid-template-columns:55px minmax(50px,1fr)}.cycle-month-row strong{grid-column:2}}
