@@ -1247,87 +1247,112 @@ def dashboard_report(
     month: int,
     identity: dict[str, str] = Depends(current_identity),
 ) -> dict[str, Any]:
+    """Summarize operational finance records, not the separate journal ledger."""
     if not 2000 <= year <= 2200 or not 1 <= month <= 12:
         raise HTTPException(status_code=422, detail="Invalid reporting period")
-    period_month = date(year,month,1)
+    period_month = date(year, month, 1)
+    period_end = date(year, month, calendar.monthrange(year, month)[1])
+    production_categories = (
+        "Alimento", "Alevinos", "Insumos de biofloc",
+        "Energía", "Mano de obra", "Sanidad y manejo",
+    )
     try:
         with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
                     """
-                    SELECT account_nature,
-                           COALESCE(SUM(CASE WHEN account_nature='INCOME' THEN total_credit-total_debit ELSE 0 END),0)::numeric(18,2) AS income,
-                           COALESCE(SUM(CASE WHEN account_nature='COST' THEN total_debit-total_credit ELSE 0 END),0)::numeric(18,2) AS production_cost,
-                           COALESCE(SUM(CASE WHEN account_nature='EXPENSE' THEN total_debit-total_credit ELSE 0 END),0)::numeric(18,2) AS operating_expenses
-                    FROM v_monthly_account_balances
-                    WHERE business_id=%s AND period_month=%s
-                    GROUP BY account_nature
+                    SELECT
+                      COALESCE(SUM(t.amount) FILTER (
+                        WHERE t.transaction_type='INCOME' AND c.name<>'Aportes del propietario'
+                      ),0)::numeric(18,2) AS income,
+                      COALESCE(SUM(t.amount) FILTER (
+                        WHERE t.transaction_type='EXPENSE' AND c.name=ANY(%s)
+                      ),0)::numeric(18,2) AS production_cost,
+                      COALESCE(SUM(t.amount) FILTER (
+                        WHERE t.transaction_type='EXPENSE' AND NOT (c.name=ANY(%s))
+                      ),0)::numeric(18,2) AS operating_expenses,
+                      COUNT(*)::integer AS transaction_count
+                    FROM financial_transactions t
+                    JOIN financial_categories c ON c.id=t.category_id
+                    WHERE t.business_id=%s
+                      AND (t.status<>'CANCELLED' OR t.cancelled_at>%s::date)
+                      AND t.transaction_date>=%s AND t.transaction_date<=%s
                     """,
-                    (identity["business_id"],period_month),
+                    (list(production_categories), list(production_categories),
+                     identity["business_id"], period_end, period_month, period_end),
                 )
-                nature_rows = cursor.fetchall()
-                totals = {"income":Decimal("0.00"),"production_cost":Decimal("0.00"),"operating_expenses":Decimal("0.00")}
-                for row in nature_rows:
-                    totals["income"] += row["income"]
-                    totals["production_cost"] += row["production_cost"]
-                    totals["operating_expenses"] += row["operating_expenses"]
+                totals = cursor.fetchone()
                 cursor.execute(
                     """
-                    SELECT COALESCE(cash_collections,0)::numeric(18,2) AS cash_collections,
-                           COALESCE(cash_disbursements,0)::numeric(18,2) AS cash_disbursements,
-                           COALESCE(net_cash_flow,0)::numeric(18,2) AS net_cash_flow
-                    FROM v_monthly_cash_flow
-                    WHERE business_id=%s AND period_month=%s
+                    SELECT
+                      COALESCE(SUM(m.amount) FILTER (
+                        WHERE m.movement_type='INCOME' AND m.transaction_id IS NOT NULL
+                          AND COALESCE(c.name,'')<>'Aportes del propietario'
+                      ),0)::numeric(18,2) AS cash_collections,
+                      COALESCE(SUM(m.amount) FILTER (
+                        WHERE m.movement_type='INCOME' AND m.transaction_id IS NULL
+                      ),0)::numeric(18,2) AS cash_financing_inflows,
+                      COALESCE(SUM(m.amount) FILTER (
+                        WHERE m.movement_type='EXPENSE'
+                      ),0)::numeric(18,2) AS cash_disbursements,
+                      COUNT(*)::integer AS movement_count
+                    FROM simple_cash_movements m
+                    LEFT JOIN financial_transactions t
+                      ON t.id=m.transaction_id AND t.business_id=m.business_id
+                    LEFT JOIN financial_categories c ON c.id=t.category_id
+                    WHERE m.business_id=%s
+                      AND m.movement_date>=%s AND m.movement_date<=%s
+                      AND m.movement_type IN ('INCOME','EXPENSE')
                     """,
-                    (identity["business_id"],period_month),
+                    (identity["business_id"], period_month, period_end),
                 )
-                cash_flow = cursor.fetchone() or {
-                    "cash_collections":Decimal("0.00"),
-                    "cash_disbursements":Decimal("0.00"),
-                    "net_cash_flow":Decimal("0.00"),
-                }
+                cash_flow = cursor.fetchone()
                 cursor.execute(
                     """
-                    SELECT ca.id,ca.account_type,ca.name,
-                           COALESCE(SUM(CASE WHEN v.status='POSTED' THEN jl.debit-jl.credit ELSE 0 END),0)::numeric(18,2) AS balance
-                    FROM cash_accounts ca
-                    LEFT JOIN journal_lines jl ON jl.account_id=ca.ledger_account_id
-                    LEFT JOIN vouchers v ON v.id=jl.voucher_id AND v.status='POSTED'
-                    WHERE ca.business_id=%s AND ca.is_active=TRUE
-                    GROUP BY ca.id,ca.account_type,ca.name
-                    ORDER BY ca.account_type,ca.name
+                    SELECT a.account_type, a.name,
+                      (CASE WHEN a.opening_balance_configured AND a.opening_date<=%s
+                            THEN a.opening_balance ELSE 0 END
+                       + COALESCE(SUM(CASE WHEN m.movement_type='INCOME' THEN m.amount
+                                           WHEN m.movement_type='EXPENSE' THEN -m.amount ELSE 0 END),0)
+                      )::numeric(18,2) AS balance
+                    FROM simple_cash_accounts a
+                    LEFT JOIN simple_cash_movements m
+                      ON m.business_id=a.business_id AND m.cash_location=a.account_type
+                     AND m.movement_date>=a.opening_date AND m.movement_date<=%s
+                    WHERE a.business_id=%s AND a.is_active=TRUE
+                    GROUP BY a.id,a.account_type,a.name,a.opening_balance,
+                             a.opening_balance_configured,a.opening_date
+                    ORDER BY a.account_type,a.name
                     """,
-                    (identity["business_id"],),
+                    (period_end, period_end, identity["business_id"]),
                 )
                 cash_accounts = cursor.fetchall()
-                cursor.execute(
-                    """
-                    SELECT cycle_external_id,period_month,income,production_cost,
-                           operating_expenses,operating_result
-                    FROM v_cycle_monthly_results
-                    WHERE business_id=%s AND period_month=%s
-                    ORDER BY cycle_external_id
-                    """,
-                    (identity["business_id"],period_month),
-                )
-                cycle_results = cursor.fetchall()
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail="Could not calculate financial dashboard") from exc
 
-    operating_result = totals["income"]-totals["production_cost"]-totals["operating_expenses"]
-    has_activity = bool(nature_rows) or bool(cash_accounts and any(row["balance"] for row in cash_accounts))
+    operating_result = totals["income"] - totals["production_cost"] - totals["operating_expenses"]
+    net_cash_flow = (
+        cash_flow["cash_collections"] + cash_flow["cash_financing_inflows"]
+        - cash_flow["cash_disbursements"]
+    )
     return {
-        "period": {"year":year,"month":month,"date":period_month.isoformat()},
-        "has_activity":has_activity,
-        "income":str(totals["income"]),
-        "production_cost":str(totals["production_cost"]),
-        "operating_expenses":str(totals["operating_expenses"]),
-        "operating_result":str(operating_result),
-        "cash_collections":str(cash_flow["cash_collections"]),
-        "cash_disbursements":str(cash_flow["cash_disbursements"]),
-        "net_cash_flow":str(cash_flow["net_cash_flow"]),
-        "cash_accounts":[{**row,"balance":str(row["balance"])} for row in cash_accounts],
-        "cycle_results":[{**row,"income":str(row["income"]),"production_cost":str(row["production_cost"]),"operating_expenses":str(row["operating_expenses"]),"operating_result":str(row["operating_result"])} for row in cycle_results],
+        "period": {"year": year, "month": month, "date": period_month.isoformat()},
+        "has_activity": bool(totals["transaction_count"] or cash_flow["movement_count"]),
+        "income": str(totals["income"]),
+        "production_cost": str(totals["production_cost"]),
+        "operating_expenses": str(totals["operating_expenses"]),
+        "operating_result": str(operating_result),
+        "cash_collections": str(cash_flow["cash_collections"]),
+        "cash_financing_inflows": str(cash_flow["cash_financing_inflows"]),
+        "cash_disbursements": str(cash_flow["cash_disbursements"]),
+        "net_cash_flow": str(net_cash_flow),
+        "cash_accounts": [{**row, "balance": str(row["balance"])} for row in cash_accounts],
+        "biofloc_direct_costs_included": False,
+        "cost_scope_note": (
+            "Los indicadores generales usan movimientos financieros registrados en AquaConta. "
+            "Los costos directos de Biofloc se muestran en los resultados por ciclo y no se suman "
+            "a estos totales generales para evitar mezclar fuentes o duplicar costos."
+        ),
     }
 
 
