@@ -174,7 +174,7 @@ h1,h2,p{margin-top:0}h1{font:700 27px Manrope,sans-serif;letter-spacing:-.8px;ma
 .report-section-heading{display:flex;align-items:center;justify-content:space-between;margin:19px 1px 10px}
 .report-section-heading h2{font:700 13px Manrope,sans-serif;color:#d1e0d4;margin:0}
 .report-section-heading span{font-size:9px;color:#829889}
-.report-metric-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.report-metric-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
 .report-metric-grid article{display:flex;flex-direction:column;gap:9px;padding:15px;border:1px solid #293d30;background:#101d16;border-radius:9px}
 .report-metric-grid article span{font-size:9px;color:#849a8b}
 .report-metric-grid article strong{font-size:15px;color:#d7e6da;letter-spacing:-.3px}
