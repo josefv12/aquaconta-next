@@ -3602,6 +3602,8 @@ def reverse_simple_cash_movement(
                     raise HTTPException(status_code=404, detail="Movimiento de caja no encontrado")
                 if original["transaction_id"] is None or original["reversal_of_movement_id"] is not None or original["amount"] <= 0:
                     raise HTTPException(status_code=409, detail="Solo se puede revertir un cobro o pago original")
+                if request.reversal_date < original["movement_date"]:
+                    raise HTTPException(status_code=422, detail="La fecha de reversión no puede ser anterior al movimiento original")
                 cursor.execute(
                     "SELECT id FROM simple_cash_movements WHERE business_id=%s AND reversal_of_movement_id=%s",
                     (identity["business_id"], movement_id))
