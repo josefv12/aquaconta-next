@@ -2045,14 +2045,14 @@ def cycle_financial_summary(
                       SELECT SUM(m.amount)::numeric(18,2) AS settled_amount
                       FROM simple_cash_movements m
                       WHERE m.business_id=t.business_id AND m.transaction_id=t.id
-                        AND m.movement_type=t.transaction_type
+                        AND m.movement_type=t.transaction_type AND m.movement_date<=%s
                     ) payments ON TRUE
                     WHERE t.business_id=%s AND t.cycle_external_id IS NOT NULL
                       AND t.status<>'CANCELLED'
                       AND t.transaction_date<=%s
                     GROUP BY t.cycle_external_id,t.transaction_type
                     """,
-                    (identity["business_id"],date(year,month,calendar.monthrange(year,month)[1])),
+                    (identity["business_id"],date(year,month,calendar.monthrange(year,month)[1]),date(year,month,calendar.monthrange(year,month)[1])),
                 )
                 settlement_rows=cursor.fetchall()
                 cursor.execute(
