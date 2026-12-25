@@ -2021,7 +2021,9 @@ def cycle_financial_summary(
             biofloc_costs_reason="BIOFLOC_DIRECT_COST_NOT_RECORDED"
         else:
             biofloc_costs_reason=None
-        if not cost_detail or not detail_matches_total or not inventory_reconciled or not feed_cost_present or not fingerling_cost_present:
+        if not biofloc_source_costs_complete:
+            biofloc_month_reason="BIOFLOC_SOURCE_REPORTS_INCOMPLETE"
+        elif not cost_detail or not detail_matches_total or not inventory_reconciled or not feed_cost_present or not fingerling_cost_present:
             biofloc_month_reason=biofloc_costs_reason
         elif manual_month_cost_conflict:
             biofloc_month_reason="AQUACONTA_MANUAL_PRODUCTION_COST_REVIEW"
