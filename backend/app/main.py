@@ -2045,7 +2045,7 @@ def cycle_financial_summary(
                       AND t.transaction_date<=%s
                     GROUP BY t.cycle_external_id,t.transaction_type
                     """,
-                    (identity["business_id"],date(year,month,calendar.monthrange(year,month)[1]),date(year,month,calendar.monthrange(year,month)[1]),date(year,month,calendar.monthrange(year,month)[1])),
+                    (date(year,month,calendar.monthrange(year,month)[1]),identity["business_id"],date(year,month,calendar.monthrange(year,month)[1]),date(year,month,calendar.monthrange(year,month)[1])),
                 )
                 settlement_rows=cursor.fetchall()
                 cursor.execute(
