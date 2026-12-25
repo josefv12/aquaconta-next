@@ -2036,6 +2036,27 @@ def cycle_financial_summary(
                 cost_snapshots={row["source_external_id"]:row["payload"] for row in cursor.fetchall()}
                 cursor.execute(
                     """
+                    SELECT t.cycle_external_id,t.transaction_type,
+                           COALESCE(SUM(t.amount),0)::numeric(18,2) AS recognized_amount,
+                           COALESCE(SUM(COALESCE(payments.settled_amount,0)),0)::numeric(18,2) AS settled_amount,
+                           COALESCE(SUM(GREATEST(t.amount-COALESCE(payments.settled_amount,0),0)),0)::numeric(18,2) AS pending_amount
+                    FROM financial_transactions t
+                    LEFT JOIN LATERAL (
+                      SELECT SUM(m.amount)::numeric(18,2) AS settled_amount
+                      FROM simple_cash_movements m
+                      WHERE m.business_id=t.business_id AND m.transaction_id=t.id
+                        AND m.movement_type=t.transaction_type
+                    ) payments ON TRUE
+                    WHERE t.business_id=%s AND t.cycle_external_id IS NOT NULL
+                      AND t.status<>'CANCELLED'
+                      AND t.transaction_date<=%s
+                    GROUP BY t.cycle_external_id,t.transaction_type
+                    """,
+                    (identity["business_id"],date(year,month,calendar.monthrange(year,month)[1])),
+                )
+                settlement_rows=cursor.fetchall()
+                cursor.execute(
+                    """
                     SELECT a.cycle_external_id,
                            date_trunc('month',(r.payload->>'fecha')::date)::date AS period_month,
                            SUM(a.amount)::numeric(18,2) AS allocated_amount
@@ -2059,6 +2080,14 @@ def cycle_financial_summary(
     monthly_allocated_by_cycle:dict[str,Decimal]={}
     manual_production_cost_categories_by_cycle:dict[str,set[str]]={}
     manual_production_cost_categories_by_cycle_month:dict[str,set[str]]={}
+    settlement_by_cycle:dict[str,dict[str,dict[str,Decimal]]]={}
+    for settlement in settlement_rows:
+        code=settlement["cycle_external_id"]
+        settlement_by_cycle.setdefault(code,{})[settlement["transaction_type"]]={
+            "recognized":settlement["recognized_amount"],
+            "settled":settlement["settled_amount"],
+            "pending":settlement["pending_amount"],
+        }
     for allocation in allocation_rows:
         code=allocation["cycle_external_id"]
         allocated_by_cycle[code]=allocated_by_cycle.get(code,Decimal("0.00"))+allocation["allocated_amount"]
@@ -2209,9 +2238,18 @@ def cycle_financial_summary(
                 "result_unavailable_reason":None if biofloc_costs_complete else biofloc_costs_reason or "BIOFLOC_COSTS_INCOMPLETE",
                 "notes":projection["notes"],
             }
+        cycle_settlement=settlement_by_cycle.get(code,{})
+        expense_settlement=cycle_settlement.get("EXPENSE",{"recognized":Decimal("0.00"),"settled":Decimal("0.00"),"pending":Decimal("0.00")})
+        income_settlement=cycle_settlement.get("INCOME",{"recognized":Decimal("0.00"),"settled":Decimal("0.00"),"pending":Decimal("0.00")})
+        reconciliation={
+            "expenses":{"recognized":str(expense_settlement["recognized"]),"paid":str(expense_settlement["settled"]),"pending":str(expense_settlement["pending"])},
+            "income":{"recognized":str(income_settlement["recognized"]),"collected":str(income_settlement["settled"]),"receivable":str(income_settlement["pending"])},
+            "scope":"AquaConta transactions linked directly to this cycle; Biofloc source costs and shared allocations are excluded from cash settlement totals."
+        }
         result.append({
             "cycle_external_id":code,
             "lot":lot,
+            "financial_reconciliation":reconciliation,
             "accumulated":{**{key:str(value) for key,value in accumulated.items()},"allocated_shared_expenses":str(accumulated_allocated),"result_after_shared_allocations":str(accumulated["operating_result"]-accumulated_allocated),"result_complete":biofloc_costs_complete,"result_unavailable_reason":None if biofloc_costs_complete else biofloc_costs_reason or "BIOFLOC_COSTS_INCOMPLETE","unassigned_production_cost":str(unassigned_production_cost)},
             "monthly":{**{key:str(value) for key,value in monthly.items()},"allocated_shared_expenses":str(monthly_allocated),"result_after_shared_allocations":str(monthly["operating_result"]-monthly_allocated),"result_complete":biofloc_month_complete,"result_unavailable_reason":None if biofloc_month_complete else biofloc_month_reason or "BIOFLOC_COSTS_INCOMPLETE","unassigned_production_cost":str(unassigned_production_cost_month)},
             "projected":projected,
