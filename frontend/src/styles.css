@@ -300,3 +300,7 @@ h1,h2,p{margin-top:0}h1{font:700 27px Manrope,sans-serif;letter-spacing:-.8px;ma
 .trend-month small{font-size:10px;color:var(--muted,#7b8492);text-transform:capitalize}
 .trend-caption{font-size:11px;color:var(--muted,#7b8492);margin:12px 0 0}
 @media(max-width:640px){.monthly-trend{padding:14px 10px}.trend-bars{gap:3px}.trend-month small{font-size:9px}.trend-legend{justify-content:center}}
+
+
+/* Desglose visible de costos Biofloc en la lista de ciclos */
+.cycle-cost-summary{display:flex;flex-direction:column;gap:3px;min-width:145px;white-space:nowrap}.cycle-cost-summary strong{font-size:13px;color:var(--text-primary,#e8f0eb);margin-bottom:2px}.cycle-cost-summary small{font-size:11px;color:var(--text-muted,#91a49a);line-height:1.35}
