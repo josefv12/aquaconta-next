@@ -1248,7 +1248,7 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
   const visibleTransactions=salesOnly
     ? transactions.filter(t=>t.transaction_type==="INCOME"&&t.category_name==="Venta de pescado"&&Number(t.quantity_kg)>0&&Number(t.unit_price_per_kg)>0&&t.status!=="CANCELLED")
     : filter==="INCOME"
-      ? transactions.filter(t=>t.transaction_type==="INCOME"&&t.status!=="CANCELLED"&&Number(t.pending_amount)>0)
+      ? transactions.filter(t=>t.transaction_type==="INCOME"&&t.category_name!=="Aportes del propietario"&&t.status!=="CANCELLED"&&Number(t.pending_amount)>0)
       : filter==="EXPENSE"
         ? transactions.filter(t=>t.transaction_type==="EXPENSE"&&t.status!=="CANCELLED"&&Number(t.pending_amount)>0)
         : transactions;
@@ -1257,7 +1257,7 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
     {label:"Ingresos registrados",value:cop(movementRows.filter(t=>t.transaction_type==="INCOME"&&t.category_name!=="Aportes del propietario").reduce((sum,t)=>sum+Number(t.amount||0),0))},
     {label:"Aportes del propietario",value:cop(movementRows.filter(t=>t.transaction_type==="INCOME"&&t.category_name==="Aportes del propietario").reduce((sum,t)=>sum+Number(t.amount||0),0))},
     {label:"Gastos registrados",value:cop(movementRows.filter(t=>t.transaction_type==="EXPENSE").reduce((sum,t)=>sum+Number(t.amount||0),0))},
-    {label:"Por cobrar",value:cop(movementRows.filter(t=>t.transaction_type==="INCOME").reduce((sum,t)=>sum+Math.max(0,Number(t.pending_amount)),0))},
+    {label:"Por cobrar",value:cop(movementRows.filter(t=>t.transaction_type==="INCOME"&&t.category_name!=="Aportes del propietario").reduce((sum,t)=>sum+Math.max(0,Number(t.pending_amount)),0))},
     {label:"Por pagar",value:cop(movementRows.filter(t=>t.transaction_type==="EXPENSE").reduce((sum,t)=>sum+Math.max(0,Number(t.pending_amount)),0))}
   ];
   const activeSales=visibleTransactions.filter(t=>t.status!=="CANCELLED");
