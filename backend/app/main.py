@@ -3,6 +3,7 @@ from __future__ import annotations
 import calendar
 import hmac
 import logging
+import math
 import httpx
 import os
 import re
@@ -15,7 +16,7 @@ from zoneinfo import ZoneInfo
 import bcrypt
 import jwt
 import psycopg
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, model_validator
@@ -301,34 +302,109 @@ def setup_owner(request: SetupRequest) -> dict[str, Any]:
 
 
 @app.post("/api/v1/auth/login", tags=["authentication"])
-def login(request: LoginRequest) -> dict[str, Any]:
+def login(request: LoginRequest, http_request: Request) -> dict[str, Any]:
     email = validate_email(request.email)
+    client_ip = http_request.client.host if http_request.client else "unknown"
+    secret = jwt_secret().encode("utf-8")
+    email_hash = hmac.new(secret, f"login-email:{email}".encode("utf-8"), "sha256").hexdigest()
+    client_hash = hmac.new(secret, f"login-client:{client_ip}".encode("utf-8"), "sha256").hexdigest()
+    password_bytes = request.password.encode("utf-8")
+    memberships: list[dict[str, Any]] = []
+    invalid_credentials = False
+    retry_after: int | None = None
+
     try:
         with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
+                # Serialize attempts for one account so parallel requests cannot
+                # race past the threshold. The limiter is shared by all API instances.
+                cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", (email_hash,))
+                cursor.execute("DELETE FROM auth_login_attempts WHERE attempted_at < NOW() - INTERVAL '1 day'")
                 cursor.execute(
                     """
-                    SELECT u.id,u.full_name,u.email,u.password_hash,u.is_active,
-                           m.business_id,m.role,b.name AS business_name
-                    FROM app_users u
-                    JOIN business_memberships m ON m.user_id=u.id
-                    JOIN businesses b ON b.id=m.business_id
-                    WHERE lower(u.email)=%s
-                    ORDER BY CASE WHEN m.role='OWNER' THEN 0 ELSE 1 END,b.name
+                    SELECT
+                        COUNT(*) FILTER (
+                            WHERE attempted_at > NOW() - INTERVAL '15 minutes'
+                        ) AS email_failures,
+                        COUNT(*) FILTER (
+                            WHERE client_hash=%s
+                              AND attempted_at > NOW() - INTERVAL '15 minutes'
+                        ) AS client_failures,
+                        EXTRACT(EPOCH FROM (
+                            NOW() - MIN(attempted_at) FILTER (
+                                WHERE attempted_at > NOW() - INTERVAL '15 minutes'
+                            )
+                        )) AS oldest_email_age,
+                        EXTRACT(EPOCH FROM (
+                            NOW() - MIN(attempted_at) FILTER (
+                                WHERE client_hash=%s
+                                  AND attempted_at > NOW() - INTERVAL '15 minutes'
+                            )
+                        )) AS oldest_client_age
+                    FROM auth_login_attempts
+                    WHERE email_hash=%s
                     """,
-                    (email,),
+                    (client_hash, client_hash, email_hash),
                 )
-                memberships = cursor.fetchall()
+                rate = cursor.fetchone()
+                email_failures = int(rate["email_failures"] or 0)
+                client_failures = int(rate["client_failures"] or 0)
+                if email_failures >= 10 or client_failures >= 5:
+                    age = rate["oldest_email_age"] if email_failures >= 10 else rate["oldest_client_age"]
+                    retry_after = max(1, math.ceil(900 - float(age or 0)))
+                else:
+                    cursor.execute(
+                        """
+                        SELECT u.id,u.full_name,u.email,u.password_hash,u.is_active,
+                               m.business_id,m.role,b.name AS business_name
+                        FROM app_users u
+                        JOIN business_memberships m ON m.user_id=u.id
+                        JOIN businesses b ON b.id=m.business_id
+                        WHERE lower(u.email)=%s
+                        ORDER BY CASE WHEN m.role='OWNER' THEN 0 ELSE 1 END,b.name
+                        """,
+                        (email,),
+                    )
+                    memberships = cursor.fetchall()
+
+                    user = memberships[0] if memberships else None
+                    password_matches = False
+                    if user and user["password_hash"] and len(password_bytes) <= 72:
+                        password_matches = bcrypt.checkpw(
+                            password_bytes, user["password_hash"].encode("utf-8")
+                        )
+                    invalid_credentials = (
+                        not user
+                        or not user["is_active"]
+                        or not user["password_hash"]
+                        or not password_matches
+                    )
+                    if invalid_credentials:
+                        cursor.execute(
+                            """
+                            INSERT INTO auth_login_attempts(email_hash,client_hash)
+                            VALUES (%s,%s)
+                            """,
+                            (email_hash, client_hash),
+                        )
+                    else:
+                        # A successful password verification resets the account's
+                        # failed-attempt window, including attempts from other clients.
+                        cursor.execute(
+                            "DELETE FROM auth_login_attempts WHERE email_hash=%s",
+                            (email_hash,),
+                        )
     except psycopg.Error as exc:
+        logger.exception("Login authentication storage failed")
         raise HTTPException(status_code=503, detail="Could not access account records") from exc
 
-    user = memberships[0] if memberships else None
-    if (
-        not user
-        or not user["is_active"]
-        or not user["password_hash"]
-        or not bcrypt.checkpw(request.password.encode("utf-8"), user["password_hash"].encode("utf-8"))
-    ):
+    if retry_after is not None:
+        raise HTTPException(
+            status_code=429,
+            detail="Demasiados intentos de acceso. Intenta nuevamente más tarde.",
+            headers={"Retry-After": str(retry_after)},
+        )
+    if invalid_credentials:
         raise HTTPException(status_code=401, detail="Email or password is incorrect")
 
     businesses = [
@@ -345,7 +421,6 @@ def login(request: LoginRequest) -> dict[str, Any]:
         "business": {"id": str(user["business_id"]), "name": user["business_name"], "currency": "COP", "timezone": "America/Bogota"},
         "businesses": businesses,
     }
-
 
 @app.get("/api/v1/auth/me", tags=["authentication"])
 def get_me(identity: dict[str, str] = Depends(current_identity)) -> dict[str, Any]:
