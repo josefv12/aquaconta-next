@@ -24,7 +24,7 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
     repo_root = Path(__file__).resolve().parents[2]
     migration_dir = repo_root / "database" / "migrations"
     migrations = sorted(migration_dir.glob("[0-9][0-9][0-9][0-9]_*.sql"))
-    assert len(migrations) == 30, "Update this smoke test when adding a migration"
+    assert len(migrations) == 31, "Update this smoke test when adding a migration"
 
     for migration in migrations:
         subprocess.run(
@@ -40,7 +40,7 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
         ).fetchall()
         applied_versions = {row[0] for row in applied}
         assert {"0001", "0002", "0005", "0006", "0020", "0021", "0022", "0023", "0024", "0025", "0026", "0027", "0028"} <= applied_versions
-        assert applied[-1][0] == "0030"
+        assert applied[-1][0] == "0031"
 
         columns = connection.execute(
             """
@@ -51,7 +51,7 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
             """
         ).fetchall()
         column_names = {row[0] for row in columns}
-        assert {"idempotency_key", "reversal_of_movement_id"} <= column_names
+        assert {"idempotency_key", "reversal_of_movement_id", "loan_id", "loan_payment_id"} <= column_names
         source_columns = connection.execute(
             """SELECT column_name FROM information_schema.columns
                WHERE table_schema='public' AND table_name='integration_source_records'"""
