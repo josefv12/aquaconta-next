@@ -385,3 +385,9 @@ h1,h2,p{margin-top:0}h1{font:700 27px Manrope,sans-serif;letter-spacing:-.8px;ma
 .cycle-month-row strong{font-size:11px;color:#dce9df;text-align:right}
 @media(max-width:850px){.cycle-overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.cycle-tabs{overflow-x:auto;flex-wrap:nowrap}.cycle-tab{white-space:nowrap}}
 @media(max-width:480px){.cycle-overview-grid{grid-template-columns:1fr}.cycle-month-row{grid-template-columns:55px minmax(50px,1fr)}.cycle-month-row strong{grid-column:2}}
+
+.cash-opening-date-setting{display:grid;grid-template-columns:minmax(220px,320px) minmax(0,1fr);gap:16px;align-items:end;margin:16px 0 20px;padding:15px 17px;border:1px solid var(--border,#dce5dd);border-radius:12px;background:var(--surface-soft,#f7faf7)}
+.cash-opening-date-setting label{display:grid;gap:7px;font-size:12px;font-weight:650;color:var(--text,#243329)}
+.cash-opening-date-setting input{width:100%;min-height:40px;padding:8px 10px;border:1px solid var(--border,#cbd8ce);border-radius:8px;background:var(--surface,#fff);color:inherit}
+.cash-opening-date-setting p{margin:0 0 2px;color:var(--muted,#68776d);font-size:12px;line-height:1.5}
+@media(max-width:650px){.cash-opening-date-setting{grid-template-columns:1fr}}
