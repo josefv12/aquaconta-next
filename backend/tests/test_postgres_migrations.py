@@ -26,7 +26,7 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
     repo_root = Path(__file__).resolve().parents[2]
     migration_dir = repo_root / "database" / "migrations"
     migrations = sorted(migration_dir.glob("[0-9][0-9][0-9][0-9]_*.sql"))
-    assert len(migrations) == 36, "Update this smoke test when adding a migration"
+    assert len(migrations) == 37, "Update this smoke test when adding a migration"
 
     for migration in migrations:
         subprocess.run(
@@ -42,7 +42,7 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
         ).fetchall()
         applied_versions = {row[0] for row in applied}
         assert {"0001", "0002", "0005", "0006", "0020", "0021", "0022", "0023", "0024", "0025", "0026", "0027", "0028"} <= applied_versions
-        assert applied[-1][0] == "0036"
+        assert applied[-1][0] == "0037"
 
         login_limit_columns = {
             row[0]
@@ -64,7 +64,7 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
                 """
             ).fetchall()
         }
-        assert {"idx_auth_login_attempts_email_time", "idx_auth_login_attempts_email_client_time"} <= login_limit_indexes
+        assert {"idx_auth_login_attempts_email_time", "idx_auth_login_attempts_email_client_time", "idx_auth_login_attempts_time"} <= login_limit_indexes
 
         columns = connection.execute(
             """
