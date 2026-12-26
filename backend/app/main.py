@@ -3671,7 +3671,7 @@ class SimpleLoanInput(BaseModel):
 
 class SimpleLoanPaymentInput(BaseModel):
     principal_amount: Decimal = Field(default=Decimal("0"), ge=0, description="Abono a capital")
-    installment_number: int = Field(ge=1, le=360)
+    installment_number: int | None = Field(default=None, ge=1, le=360)
     interest_amount: Decimal = Field(default=Decimal("0"), ge=0, description="Intereses corrientes pagados")
     grace_interest_amount: Decimal = Field(default=Decimal("0"), ge=0, description="Intereses diferidos de gracia pagados")
     payment_date: date
@@ -4159,7 +4159,7 @@ def reverse_simple_loan_payment(
                     return {"reversal": reversal, "reversed_at": prior["reversed_at"], "replayed": True}
                 cursor.execute(
                     """SELECT id,amount,principal_amount,interest_amount,grace_interest_amount,
-                              installment_number,payment_date,cash_location,financial_transaction_id,
+                              installment_number,payment_date,created_at,cash_location,financial_transaction_id,
                               reversed_at,reversal_cash_movement_id
                        FROM simple_loan_payments WHERE id=%s AND loan_id=%s FOR UPDATE""",
                     (payment_id, loan_id),
@@ -4169,20 +4169,18 @@ def reverse_simple_loan_payment(
                     raise HTTPException(status_code=404, detail="Cuota no encontrada")
                 if payment["reversed_at"] is not None:
                     raise HTTPException(status_code=409, detail="La cuota ya fue revertida")
-                if payment["installment_number"] is None:
-                    raise HTTPException(status_code=409, detail="No se puede revertir automáticamente una cuota sin número de cuota")
                 if request.reversal_date < payment["payment_date"]:
                     raise HTTPException(status_code=422, detail="La fecha de reversión no puede ser anterior al pago")
                 cursor.execute(
                     """SELECT EXISTS(
                          SELECT 1 FROM simple_loan_payments
-                         WHERE loan_id=%s AND reversed_at IS NULL
-                           AND installment_number > %s
+                         WHERE loan_id=%s AND id<>%s AND reversed_at IS NULL
+                           AND (payment_date>%s OR (payment_date=%s AND created_at>%s))
                        ) AS has_later_payment""",
-                    (loan_id, payment["installment_number"]),
+                    (loan_id, payment_id, payment["payment_date"], payment["payment_date"], payment["created_at"]),
                 )
                 if cursor.fetchone()["has_later_payment"]:
-                    raise HTTPException(status_code=409, detail="Solo se puede revertir la última cuota vigente")
+                    raise HTTPException(status_code=409, detail="Solo se puede revertir el último pago vigente")
                 cursor.execute(
                     """SELECT id,amount,movement_type,cash_location,movement_date
                        FROM simple_cash_movements
@@ -4357,17 +4355,24 @@ def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict
                 if not expected_schedule:
                     raise HTTPException(status_code=422,detail="El préstamo no tiene cuotas pendientes")
                 next_installment=min(expected_schedule,key=lambda row:row["due_date"])
-                if request.installment_number!=next_installment["installment_number"]:
-                    raise HTTPException(status_code=422,detail="Debes registrar primero la cuota pendiente más antigua")
-                expected=next_installment
-                expected_due_date=date.fromisoformat(expected["due_date"])
-                if request.payment_date < expected_due_date:
-                    raise HTTPException(
-                        status_code=422,
-                        detail=f"La cuota seleccionada vence el {expected_due_date.isoformat()}; no se puede registrar antes de esa fecha.",
-                    )
-                if principal_amount != Decimal(expected["principal_amount"]) or interest_amount != Decimal(expected["interest_amount"]) or grace_interest_amount != Decimal(expected["grace_interest_amount"]):
-                    raise HTTPException(status_code=422,detail="Los valores no coinciden con el cronograma de la cuota seleccionada")
+                if request.installment_number is None:
+                    if principal_amount <= 0 or interest_amount != 0 or grace_interest_amount != 0:
+                        raise HTTPException(status_code=422,detail="Un abono extraordinario debe aplicarse únicamente a capital")
+                    first_due_date=date.fromisoformat(expected_schedule[0]["due_date"])
+                    if request.payment_date < first_due_date:
+                        raise HTTPException(status_code=422,detail=f"El abono extraordinario solo se permite desde el primer vencimiento ({first_due_date.isoformat()}).")
+                else:
+                    if request.installment_number!=next_installment["installment_number"]:
+                        raise HTTPException(status_code=422,detail="Debes registrar primero la cuota pendiente más antigua")
+                    expected=next_installment
+                    expected_due_date=date.fromisoformat(expected["due_date"])
+                    if request.payment_date < expected_due_date:
+                        raise HTTPException(
+                            status_code=422,
+                            detail=f"La cuota seleccionada vence el {expected_due_date.isoformat()}; no se puede registrar antes de esa fecha.",
+                        )
+                    if principal_amount != Decimal(expected["principal_amount"]) or interest_amount != Decimal(expected["interest_amount"]) or grace_interest_amount != Decimal(expected["grace_interest_amount"]):
+                        raise HTTPException(status_code=422,detail="Los valores no coinciden con el cronograma de la cuota seleccionada")
                 balance=quantized_money(loan["outstanding_balance"]-principal_amount)
                 cursor.execute("UPDATE simple_loans SET outstanding_balance=%s,grace_interest_pending=%s,status=%s WHERE id=%s",
                                (balance,quantized_money(loan["grace_interest_pending"]-grace_interest_amount),"PAID" if balance==0 and loan["grace_interest_pending"]-grace_interest_amount==0 else "ACTIVE",loan_id))
