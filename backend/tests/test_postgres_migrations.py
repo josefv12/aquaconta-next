@@ -552,6 +552,11 @@ def test_loan_payment_reversal_endpoint_round_trip_on_disposable_postgres(monkey
         assert Decimal(str(body["reversal"]["amount"])) == Decimal("-51500.00")
         assert body["reversal"]["reversal_of_movement_id"] == str(original_movement_id)
 
+        detail = client.get(f"/api/v1/finance/loans/{loan_id}")
+        assert detail.status_code == 200, detail.text
+        # The reversed installment remains in payment history, but is available again in the schedule.
+        assert [item["installment_number"] for item in detail.json()["schedule"]] == [1, 2]
+
         with psycopg.connect(TEST_DATABASE_URL) as connection:
             loan = connection.execute(
                 "SELECT outstanding_balance,grace_interest_pending,status FROM simple_loans WHERE id=%s",
