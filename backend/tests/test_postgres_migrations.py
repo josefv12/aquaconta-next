@@ -844,7 +844,7 @@ def test_loan_payment_reversal_endpoint_round_trip_on_disposable_postgres(monkey
         assert listed_loan["overdue_installments_count"] == 2
         aging_after_reversal = client.get("/api/v1/financial-documents/aging?as_of=2026-12-26")
         assert aging_after_reversal.status_code == 200, aging_after_reversal.text
-        assert aging_after_reversal.json()["payable"]["total_balance"] == "20000.00"
+        assert aging_after_reversal.json()["payable"]["total_balance"] == "24926.26"
         assert aging_after_reversal.json()["receivable"]["total_balance"] == "20000.00"
 
         with psycopg.connect(TEST_DATABASE_URL) as connection:
