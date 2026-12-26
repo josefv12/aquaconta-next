@@ -1956,8 +1956,14 @@ def cycle_financial_summary(
                     FROM expense_allocations a
                     JOIN expense_allocation_batches b ON b.id=a.batch_id
                     JOIN integration_source_records r ON r.id=b.source_record_id
+                    JOIN financial_transactions source_transaction
+                      ON source_transaction.business_id=b.business_id
+                     AND source_transaction.id::text=r.source_external_id
+                     AND source_transaction.transaction_type='EXPENSE'
                     WHERE b.business_id=%s AND b.status='POSTED'
                       AND r.source_system='AQUACONTA' AND r.source_entity='expenses'
+                      AND (source_transaction.status<>'CANCELLED' OR
+                           source_transaction.cancelled_at::date >= (%s::date + INTERVAL '1 month')::date)
                       AND date_trunc('month',(r.payload->>'fecha')::date)::date<=%s
                     GROUP BY a.cycle_external_id,date_trunc('month',(r.payload->>'fecha')::date)::date
                     """,
