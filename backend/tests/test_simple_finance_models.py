@@ -1017,5 +1017,5 @@ def test_manual_shared_expense_allocation_refreshes_live_source_before_reallocat
     assert 'transaction["amount"]' in source
     assert 'transaction["transaction_date"].isoformat()' in source
     assert "DO UPDATE SET payload=EXCLUDED.payload,synced_at=now()" in source
-    assert "transaction["status"]=='CANCELLED'" in source
+    assert 'transaction["status"]==\'CANCELLED\'' in source
 
