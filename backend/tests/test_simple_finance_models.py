@@ -1173,3 +1173,15 @@ def test_equal_shared_expense_allocation_excludes_deleted_biofloc_cycles():
 
     source = inspect.getsource(allocate_biofloc_expense_equally)
     assert "source_entity='lots' AND r.source_deleted_at IS NULL" in source
+
+
+def test_cycle_financial_summary_excludes_shared_allocations_after_source_expense_cancellation():
+    import inspect
+    from app.main import cycle_financial_summary
+
+    source = inspect.getsource(cycle_financial_summary)
+    allocation_query = source[source.index("SELECT a.cycle_external_id"):source.index("allocation_rows=cursor.fetchall()")]
+    assert "JOIN financial_transactions source_transaction" in allocation_query
+    assert "source_transaction.id::text=r.source_external_id" in allocation_query
+    assert "source_transaction.status<>'CANCELLED'" in allocation_query
+    assert "source_transaction.cancelled_at::date >= (%s::date + INTERVAL '1 month')::date" in allocation_query
