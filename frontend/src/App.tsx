@@ -6,14 +6,11 @@ import {
   BarChart3,
   BookOpen,
   ChevronDown,
-  CircleHelp,
   CreditCard,
   Fish,
   LayoutDashboard,
   Landmark,
   Menu,
-  Search,
-  Settings,
   Wallet,
   Users,
 } from "lucide-react";
@@ -1630,8 +1627,6 @@ function App() {
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <button className="nav-item"><Settings size={17} /> <span>Configuración</span></button>
-          <button className="nav-item"><CircleHelp size={17} /> <span>Centro de ayuda</span></button>
           <div className="profile">
             <div className="profile-avatar">{session.user.full_name.split(" ").slice(0,2).map(x => x[0]).join("").toUpperCase()}</div>
             <div><strong>{session.user.full_name}</strong><small>{session.user.role === "OWNER" ? "Propietario" : session.user.role}</small></div>
@@ -1645,8 +1640,6 @@ function App() {
           <button className="mobile-menu" onClick={() => setSidebarOpen(!sidebarOpen)} aria-label="Abrir menú"><Menu size={20} /></button>
           <div className="breadcrumb">AquaConta <span>/</span> <strong>{active}</strong></div>
           <div className="topbar-right">\n            <div className={`connection-status ${apiStatus}`}><span />{apiStatus === "online" ? `Conectado · ${databaseName}` : apiStatus === "loading" ? "Conectando..." : "API sin conexión"}</div>
-            <div className="search"><Search size={16} /><span>Buscar en AquaConta</span><kbd>⌘ K</kbd></div>
-            <button className="icon-button" aria-label="Actividad"><Activity size={18} /></button>
             <button className="top-avatar" onClick={logout} title="Cerrar sesión"> {session.user.full_name.split(" ").slice(0,2).map(x => x[0]).join("").toUpperCase()} </button>
           </div>
         </header>
