@@ -964,3 +964,110 @@ def test_loan_payment_reversal_endpoint_round_trip_on_disposable_postgres(monkey
         assert "último pago vigente" in earlier.json()["detail"]
     finally:
         main_module.app.dependency_overrides.pop(main_module.current_identity, None)
+
+
+def test_cancelling_shared_expense_reverses_allocation_and_preserves_history(monkeypatch):
+    """Cancelling an unpaid shared expense reverses, but never deletes, its posted allocation."""
+    from fastapi.testclient import TestClient
+    from app import main as main_module
+
+    business_id = None
+    user_id = None
+    transaction_id = None
+    batch_id = None
+    with psycopg.connect(TEST_DATABASE_URL) as connection:
+        user_id = connection.execute(
+            """
+            INSERT INTO app_users(external_auth_id,email,full_name)
+            VALUES ('shared-expense-reversal-' || gen_random_uuid()::text,
+                    'shared-expense-reversal-' || gen_random_uuid()::text || '@example.test',
+                    'Shared expense reversal test')
+            RETURNING id
+            """
+        ).fetchone()[0]
+        business_id = connection.execute(
+            "INSERT INTO businesses(name) VALUES ('Shared expense reversal integration') RETURNING id"
+        ).fetchone()[0]
+        connection.execute(
+            "INSERT INTO business_memberships(business_id,user_id,role) VALUES (%s,%s,'OWNER')",
+            (business_id,user_id),
+        )
+        category_id = connection.execute(
+            """
+            INSERT INTO financial_categories(business_id,name,category_type)
+            VALUES (%s,'Shared expense test','EXPENSE') RETURNING id
+            """,
+            (business_id,),
+        ).fetchone()[0]
+        transaction_id = connection.execute(
+            """
+            INSERT INTO financial_transactions(
+                business_id,category_id,transaction_type,description,amount,transaction_date,is_shared_expense
+            ) VALUES (%s,%s,'EXPENSE','Shared expense to cancel',1000,'2026-12-20',TRUE)
+            RETURNING id
+            """,
+            (business_id,category_id),
+        ).fetchone()[0]
+        source_id = connection.execute(
+            """
+            INSERT INTO integration_source_records(
+                business_id,source_system,source_entity,source_external_id,payload
+            ) VALUES (%s,'AQUACONTA','expenses',%s,
+                      '{"fecha":"2026-12-20","descripcion":"Shared expense to cancel","valor":"1000.00"}'::jsonb)
+            RETURNING id
+            """,
+            (business_id,str(transaction_id)),
+        ).fetchone()[0]
+        batch_id = connection.execute(
+            """
+            INSERT INTO expense_allocation_batches(
+                business_id,source_record_id,total_amount,method,cycle_count,status,created_by
+            ) VALUES (%s,%s,1000,'EQUAL',1,'DRAFT',%s) RETURNING id
+            """,
+            (business_id,source_id,user_id),
+        ).fetchone()[0]
+        connection.execute(
+            """
+            INSERT INTO expense_allocations(batch_id,cycle_external_id,amount,percentage)
+            VALUES (%s,'LT-TEST-0001',1000,100)
+            """,
+            (batch_id,),
+        )
+        connection.execute(
+            "UPDATE expense_allocation_batches SET status='POSTED' WHERE id=%s",
+            (batch_id,),
+        )
+
+    identity = {"user_id":str(user_id),"business_id":str(business_id),"role":"OWNER"}
+    monkeypatch.setattr(main_module,"database_url",lambda:TEST_DATABASE_URL)
+    main_module.app.dependency_overrides[main_module.current_identity]=lambda:identity
+    client=TestClient(main_module.app)
+    try:
+        response=client.post(f"/api/v1/finance/transactions/{transaction_id}/cancel")
+        assert response.status_code==200,response.text
+        assert response.json()["status"]=="CANCELLED"
+        assert response.json()["reversed_allocation_batches"]==[str(batch_id)]
+        with psycopg.connect(TEST_DATABASE_URL) as connection:
+            transaction=connection.execute(
+                "SELECT status,cancelled_at FROM financial_transactions WHERE id=%s",
+                (transaction_id,),
+            ).fetchone()
+            batch=connection.execute(
+                "SELECT status,total_amount,cycle_count FROM expense_allocation_batches WHERE id=%s",
+                (batch_id,),
+            ).fetchone()
+            allocation=connection.execute(
+                "SELECT cycle_external_id,amount,percentage FROM expense_allocations WHERE batch_id=%s",
+                (batch_id,),
+            ).fetchone()
+            assert transaction[0]=="CANCELLED" and transaction[1] is not None
+            assert tuple(batch)==("REVERSED",Decimal("1000.00"),1)
+            assert tuple(allocation)==("LT-TEST-0001",Decimal("1000.00"),Decimal("100.000000"))
+        replay=client.post(f"/api/v1/finance/transactions/{transaction_id}/cancel")
+        assert replay.status_code==200,replay.text
+        assert replay.json()["already_cancelled"] is True
+    finally:
+        main_module.app.dependency_overrides.pop(main_module.current_identity,None)
+        with psycopg.connect(TEST_DATABASE_URL) as connection:
+            connection.execute("DELETE FROM businesses WHERE id=%s",(business_id,))
+            connection.execute("DELETE FROM app_users WHERE id=%s",(user_id,))
