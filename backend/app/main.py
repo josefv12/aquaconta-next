@@ -4493,7 +4493,7 @@ def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
                 cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(uuid4())))
-                cursor.execute("SELECT id,outstanding_balance,status,description,grace_interest_pending,installments_count,grace_period_months,start_date,annual_interest_rate FROM simple_loans WHERE id=%s AND business_id=%s FOR UPDATE",
+                cursor.execute("SELECT id,lender_name,outstanding_balance,status,description,grace_interest_pending,installments_count,grace_period_months,start_date,annual_interest_rate FROM simple_loans WHERE id=%s AND business_id=%s FOR UPDATE",
                                (loan_id,identity["business_id"]))
                 loan=cursor.fetchone()
                 if not loan: raise HTTPException(status_code=404,detail="Préstamo no encontrado")
@@ -4539,6 +4539,8 @@ def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict
                 },paid_installments)
                 if not expected_schedule:
                     raise HTTPException(status_code=422,detail="El préstamo no tiene cuotas pendientes")
+                # Backfill the current unpaid schedule for loans created before accrual tracking.
+                sync_simple_loan_interest_accruals(cursor,identity["business_id"],loan,expected_schedule)
                 next_installment=min(expected_schedule,key=lambda row:row["due_date"])
                 if request.installment_number is None:
                     if principal_amount <= 0 or interest_amount != 0 or grace_interest_amount != 0:
