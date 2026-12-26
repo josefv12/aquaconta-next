@@ -574,12 +574,76 @@ def test_loan_payment_reversal_endpoint_round_trip_on_disposable_postgres(monkey
                 """,
                 (business_id, contribution_category_id),
             )
+            income_category_id = connection.execute(
+                """
+                INSERT INTO financial_categories(business_id,name,category_type)
+                VALUES (%s,'Otros ingresos','INCOME') RETURNING id
+                """,
+                (business_id,),
+            ).fetchone()[0]
+            expense_category_id = connection.execute(
+                """
+                INSERT INTO financial_categories(business_id,name,category_type)
+                VALUES (%s,'Mano de obra','EXPENSE') RETURNING id
+                """,
+                (business_id,),
+            ).fetchone()[0]
+            sales_category_id = connection.execute(
+                """
+                INSERT INTO financial_categories(business_id,name,category_type)
+                VALUES (%s,'Venta de pescado','INCOME') RETURNING id
+                """,
+                (business_id,),
+            ).fetchone()[0]
+            income_transaction_id = connection.execute(
+                """
+                INSERT INTO financial_transactions(
+                    business_id,category_id,transaction_type,description,amount,transaction_date,
+                    status,paid_amount
+                ) VALUES (%s,%s,'INCOME','Other income test',30000,'2026-12-12','PARTIAL',10000)
+                RETURNING id
+                """,
+                (business_id,income_category_id),
+            ).fetchone()[0]
+            expense_transaction_id = connection.execute(
+                """
+                INSERT INTO financial_transactions(
+                    business_id,category_id,transaction_type,description,amount,transaction_date,
+                    status,paid_amount
+                ) VALUES (%s,%s,'EXPENSE','Labor test',30000,'2026-12-12','PARTIAL',10000)
+                RETURNING id
+                """,
+                (business_id,expense_category_id),
+            ).fetchone()[0]
+            connection.execute(
+                """
+                INSERT INTO simple_cash_movements(
+                    business_id,transaction_id,movement_type,cash_location,amount,movement_date,description
+                ) VALUES (%s,%s,'INCOME','BANK',10000,'2026-12-12','Other income settlement'),
+                       (%s,%s,'EXPENSE','BANK',10000,'2026-12-12','Labor settlement')
+                """,
+                (business_id,income_transaction_id,business_id,expense_transaction_id),
+            )
         cash_summary = client.get("/api/v1/finance/summary?month=2026-12")
         assert cash_summary.status_code == 200, cash_summary.text
         cash_summary_data = cash_summary.json()["summary"]
-        assert cash_summary_data["cash_collections"] == "0.00"
+        assert cash_summary_data["cash_collections"] == "10000.00"
         assert cash_summary_data["cash_owner_contributions"] == "2000.00"
+        assert cash_summary_data["receivable"] == "20000.00"
+        assert cash_summary_data["payable"] == "20000.00"
         assert cash_summary_data["net_cash_flow"] == "-49500.00"
+
+        receivables = client.get("/api/v1/finance/transactions?transaction_type=INCOME&open_only=true&exclude_owner_contributions=true")
+        assert receivables.status_code == 200, receivables.text
+        assert [row["category_name"] for row in receivables.json()["transactions"]] == ["Otros ingresos"]
+        assert receivables.json()["transactions"][0]["pending_amount"] == "20000.00"
+        payables = client.get("/api/v1/finance/transactions?transaction_type=EXPENSE&open_only=true")
+        assert payables.status_code == 200, payables.text
+        assert [row["category_name"] for row in payables.json()["transactions"]] == ["Mano de obra"]
+        assert payables.json()["transactions"][0]["pending_amount"] == "20000.00"
+        sales = client.get("/api/v1/finance/transactions?transaction_type=INCOME&category_name=Venta%20de%20pescado")
+        assert sales.status_code == 200, sales.text
+        assert sales.json()["transactions"] == []
 
         # Loan-interest payments are linked through simple_loan_payments, not transaction_id.
         # They must not appear as unpaid in the payable aging report.
