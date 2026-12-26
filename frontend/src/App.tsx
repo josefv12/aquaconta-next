@@ -286,13 +286,20 @@ function BioflocCyclesPage({token}:{token:string}){
         fetch(import.meta.env.VITE_API_URL+"/api/v1/cycles/financial-summary?year="+year+"&month="+month,{headers}),
         fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/inventory",{headers})
       ]);
-      if(!cycleRes.ok||!statusRes.ok||!financeRes.ok||!inventoryRes.ok)throw new Error("No fue posible consultar la integración de Biofloc.");
-      const [cycleData,statusData,financeData,inventoryData]=await Promise.all([cycleRes.json(),statusRes.json(),financeRes.json(),inventoryRes.json()]);
+      if(!cycleRes.ok)throw new Error("No fue posible consultar los ciclos de Biofloc (HTTP "+cycleRes.status+").");
+      if(!statusRes.ok)throw new Error("No fue posible consultar el estado de la integración (HTTP "+statusRes.status+").");
+      if(!inventoryRes.ok)throw new Error("No fue posible consultar el inventario espejo de Biofloc (HTTP "+inventoryRes.status+").");
+      const [cycleData,statusData,inventoryData]=await Promise.all([cycleRes.json(),statusRes.json(),inventoryRes.json()]);
+      // Financial summaries are an additional AquaConta view, not a prerequisite
+      // for reading the Biofloc operational snapshot. Keep cycles and inventory
+      // available if this independent report is temporarily unavailable.
+      const financeData=financeRes.ok?await financeRes.json():{cycles:[]};
       setInventory(inventoryData.items??[]);setInventorySyncAt(inventoryData.last_successful_sync??null);
       const financeMap:Record<string,CycleFinancialView>={};
-      for(const item of financeData.cycles as CycleFinancialView[])financeMap[item.cycle_external_id]=item;
+      for(const item of (financeData.cycles??[]) as CycleFinancialView[])financeMap[item.cycle_external_id]=item;
       const nextCycles=(cycleData.cycles as BioflocCycle[]).map(item=>({...item,finance:financeMap[item.lot.codigo]}));
       setCycles(nextCycles);setRuns(statusData.runs);setEntities(statusData.entities);setUnassignedCosts(cycleData.unassigned_production_costs??[]);
+      if(!financeRes.ok)setNotice("Biofloc e inventario cargados. El resumen financiero por ciclo no está disponible temporalmente (HTTP "+financeRes.status+"); los importes financieros pueden aparecer incompletos.");
       if(selectedCode&&!nextCycles.some(c=>c.lot.codigo===selectedCode)){setSelectedCode("");setProjectionOpen(false);}
 
 
