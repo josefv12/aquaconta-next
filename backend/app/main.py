@@ -2383,7 +2383,7 @@ def allocate_biofloc_expense_equally(
                     SELECT r.source_external_id,r.payload
                     FROM integration_source_records r
                     WHERE r.business_id=%s AND r.source_system='BIOFLOC_ERP'
-                      AND r.source_entity='lots'
+                      AND r.source_entity='lots' AND r.source_deleted_at IS NULL
                     """,
                     (identity["business_id"],),
                 )
