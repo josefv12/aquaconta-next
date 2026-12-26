@@ -431,3 +431,175 @@ def test_postgres_signed_loan_reversal_restores_cash_and_rejects_duplicates():
                     """,
                     (business_id, original_id),
                 )
+
+
+def test_loan_payment_reversal_endpoint_round_trip_on_disposable_postgres(monkeypatch):
+    """Exercise the real FastAPI route and its transaction against CI's disposable PostgreSQL."""
+    from fastapi.testclient import TestClient
+    from app import main as main_module
+
+    business_id = None
+    user_id = None
+    loan_id = None
+    payment_id = None
+    transaction_id = None
+    original_movement_id = None
+    with psycopg.connect(TEST_DATABASE_URL) as connection:
+        user_id = connection.execute(
+            """
+            INSERT INTO app_users(external_auth_id,email,full_name)
+            VALUES ('loan-reversal-integration-' || gen_random_uuid()::text,
+                    'loan-reversal-' || gen_random_uuid()::text || '@example.test',
+                    'Integration test')
+            RETURNING id
+            """
+        ).fetchone()[0]
+        business_id = connection.execute(
+            "INSERT INTO businesses(name) VALUES ('Loan reversal route integration') RETURNING id"
+        ).fetchone()[0]
+        connection.execute(
+            "INSERT INTO business_memberships(business_id,user_id,role) VALUES (%s,%s,'OWNER')",
+            (business_id, user_id),
+        )
+        category_id = connection.execute(
+            """
+            INSERT INTO financial_categories(business_id,name,category_type)
+            VALUES (%s,'Loan interest integration','EXPENSE') RETURNING id
+            """,
+            (business_id,),
+        ).fetchone()[0]
+        loan_id = connection.execute(
+            """
+            INSERT INTO simple_loans(
+                business_id,lender_name,description,principal_amount,annual_interest_rate,
+                start_date,installments_count,has_grace_period,grace_period_months,
+                first_payment_date,grace_interest_pending,outstanding_balance,status
+            ) VALUES (%s,'Test lender','Route reversal test',100000,26,'2026-10-01',
+                      2,TRUE,1,'2026-12-01',500,50000,'ACTIVE')
+            RETURNING id
+            """,
+            (business_id,),
+        ).fetchone()[0]
+        transaction_id = connection.execute(
+            """
+            INSERT INTO financial_transactions(
+                business_id,category_id,transaction_type,description,amount,transaction_date,
+                status,paid_amount
+            ) VALUES (%s,%s,'EXPENSE','Intereses del préstamo: Route reversal test',
+                      1500,'2026-12-20','PAID',1500)
+            RETURNING id
+            """,
+            (business_id, category_id),
+        ).fetchone()[0]
+        payment_id = connection.execute(
+            """
+            INSERT INTO simple_loan_payments(
+                loan_id,amount,principal_amount,interest_amount,grace_interest_amount,
+                installment_number,payment_date,cash_location,description,financial_transaction_id
+            ) VALUES (%s,51500,50000,1000,500,2,'2026-12-20','BANK',
+                      'Integration test installment',%s)
+            RETURNING id
+            """,
+            (loan_id, transaction_id),
+        ).fetchone()[0]
+        original_movement_id = connection.execute(
+            """
+            INSERT INTO simple_cash_movements(
+                business_id,loan_payment_id,movement_type,cash_location,amount,
+                movement_date,description
+            ) VALUES (%s,%s,'EXPENSE','BANK',51500,'2026-12-20','Original installment')
+            RETURNING id
+            """,
+            (business_id, payment_id),
+        ).fetchone()[0]
+
+    identity = {
+        "user_id": str(user_id),
+        "business_id": str(business_id),
+        "role": "OWNER",
+    }
+    monkeypatch.setattr(main_module, "database_url", lambda: TEST_DATABASE_URL)
+    main_module.app.dependency_overrides[main_module.current_identity] = lambda: identity
+    client = TestClient(main_module.app)
+    payload = {
+        "idempotency_key": "f5d8fcb4-ae0d-4f35-91a5-0d7d4d5b6a11",
+        "reversal_date": "2026-12-26",
+        "reason": "Prueba integral aislada",
+    }
+    try:
+        response = client.post(
+            f"/api/v1/finance/loans/{loan_id}/payments/{payment_id}/reverse",
+            json=payload,
+        )
+        assert response.status_code == 201, response.text
+        body = response.json()
+        assert body["replayed"] is False
+        assert body["outstanding_balance"] == "100000.00"
+        assert body["grace_interest_pending"] == "1000.00"
+        assert body["status"] == "ACTIVE"
+        assert body["reversal"]["amount"] == "-51500.00"
+        assert body["reversal"]["reversal_of_movement_id"] == str(original_movement_id)
+
+        with psycopg.connect(TEST_DATABASE_URL) as connection:
+            loan = connection.execute(
+                "SELECT outstanding_balance,grace_interest_pending,status FROM simple_loans WHERE id=%s",
+                (loan_id,),
+            ).fetchone()
+            payment = connection.execute(
+                """SELECT reversed_at,reversed_by,reversal_reason,reversal_cash_movement_id
+                   FROM simple_loan_payments WHERE id=%s""",
+                (payment_id,),
+            ).fetchone()
+            transaction = connection.execute(
+                """SELECT status,paid_amount,cancelled_at,cancelled_by
+                   FROM financial_transactions WHERE id=%s""",
+                (transaction_id,),
+            ).fetchone()
+            movements = connection.execute(
+                """SELECT movement_type,amount,reversal_of_movement_id
+                   FROM simple_cash_movements WHERE business_id=%s AND loan_payment_id=%s
+                      OR business_id=%s AND reversal_of_movement_id=%s
+                   ORDER BY created_at,id""",
+                (business_id, payment_id, business_id, original_movement_id),
+            ).fetchall()
+            assert tuple(loan) == (Decimal("100000.00"), Decimal("1000.00"), "ACTIVE")
+            assert payment[0] is not None
+            assert payment[1] == user_id
+            assert payment[2] == "Prueba integral aislada"
+            assert payment[3] == body["reversal"]["id"]
+            assert tuple(transaction[:2]) == ("CANCELLED", Decimal("0.00"))
+            assert transaction[2] is not None and transaction[3] == user_id
+            assert len(movements) == 2
+            assert sum((row[1] if row[0] == "INCOME" else -row[1] for row in movements), Decimal("0")) == 0
+
+        replay = client.post(
+            f"/api/v1/finance/loans/{loan_id}/payments/{payment_id}/reverse",
+            json=payload,
+        )
+        assert replay.status_code == 201, replay.text
+        assert replay.json()["replayed"] is True
+
+        earlier_payment_id = None
+        with psycopg.connect(TEST_DATABASE_URL) as connection:
+            earlier_payment_id = connection.execute(
+                """
+                INSERT INTO simple_loan_payments(
+                    loan_id,amount,principal_amount,interest_amount,grace_interest_amount,
+                    installment_number,payment_date,cash_location,description
+                ) VALUES (%s,100,100,0,0,1,'2026-11-20','BANK','Earlier test installment')
+                RETURNING id
+                """,
+                (loan_id,),
+            ).fetchone()[0]
+        earlier = client.post(
+            f"/api/v1/finance/loans/{loan_id}/payments/{earlier_payment_id}/reverse",
+            json={
+                "idempotency_key": "3f4a18c1-cb5a-4a37-bf2f-99c73e7b55e2",
+                "reversal_date": "2026-12-26",
+                "reason": "Intento de revertir cuota anterior",
+            },
+        )
+        assert earlier.status_code == 409
+        assert "última cuota vigente" in earlier.json()["detail"]
+    finally:
+        main_module.app.dependency_overrides.pop(main_module.current_identity, None)
