@@ -1224,3 +1224,24 @@ def test_cycle_financial_summary_excludes_shared_allocations_after_source_expens
     assert "source_transaction.status<>'CANCELLED'" in allocation_query
     assert "b.status='REVERSED'" in allocation_query
     assert "source_transaction.cancelled_at::date >= (date_trunc('month',(r.payload->>'fecha')::date)::date + INTERVAL '1 month')::date" in allocation_query
+
+def test_loan_payment_requests_are_idempotent_and_protect_extra_principal_retries():
+    import inspect
+    from app.main import SimpleLoanPaymentInput, pay_simple_loan
+
+    key = uuid4()
+    payment = SimpleLoanPaymentInput(
+        idempotency_key=key,
+        principal_amount=Decimal("25000.00"),
+        installment_number=None,
+        payment_date=date(2026, 12, 26),
+        cash_location="BANK",
+    )
+    assert payment.idempotency_key == key
+
+    source = inspect.getsource(pay_simple_loan)
+    assert "pg_advisory_xact_lock(hashtext(%s))" in source
+    assert "WHERE loan_id=%s AND idempotency_key=%s" in source
+    assert "request.idempotency_key,total_amount" in source
+    assert '"replayed": True' in source
+
