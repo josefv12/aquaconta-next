@@ -3544,9 +3544,11 @@ def simple_finance_summary(
                          AND (status<>'CANCELLED' OR (%s::date IS NOT NULL AND cancelled_at::date>%s::date))
                          AND (%s::date IS NULL OR transaction_date<=%s::date)
                          AND (%s::date IS NULL OR date_trunc('month',transaction_date)::date=%s::date)
+                         AND (simple_loan_id IS NULL OR %s::date IS NOT NULL OR %s::date IS NOT NULL
+                              OR transaction_date<=CURRENT_DATE)
                          AND (%s::text IS NULL OR cycle_external_id=%s)""",
                     (as_of,as_of,as_of,as_of,as_of,as_of,identity["business_id"],as_of,as_of,as_of,as_of,
-                     month_start,month_start,cycle_external_id,cycle_external_id),
+                     month_start,month_start,as_of,month_start,cycle_external_id,cycle_external_id),
                 )
                 totals = cursor.fetchone()
                 cursor.execute(
