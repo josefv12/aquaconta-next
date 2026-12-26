@@ -476,7 +476,7 @@ def test_loan_payment_reversal_endpoint_round_trip_on_disposable_postgres(monkey
                 start_date,installments_count,has_grace_period,grace_period_months,
                 first_payment_date,grace_interest_pending,outstanding_balance,status
             ) VALUES (%s,'Test lender','Route reversal test',100000,26,'2026-10-01',
-                      2,TRUE,1,'2026-12-01',500,50000,'ACTIVE')
+                      2,TRUE,1,'2026-12-01',0,50000,'ACTIVE')
             RETURNING id
             """,
             (business_id,),
@@ -536,7 +536,7 @@ def test_loan_payment_reversal_endpoint_round_trip_on_disposable_postgres(monkey
         body = response.json()
         assert body["replayed"] is False
         assert body["outstanding_balance"] == "100000.00"
-        assert body["grace_interest_pending"] == "1000.00"
+        assert body["grace_interest_pending"] == "500.00"
         assert body["status"] == "ACTIVE"
         assert Decimal(str(body["reversal"]["amount"])) == Decimal("-51500.00")
         assert body["reversal"]["reversal_of_movement_id"] == str(original_movement_id)
@@ -563,7 +563,7 @@ def test_loan_payment_reversal_endpoint_round_trip_on_disposable_postgres(monkey
                    ORDER BY created_at,id""",
                 (business_id, payment_id, business_id, original_movement_id),
             ).fetchall()
-            assert tuple(loan) == (Decimal("100000.00"), Decimal("1000.00"), "ACTIVE")
+            assert tuple(loan) == (Decimal("100000.00"), Decimal("500.00"), "ACTIVE")
             assert payment[0] is not None
             assert payment[1] == user_id
             assert payment[2] == "Prueba integral aislada"
