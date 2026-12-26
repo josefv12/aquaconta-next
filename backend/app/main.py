@@ -4104,6 +4104,66 @@ def build_loan_schedule(
     return scheduled
 
 
+def sync_simple_loan_interest_accruals(
+    cursor: Any,
+    business_id: UUID,
+    loan: dict[str, Any],
+    schedule: list[dict[str, Any]],
+) -> None:
+    """Keep one accrued interest payable per unpaid installment; never touch paid history."""
+    cursor.execute(
+        """SELECT id FROM financial_categories
+           WHERE business_id=%s AND name='Intereses y financiación'
+             AND category_type='EXPENSE' AND is_active=TRUE LIMIT 1""",
+        (business_id,),
+    )
+    category = cursor.fetchone()
+    if not category:
+        cursor.execute(
+            """INSERT INTO financial_categories(business_id,name,category_type,is_default)
+               VALUES (%s,'Intereses y financiación','EXPENSE',TRUE) RETURNING id""",
+            (business_id,),
+        )
+        category = cursor.fetchone()
+
+    scheduled_numbers: set[int] = set()
+    for item in schedule:
+        number = int(item["installment_number"])
+        interest = quantized_money(
+            Decimal(str(item["interest_amount"])) + Decimal(str(item["grace_interest_amount"]))
+        )
+        if interest <= 0:
+            continue
+        scheduled_numbers.add(number)
+        due_date = date.fromisoformat(item["due_date"])
+        cursor.execute(
+            """INSERT INTO financial_transactions(
+                 business_id,category_id,transaction_type,description,amount,transaction_date,due_date,
+                 third_party_name,status,paid_amount,simple_loan_id,simple_loan_installment_number
+               )
+               VALUES (%s,%s,'EXPENSE',%s,%s,%s,%s,%s,'PENDING',0,%s,%s)
+               ON CONFLICT (simple_loan_id,simple_loan_installment_number)
+                 WHERE simple_loan_id IS NOT NULL
+               DO UPDATE SET category_id=EXCLUDED.category_id,description=EXCLUDED.description,
+                 amount=EXCLUDED.amount,transaction_date=EXCLUDED.transaction_date,due_date=EXCLUDED.due_date,
+                 third_party_name=EXCLUDED.third_party_name,status='PENDING',paid_amount=0,
+                 cancelled_at=NULL,cancelled_by=NULL,updated_at=now()
+               WHERE financial_transactions.status IN ('PENDING','CANCELLED')
+               """,
+            (business_id,category["id"],"Intereses del préstamo: "+loan["description"],interest,
+             due_date,due_date,loan.get("lender_name"),loan["id"],number),
+        )
+
+    cursor.execute(
+        """UPDATE financial_transactions
+           SET status='CANCELLED',paid_amount=0,cancelled_at=now(),updated_at=now()
+           WHERE business_id=%s AND simple_loan_id=%s
+             AND status='PENDING'
+             AND NOT (simple_loan_installment_number = ANY(%s))""",
+        (business_id,loan["id"],list(scheduled_numbers)),
+    )
+
+
 @app.get("/api/v1/finance/loans", tags=["simple-finance"])
 def list_simple_loans(identity: dict[str,str] = Depends(current_identity)) -> dict[str,Any]:
     try:
@@ -4177,6 +4237,8 @@ def create_simple_loan(request: SimpleLoanInput,identity: dict[str,str] = Depend
                      first_payment_date,grace_interest,quantized_money(request.principal_amount)),
                 )
                 row=cursor.fetchone()
+                initial_schedule=build_loan_schedule(row)
+                sync_simple_loan_interest_accruals(cursor,identity["business_id"],row,initial_schedule)
                 cursor.execute(
                     """INSERT INTO simple_cash_movements(
                          business_id,loan_id,movement_type,cash_location,amount,movement_date,description)
@@ -4305,10 +4367,10 @@ def reverse_simple_loan_payment(
                         raise HTTPException(status_code=409, detail="La transacción de intereses cambió y no admite una reversión automática")
                     cursor.execute(
                         """UPDATE financial_transactions
-                           SET status='CANCELLED',paid_amount=0,cancelled_at=now(),
-                               cancelled_by=%s,updated_at=now()
+                           SET status='PENDING',paid_amount=0,cancelled_at=NULL,
+                               cancelled_by=NULL,updated_at=now()
                            WHERE id=%s AND business_id=%s""",
-                        (identity["user_id"], payment["financial_transaction_id"], identity["business_id"]),
+                        (payment["financial_transaction_id"], identity["business_id"]),
                     )
                 elif interest_total > 0:
                     raise HTTPException(status_code=409, detail="La cuota tiene intereses sin una transacción financiera vinculada")
@@ -4334,6 +4396,23 @@ def reverse_simple_loan_payment(
                        SET reversed_at=now(),reversed_by=%s,reversal_reason=%s,reversal_cash_movement_id=%s
                        WHERE id=%s AND loan_id=%s""",
                     (identity["user_id"], reason, reversal["id"], payment_id, loan_id),
+                )
+                cursor.execute(
+                    """SELECT id,lender_name,description,annual_interest_rate,start_date,installments_count,
+                              grace_period_months,grace_interest_pending,outstanding_balance
+                       FROM simple_loans WHERE id=%s AND business_id=%s""",
+                    (loan_id,identity["business_id"]),
+                )
+                restored_loan=cursor.fetchone()
+                cursor.execute(
+                    """SELECT installment_number FROM simple_loan_payments
+                       WHERE loan_id=%s AND installment_number IS NOT NULL AND reversed_at IS NULL""",
+                    (loan_id,),
+                )
+                restored_paid={int(row["installment_number"]) for row in cursor.fetchall()}
+                sync_simple_loan_interest_accruals(
+                    cursor,identity["business_id"],restored_loan,
+                    build_loan_schedule(restored_loan,restored_paid),
                 )
     except HTTPException:
         raise
@@ -4491,35 +4570,31 @@ def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict
                      request.description or "Pago de préstamo"),
                 )
                 loan_payment_id=cursor.fetchone()["id"]
-                if interest_amount + grace_interest_amount > 0:
+                interest_transaction_id = None
+                interest_total = quantized_money(interest_amount + grace_interest_amount)
+                if request.installment_number is not None and interest_total > 0:
                     cursor.execute(
-                        """SELECT id FROM financial_categories
-                           WHERE business_id=%s AND name='Intereses y financiación' AND category_type='EXPENSE' AND is_active=TRUE
-                           LIMIT 1""",
-                        (identity["business_id"],),
+                        """SELECT id,amount,status,paid_amount FROM financial_transactions
+                           WHERE business_id=%s AND simple_loan_id=%s
+                             AND simple_loan_installment_number=%s FOR UPDATE""",
+                        (identity["business_id"],loan_id,request.installment_number),
                     )
-                    interest_category = cursor.fetchone()
-                    if not interest_category:
-                        cursor.execute(
-                            """INSERT INTO financial_categories(business_id,name,category_type,is_default)
-                               VALUES (%s,'Intereses y financiación','EXPENSE',TRUE) RETURNING id""",
-                            (identity["business_id"],),
-                        )
-                        interest_category = cursor.fetchone()
+                    accrual = cursor.fetchone()
+                    if not accrual or accrual["amount"] != interest_total or accrual["status"] not in ("PENDING","PARTIAL"):
+                        raise HTTPException(status_code=409,detail="La obligación de intereses de esta cuota no coincide con el cronograma")
                     cursor.execute(
-                        """INSERT INTO financial_transactions(
-                             business_id,category_id,transaction_type,description,amount,transaction_date,
-                             status,paid_amount,third_party_name)
-                           VALUES (%s,%s,'EXPENSE',%s,%s,%s,'PAID',%s,%s)
-                           RETURNING id""",
-                        (identity["business_id"],interest_category["id"],"Intereses del préstamo: "+loan["description"],
-                         quantized_money(interest_amount+grace_interest_amount),request.payment_date,quantized_money(interest_amount+grace_interest_amount),None),
+                        """UPDATE financial_transactions
+                           SET status='PAID',paid_amount=amount,updated_at=now()
+                           WHERE id=%s""",
+                        (accrual["id"],),
                     )
-                    interest_transaction_id=cursor.fetchone()["id"]
+                    interest_transaction_id = accrual["id"]
                     cursor.execute(
                         "UPDATE simple_loan_payments SET financial_transaction_id=%s WHERE id=%s",
                         (interest_transaction_id,loan_payment_id),
                     )
+                elif request.installment_number is None and interest_total > 0:
+                    raise HTTPException(status_code=422,detail="Un abono extraordinario no puede pagar intereses")
                 total_cash_outflow = total_amount
                 cursor.execute(
                     """INSERT INTO simple_cash_movements(
@@ -4528,6 +4603,21 @@ def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict
                     (identity["business_id"],loan_payment_id,request.cash_location,total_cash_outflow,
                      request.payment_date,request.description or "Pago de préstamo (capital e intereses)"),
                 )
+                cursor.execute(
+                    """SELECT id,lender_name,description,annual_interest_rate,start_date,installments_count,
+                              grace_period_months,grace_interest_pending,outstanding_balance
+                       FROM simple_loans WHERE id=%s AND business_id=%s""",
+                    (loan_id,identity["business_id"]),
+                )
+                updated_loan=cursor.fetchone()
+                cursor.execute(
+                    """SELECT installment_number FROM simple_loan_payments
+                       WHERE loan_id=%s AND installment_number IS NOT NULL AND reversed_at IS NULL""",
+                    (loan_id,),
+                )
+                updated_paid={int(row["installment_number"]) for row in cursor.fetchall()}
+                updated_schedule=build_loan_schedule(updated_loan,updated_paid)
+                sync_simple_loan_interest_accruals(cursor,identity["business_id"],updated_loan,updated_schedule)
     except HTTPException:
         raise
     except psycopg.Error as exc:
