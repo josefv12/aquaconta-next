@@ -1766,7 +1766,15 @@ def biofloc_cycles(identity: dict[str, str] = Depends(current_identity)) -> dict
                       AND (t.status<>'CANCELLED' OR t.cancelled_at::date>=((CURRENT_DATE - INTERVAL '1 month')::date))
                       AND NOT EXISTS (
                         SELECT 1 FROM integration_source_records r
-                        JOIN expense_allocation_batches b ON b.source_record_id=r.id AND b.status='POSTED'
+                        JOIN expense_allocation_batches b ON b.source_record_id=r.id
+                          AND (
+                            b.status='POSTED'
+                            OR (
+                              b.status='REVERSED' AND t.status='CANCELLED'
+                              AND t.cancelled_at::date >=
+                                (date_trunc('month',t.transaction_date)::date + INTERVAL '1 month')::date
+                            )
+                          )
                         WHERE r.business_id=t.business_id AND r.source_system='AQUACONTA'
                           AND r.source_entity='expenses' AND r.source_external_id=t.id::text
                       )
@@ -1859,7 +1867,15 @@ def cycle_financial_summary(
                       AND date_trunc('month',t.transaction_date)::date<=%s
                       AND NOT EXISTS (
                         SELECT 1 FROM integration_source_records r
-                        JOIN expense_allocation_batches b ON b.source_record_id=r.id AND b.status='POSTED'
+                        JOIN expense_allocation_batches b ON b.source_record_id=r.id
+                          AND (
+                            b.status='POSTED'
+                            OR (
+                              b.status='REVERSED' AND t.status='CANCELLED'
+                              AND t.cancelled_at::date >=
+                                (date_trunc('month',t.transaction_date)::date + INTERVAL '1 month')::date
+                            )
+                          )
                         WHERE r.business_id=t.business_id AND r.source_system='AQUACONTA'
                           AND r.source_entity='expenses' AND r.source_external_id=t.id::text
                       )
@@ -1882,7 +1898,15 @@ def cycle_financial_summary(
                       AND date_trunc('month',t.transaction_date)::date<=%s
                       AND NOT EXISTS (
                         SELECT 1 FROM integration_source_records r
-                        JOIN expense_allocation_batches b ON b.source_record_id=r.id AND b.status='POSTED'
+                        JOIN expense_allocation_batches b ON b.source_record_id=r.id
+                          AND (
+                            b.status='POSTED'
+                            OR (
+                              b.status='REVERSED' AND t.status='CANCELLED'
+                              AND t.cancelled_at::date >=
+                                (date_trunc('month',t.transaction_date)::date + INTERVAL '1 month')::date
+                            )
+                          )
                         WHERE r.business_id=t.business_id AND r.source_system='AQUACONTA'
                           AND r.source_entity='expenses' AND r.source_external_id=t.id::text
                       )
@@ -1960,10 +1984,18 @@ def cycle_financial_summary(
                       ON source_transaction.business_id=b.business_id
                      AND source_transaction.id::text=r.source_external_id
                      AND source_transaction.transaction_type='EXPENSE'
-                    WHERE b.business_id=%s AND b.status='POSTED'
+                    WHERE b.business_id=%s
+                      AND (
+                        b.status='POSTED'
+                        OR (
+                          b.status='REVERSED' AND source_transaction.status='CANCELLED'
+                          AND source_transaction.cancelled_at::date >=
+                            (date_trunc('month',(r.payload->>'fecha')::date)::date + INTERVAL '1 month')::date
+                        )
+                      )
                       AND r.source_system='AQUACONTA' AND r.source_entity='expenses'
                       AND (source_transaction.status<>'CANCELLED' OR
-                           source_transaction.cancelled_at::date >= (%s::date + INTERVAL '1 month')::date)
+                           source_transaction.cancelled_at::date >= (date_trunc('month',(r.payload->>'fecha')::date)::date + INTERVAL '1 month')::date)
                       AND date_trunc('month',(r.payload->>'fecha')::date)::date<=%s
                     GROUP BY a.cycle_external_id,date_trunc('month',(r.payload->>'fecha')::date)::date
                     """,
@@ -4513,7 +4545,15 @@ def simple_budget_performance(budget_id: UUID,identity: dict[str,str] = Depends(
                          JOIN financial_categories mapped_category
                            ON mapped_category.business_id=batch.business_id
                           AND lower(mapped_category.name)=lower(expense.payload->>'categoria')
-                         WHERE batch.business_id=b.business_id AND batch.status='POSTED'
+                         WHERE batch.business_id=b.business_id
+                           AND (
+                             batch.status='POSTED'
+                             OR (
+                               batch.status='REVERSED' AND source_transaction.status='CANCELLED'
+                               AND source_transaction.cancelled_at::date >=
+                                 (date_trunc('month',(expense.payload->>'fecha')::date)::date + INTERVAL '1 month')::date
+                             )
+                           )
                            -- Company-wide lines already include the original shared expense in SUM(t.amount).
                            -- Allocated shares are added only to cycle-specific budget lines.
                            AND bl.cycle_external_id IS NOT NULL
