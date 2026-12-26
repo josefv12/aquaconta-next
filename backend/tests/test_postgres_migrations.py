@@ -580,8 +580,19 @@ def test_loan_payment_reversal_endpoint_round_trip_on_disposable_postgres(monkey
         assert replay.status_code == 201, replay.text
         assert replay.json()["replayed"] is True
 
-        earlier_payment_id = None
         with psycopg.connect(TEST_DATABASE_URL) as connection:
+            later_guard_loan_id = connection.execute(
+                """
+                INSERT INTO simple_loans(
+                    business_id,lender_name,description,principal_amount,annual_interest_rate,
+                    start_date,installments_count,has_grace_period,grace_period_months,
+                    first_payment_date,grace_interest_pending,outstanding_balance,status
+                ) VALUES (%s,'Test lender','Later installment guard',200,0,'2026-10-01',
+                          2,FALSE,0,'2026-11-01',0,200,'ACTIVE')
+                RETURNING id
+                """,
+                (business_id,),
+            ).fetchone()[0]
             earlier_payment_id = connection.execute(
                 """
                 INSERT INTO simple_loan_payments(
@@ -590,10 +601,29 @@ def test_loan_payment_reversal_endpoint_round_trip_on_disposable_postgres(monkey
                 ) VALUES (%s,100,100,0,0,1,'2026-11-20','BANK','Earlier test installment')
                 RETURNING id
                 """,
-                (loan_id,),
+                (later_guard_loan_id,),
             ).fetchone()[0]
+            later_payment_id = connection.execute(
+                """
+                INSERT INTO simple_loan_payments(
+                    loan_id,amount,principal_amount,interest_amount,grace_interest_amount,
+                    installment_number,payment_date,cash_location,description
+                ) VALUES (%s,100,100,0,0,2,'2026-12-20','BANK','Later test installment')
+                RETURNING id
+                """,
+                (later_guard_loan_id,),
+            ).fetchone()[0]
+            connection.execute(
+                """
+                INSERT INTO simple_cash_movements(
+                    business_id,loan_payment_id,movement_type,cash_location,amount,
+                    movement_date,description
+                ) VALUES (%s,%s,'EXPENSE','BANK',100,'2026-12-20','Later installment movement')
+                """,
+                (business_id, later_payment_id),
+            )
         earlier = client.post(
-            f"/api/v1/finance/loans/{loan_id}/payments/{earlier_payment_id}/reverse",
+            f"/api/v1/finance/loans/{later_guard_loan_id}/payments/{earlier_payment_id}/reverse",
             json={
                 "idempotency_key": "3f4a18c1-cb5a-4a37-bf2f-99c73e7b55e2",
                 "reversal_date": "2026-12-26",
