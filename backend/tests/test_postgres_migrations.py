@@ -486,8 +486,8 @@ def test_loan_payment_reversal_endpoint_round_trip_on_disposable_postgres(monkey
                 business_id,lender_name,description,principal_amount,annual_interest_rate,
                 start_date,installments_count,has_grace_period,grace_period_months,
                 first_payment_date,grace_interest_pending,outstanding_balance,status
-            ) VALUES (%s,'Test lender','Route reversal test',100000,26,'2026-10-01',
-                      2,TRUE,1,'2026-12-01',0,50000,'ACTIVE')
+            ) VALUES (%s,'Test lender','Route reversal test',100000,26,'2026-07-01',
+                      2,TRUE,1,'2026-09-01',0,50000,'ACTIVE')
             RETURNING id
             """,
             (business_id,),
