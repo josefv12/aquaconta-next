@@ -4064,7 +4064,7 @@ def create_simple_cash_transfer(
 def get_simple_cash_accounts(identity: dict[str,str] = Depends(current_identity)) -> dict[str,Any]:
     try:
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
-                )
+            with connection.cursor() as cursor:
                 cursor.execute(
                     """SELECT id,account_type,name,opening_balance,opening_date,opening_balance_configured
                        FROM simple_cash_accounts WHERE business_id=%s AND is_active=TRUE ORDER BY account_type""",
@@ -4074,7 +4074,6 @@ def get_simple_cash_accounts(identity: dict[str,str] = Depends(current_identity)
     except psycopg.Error as exc:
         raise HTTPException(status_code=503,detail="No fue posible cargar las cuentas de dinero") from exc
     return {"accounts":rows}
-
 
 def validate_opening_balance_update(
     current: dict[str, Any] | None,
