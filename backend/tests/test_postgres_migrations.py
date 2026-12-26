@@ -1068,7 +1068,4 @@ def test_cancelling_shared_expense_reverses_allocation_and_preserves_history(mon
         assert replay.json()["already_cancelled"] is True
     finally:
         main_module.app.dependency_overrides.pop(main_module.current_identity,None)
-        with psycopg.connect(TEST_DATABASE_URL) as connection:
-            connection.execute("DELETE FROM business_memberships WHERE business_id=%s AND user_id=%s",(business_id,user_id))
-            connection.execute("DELETE FROM businesses WHERE id=%s",(business_id,))
-            connection.execute("DELETE FROM app_users WHERE id=%s",(user_id,))
+        # CI uses a disposable database; retain immutable audit/allocation history.
