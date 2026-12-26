@@ -714,7 +714,7 @@ function SimpleCashPage({token}:{token:string}){
   const headers={Authorization:"Bearer "+token,"Content-Type":"application/json"};
   const cop=(v:string|number)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:0}).format(Number(v||0));
   async function load(){setLoading(true);setError("");setSummary({income_recognized:"0",expenses_recognized:"0",receivable:"0",payable:"0"});setBalances([]);setMovements([]);setOpening({});try{const suffix=month?"?month="+month:"";
-    const [s,m,a]=await Promise.all([fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/summary",{headers}),fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/cash-movements"+suffix,{headers}),fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/cash-accounts",{headers})]);
+    const [s,m,a]=await Promise.all([fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/summary"+suffix,{headers}),fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/cash-movements"+suffix,{headers}),fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/cash-accounts",{headers})]);
     for(const x of [s,m,a])if(!x.ok)throw new Error("No fue posible cargar caja y bancos.");
     const sd=await s.json(),md=await m.json(),ad=await a.json();setSummary(sd.summary);setBalances(sd.cash_balances);setMovements(md.movements);
     setOpening(Object.fromEntries(ad.accounts.map((x:{account_type:"CASH"|"BANK";name:string;opening_balance:string;opening_date:string;opening_balance_configured:boolean})=>[x.account_type,{name:x.name,opening_balance:x.opening_balance,opening_date:String(x.opening_date).slice(0,10),opening_balance_configured:x.opening_balance_configured}])));
