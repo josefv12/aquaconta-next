@@ -566,6 +566,14 @@ def test_loan_payment_reversal_endpoint_round_trip_on_disposable_postgres(monkey
                 """,
                 (business_id, contribution_transaction_id),
             )
+            connection.execute(
+                """
+                INSERT INTO financial_transactions(
+                    business_id,category_id,transaction_type,description,amount,transaction_date
+                ) VALUES (%s,%s,'INCOME','Unpaid owner contribution test',3000,'2026-12-11')
+                """,
+                (business_id, contribution_category_id),
+            )
         cash_summary = client.get("/api/v1/finance/summary?month=2026-12")
         assert cash_summary.status_code == 200, cash_summary.text
         cash_summary_data = cash_summary.json()["summary"]
@@ -578,6 +586,7 @@ def test_loan_payment_reversal_endpoint_round_trip_on_disposable_postgres(monkey
         aging_before_reversal = client.get("/api/v1/financial-documents/aging?as_of=2026-12-25")
         assert aging_before_reversal.status_code == 200, aging_before_reversal.text
         assert aging_before_reversal.json()["payable"]["total_balance"] == "0.00"
+        assert aging_before_reversal.json()["receivable"]["total_balance"] == "0.00"
 
         response = client.post(
             f"/api/v1/finance/loans/{loan_id}/payments/{payment_id}/reverse",
