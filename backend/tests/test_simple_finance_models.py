@@ -1007,3 +1007,15 @@ def test_finance_trend_uses_one_query_and_returns_twelve_months(monkeypatch):
         "income": "30000",
         "expense": "151945",
     }
+
+def test_manual_shared_expense_allocation_refreshes_live_source_before_reallocation():
+    import inspect
+    from app.main import adjust_biofloc_expense_allocation
+
+    source = inspect.getsource(adjust_biofloc_expense_allocation)
+    assert "FOR UPDATE OF t" in source
+    assert 'transaction["amount"]' in source
+    assert 'transaction["transaction_date"].isoformat()' in source
+    assert "DO UPDATE SET payload=EXCLUDED.payload,synced_at=now()" in source
+    assert "transaction["status"]=='CANCELLED'" in source
+
