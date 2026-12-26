@@ -878,6 +878,7 @@ def test_loan_payment_reversal_endpoint_round_trip_on_disposable_postgres(monkey
         extra_payment = client.post(
             f"/api/v1/finance/loans/{extra_loan_id}/payments",
             json={
+                "idempotency_key": "f4a9b82e-8a2d-4d7c-a27e-0e6a9f30c501",
                 "principal_amount": "20000",
                 "installment_number": None,
                 "interest_amount": "0",
@@ -889,11 +890,27 @@ def test_loan_payment_reversal_endpoint_round_trip_on_disposable_postgres(monkey
         )
         assert extra_payment.status_code == 201, extra_payment.text
         assert extra_payment.json()["outstanding_balance"] == "180000.00"
+        repeated_extra_payment = client.post(
+            f"/api/v1/finance/loans/{extra_loan_id}/payments",
+            json={
+                "idempotency_key": "f4a9b82e-8a2d-4d7c-a27e-0e6a9f30c501",
+                "principal_amount": "20000",
+                "installment_number": None,
+                "interest_amount": "0",
+                "grace_interest_amount": "0",
+                "payment_date": "2026-11-05",
+                "cash_location": "BANK",
+                "description": "Abono extraordinario de prueba",
+            },
+        )
+        assert repeated_extra_payment.status_code == 201, repeated_extra_payment.text
+        assert repeated_extra_payment.json()["replayed"] is True
+        assert repeated_extra_payment.json()["outstanding_balance"] == "180000.00"
         extra_detail = client.get(f"/api/v1/finance/loans/{extra_loan_id}")
         assert extra_detail.status_code == 200, extra_detail.text
         assert len(extra_detail.json()["schedule"]) == 2
         extra_history = extra_detail.json()["payments"]
-        assert len(extra_history) == 1
+        assert len(extra_history) == 1, "A repeated idempotency key must not create a second payment"
         assert extra_history[0]["installment_number"] is None
         assert extra_history[0]["principal_amount"] == "20000.00"
         extra_reversal = client.post(
