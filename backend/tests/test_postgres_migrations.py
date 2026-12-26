@@ -26,7 +26,7 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
     repo_root = Path(__file__).resolve().parents[2]
     migration_dir = repo_root / "database" / "migrations"
     migrations = sorted(migration_dir.glob("[0-9][0-9][0-9][0-9]_*.sql"))
-    assert len(migrations) == 39, "Update this smoke test when adding a migration"
+    assert len(migrations) == 40, "Update this smoke test when adding a migration"
 
     for migration in migrations:
         subprocess.run(
@@ -42,7 +42,7 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
         ).fetchall()
         applied_versions = {row[0] for row in applied}
         assert {"0001", "0002", "0005", "0006", "0020", "0021", "0022", "0023", "0024", "0025", "0026", "0027", "0028"} <= applied_versions
-        assert applied[-1][0] == "0039"
+        assert applied[-1][0] == "0040"
 
         login_limit_columns = {
             row[0]
@@ -113,6 +113,30 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
         assert idempotency_index is not None
         assert "UNIQUE" in idempotency_index[0]
         assert "idempotency_key" in idempotency_index[0]
+
+        accrued_interest_columns = {
+            row[0]
+            for row in connection.execute(
+                """
+                SELECT column_name
+                FROM information_schema.columns
+                WHERE table_schema='public'
+                  AND table_name='financial_transactions'
+                  AND column_name IN ('simple_loan_id','simple_loan_installment_number')
+                """
+            ).fetchall()
+        }
+        assert accrued_interest_columns == {"simple_loan_id", "simple_loan_installment_number"}
+
+        accrued_interest_index = connection.execute(
+            """
+            SELECT indexdef FROM pg_indexes
+            WHERE schemaname='public'
+              AND indexname='uq_financial_transactions_simple_loan_installment'
+            """
+        ).fetchone()
+        assert accrued_interest_index is not None
+        assert "UNIQUE" in accrued_interest_index[0]
 
         cancellation_columns = connection.execute(
             """
@@ -820,7 +844,7 @@ def test_loan_payment_reversal_endpoint_round_trip_on_disposable_postgres(monkey
         assert listed_loan["overdue_installments_count"] == 2
         aging_after_reversal = client.get("/api/v1/financial-documents/aging?as_of=2026-12-26")
         assert aging_after_reversal.status_code == 200, aging_after_reversal.text
-        assert aging_after_reversal.json()["payable"]["total_balance"] == "20000.00"
+        assert aging_after_reversal.json()["payable"]["total_balance"] == "24926.26"
         assert aging_after_reversal.json()["receivable"]["total_balance"] == "20000.00"
 
         with psycopg.connect(TEST_DATABASE_URL) as connection:
@@ -850,8 +874,8 @@ def test_loan_payment_reversal_endpoint_round_trip_on_disposable_postgres(monkey
             assert payment[1] == user_id
             assert payment[2] == "Prueba integral aislada"
             assert str(payment[3]) == body["reversal"]["id"]
-            assert tuple(transaction[:2]) == ("CANCELLED", Decimal("0.00"))
-            assert transaction[2] is not None and transaction[3] == user_id
+            assert tuple(transaction[:2]) == ("PENDING", Decimal("0.00"))
+            assert transaction[2] is None and transaction[3] is None
             assert len(movements) == 2
             assert sum((row[1] if row[0] == "INCOME" else -row[1] for row in movements), Decimal("0")) == 0
 
