@@ -1281,3 +1281,12 @@ def test_simple_loan_interest_accruals_are_recalculated_after_extra_principal_pa
     source = inspect.getsource(pay_simple_loan)
     assert "updated_schedule=build_loan_schedule(updated_loan,updated_paid)" in source
     assert "sync_simple_loan_interest_accruals(cursor,identity[\"business_id\"],updated_loan,updated_schedule)" in source
+
+
+def test_unfiltered_finance_summary_excludes_future_scheduled_loan_interest():
+    import inspect
+    from app.main import simple_finance_summary
+
+    source = inspect.getsource(simple_finance_summary)
+    assert "simple_loan_id IS NULL OR %s::date IS NOT NULL OR %s::date IS NOT NULL" in source
+    assert "OR transaction_date<=CURRENT_DATE" in source
