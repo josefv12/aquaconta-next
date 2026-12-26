@@ -907,6 +907,9 @@ def test_company_budget_does_not_double_count_shared_expense_allocations():
     assert "AND bl.cycle_external_id IS NOT NULL" in source
     assert "SUM(t.amount)" in source
     assert "SUM(a.amount)" in source
+    assert "source_transaction.status<>'CANCELLED' OR source_transaction.cancelled_at::date >=" in source
+    assert "expense.source_deleted_at IS NULL" in source
+    assert "t.cancelled_at::date >=" in source
 
 
 @pytest.mark.parametrize(
