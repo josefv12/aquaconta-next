@@ -649,6 +649,18 @@ def test_loan_payment_requires_selected_installment_due_date():
     assert "request.payment_date < expected_due_date" in source
     assert "no se puede registrar antes de esa fecha" in source
 
+def test_loan_cash_movements_are_linked_to_disbursement_and_installment():
+    import inspect
+    from app.main import create_simple_loan, pay_simple_loan
+
+    disbursement_source = inspect.getsource(create_simple_loan)
+    payment_source = inspect.getsource(pay_simple_loan)
+    assert "business_id,loan_id,movement_type" in disbursement_source
+    assert "row[\"id\"]" in disbursement_source
+    assert "business_id,loan_payment_id,movement_type" in payment_source
+    assert "loan_payment_id" in payment_source
+
+
 def test_cash_settlement_reversal_is_append_only_and_updates_paid_balance():
     import inspect
     from app.main import reverse_simple_cash_movement
