@@ -1103,7 +1103,7 @@ def test_loan_payment_reversal_endpoint_enforces_atomic_safety_guards():
         "pg_advisory_xact_lock",
         "FROM simple_loans WHERE id=%s AND business_id=%s FOR UPDATE",
         "FROM simple_loan_payments WHERE id=%s AND loan_id=%s FOR UPDATE",
-        "Solo se puede revertir la última cuota vigente",
+        "Solo se puede revertir el último pago vigente",
         "No se encontró el movimiento de caja original de esta cuota",
         "El movimiento de caja no coincide con el importe de la cuota",
         "El movimiento de caja no coincide con la cuenta o fecha del pago",
@@ -1126,3 +1126,42 @@ def test_loan_payment_reversal_preserves_original_payment_and_compensates_cash()
     assert "UPDATE simple_loan_payments" in source
     assert "DELETE FROM simple_loan_payments" not in source
     assert "SET outstanding_balance=%s,grace_interest_pending=%s,status='ACTIVE'" in source
+
+
+
+def test_loan_payment_input_allows_extra_principal_payment_without_installment_number():
+    from app.main import SimpleLoanPaymentInput
+
+    payment = SimpleLoanPaymentInput(
+        principal_amount=Decimal("25000.00"),
+        installment_number=None,
+        interest_amount=Decimal("0"),
+        grace_interest_amount=Decimal("0"),
+        payment_date=date(2026, 12, 26),
+        cash_location="BANK",
+        description="Abono extraordinario a capital",
+    )
+    assert payment.installment_number is None
+    assert payment.principal_amount == Decimal("25000.00")
+
+
+def test_loan_payment_endpoint_distinguishes_extra_principal_from_scheduled_installment():
+    import inspect
+    from app.main import pay_simple_loan
+
+    source = inspect.getsource(pay_simple_loan)
+    assert 'if request.installment_number is None:' in source
+    assert 'Un abono extraordinario debe aplicarse únicamente a capital' in source
+    assert 'request.installment_number!=next_installment["installment_number"]' in source
+    assert 'installment_number,request.payment_date' in source
+
+
+def test_loan_payment_reversal_uses_payment_chronology_for_installments_and_extra_payments():
+    import inspect
+    from app.main import reverse_simple_loan_payment
+
+    source = inspect.getsource(reverse_simple_loan_payment)
+    assert 'payment_date,created_at,cash_location' in source
+    assert 'payment_date>%s OR (payment_date=%s AND created_at>%s)' in source
+    assert 'Solo se puede revertir el último pago vigente' in source
+    assert 'No se puede revertir automáticamente una cuota sin número de cuota' not in source
