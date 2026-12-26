@@ -539,6 +539,40 @@ def test_loan_payment_reversal_endpoint_round_trip_on_disposable_postgres(monkey
         "reason": "Prueba integral aislada",
     }
     try:
+        # Owner contributions are financing inflows, not operating collections.
+        with psycopg.connect(TEST_DATABASE_URL) as connection:
+            contribution_category_id = connection.execute(
+                """
+                INSERT INTO financial_categories(business_id,name,category_type)
+                VALUES (%s,'Aportes del propietario','INCOME') RETURNING id
+                """,
+                (business_id,),
+            ).fetchone()[0]
+            contribution_transaction_id = connection.execute(
+                """
+                INSERT INTO financial_transactions(
+                    business_id,category_id,transaction_type,description,amount,transaction_date,
+                    status,paid_amount
+                ) VALUES (%s,%s,'INCOME','Owner contribution test',2000,'2026-12-10','PAID',2000)
+                RETURNING id
+                """,
+                (business_id, contribution_category_id),
+            ).fetchone()[0]
+            connection.execute(
+                """
+                INSERT INTO simple_cash_movements(
+                    business_id,transaction_id,movement_type,cash_location,amount,movement_date,description
+                ) VALUES (%s,%s,'INCOME','BANK',2000,'2026-12-10','Owner contribution test')
+                """,
+                (business_id, contribution_transaction_id),
+            )
+        cash_summary = client.get("/api/v1/finance/summary?month=2026-12")
+        assert cash_summary.status_code == 200, cash_summary.text
+        cash_summary_data = cash_summary.json()["summary"]
+        assert cash_summary_data["cash_collections"] == "0.00"
+        assert cash_summary_data["cash_owner_contributions"] == "2000.00"
+        assert cash_summary_data["net_cash_flow"] == "-49500.00"
+
         # Loan-interest payments are linked through simple_loan_payments, not transaction_id.
         # They must not appear as unpaid in the payable aging report.
         aging_before_reversal = client.get("/api/v1/financial-documents/aging?as_of=2026-12-25")
