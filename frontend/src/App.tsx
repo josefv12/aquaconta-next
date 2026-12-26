@@ -1472,8 +1472,9 @@ function SimpleReportsPage({token}:{token:string}){
     return ()=>{cancelled=true;};
   },[token,month,year,monthNumber]);
   const income=Number(data?.income_recognized||0),financialExpense=Number(data?.expenses_recognized||0);
-  const bioflocCostsComplete=unassignedCosts.length===0&&cycles.every((cycle:any)=>typeof cycle.biofloc_cost_to_month==="string"&&cycle.monthly?.result_complete===true);
-  const bioflocProductionCost=cycles.reduce((sum:number,cycle:any)=>sum+Number(cycle.biofloc_cost_to_month??0),0);
+  const relevantCycles=cycles.filter((cycle:any)=>cycle.biofloc_cost_detail_valid===true||(cycle.lot?.fecha_siembra&&cycle.lot.fecha_siembra<=asOfDate));
+  const bioflocCostsComplete=unassignedCosts.length===0&&relevantCycles.every((cycle:any)=>typeof cycle.biofloc_cost_to_month==="string"&&cycle.monthly?.result_complete===true);
+  const bioflocProductionCost=relevantCycles.reduce((sum:number,cycle:any)=>sum+Number(cycle.biofloc_cost_to_month??0),0);
   const expense=financialExpense+bioflocProductionCost;
   const balance=cash.reduce((sum,item)=>sum+Number(item.balance),0);
   return <section className="vouchers-page">
@@ -1591,10 +1592,12 @@ function App() {
       .then(data => {
         const cycles = data.cycles ?? [];
         const unassigned = data.unassigned_production_costs ?? [];
-        const hasMonthlyCosts = cycles.every((cycle:any) => typeof cycle.biofloc_cost_to_month === "string");
-        const complete = hasMonthlyCosts && unassigned.length === 0 && cycles.every((cycle:any) => cycle.monthly?.result_complete === true);
-        const amount = cycles.reduce((sum:number,cycle:any) => sum + Number(cycle.biofloc_cost_to_month ?? 0),0);
-        const reason = unassigned.length ? "Hay gastos productivos sin asignar." : cycles.find((cycle:any)=>cycle.monthly?.result_complete===false)?.monthly?.result_unavailable_reason;
+        const periodEnd = new Date(Date.UTC(reportYear,reportMonth,0)).toISOString().slice(0,10);
+        const relevantCycles = cycles.filter((cycle:any) => cycle.biofloc_cost_detail_valid === true || (cycle.lot?.fecha_siembra && cycle.lot.fecha_siembra <= periodEnd));
+        const hasMonthlyCosts = relevantCycles.every((cycle:any) => typeof cycle.biofloc_cost_to_month === "string");
+        const complete = hasMonthlyCosts && unassigned.length === 0 && relevantCycles.every((cycle:any) => cycle.monthly?.result_complete === true);
+        const amount = relevantCycles.reduce((sum:number,cycle:any) => sum + Number(cycle.biofloc_cost_to_month ?? 0),0);
+        const reason = unassigned.length ? "Hay gastos productivos sin asignar." : relevantCycles.find((cycle:any)=>cycle.monthly?.result_complete===false)?.monthly?.result_unavailable_reason;
         if (!cancelled) setMonthlyBioflocCosts({amount,complete,reason});
       })
       .catch(reason => {
