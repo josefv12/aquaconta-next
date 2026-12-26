@@ -913,6 +913,6 @@ def test_loan_payment_reversal_endpoint_round_trip_on_disposable_postgres(monkey
             },
         )
         assert earlier.status_code == 409
-        assert "última cuota vigente" in earlier.json()["detail"]
+        assert "último pago vigente" in earlier.json()["detail"]
     finally:
         main_module.app.dependency_overrides.pop(main_module.current_identity, None)
