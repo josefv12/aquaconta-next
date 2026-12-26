@@ -22,6 +22,7 @@ from app.main import (
     require_write_role,
     sync_biofloc,
     validate_opening_balance_update,
+    validate_cash_movement_date,
     build_loan_schedule,
 )
 
@@ -133,6 +134,31 @@ def test_settlement_preserves_supplied_idempotency_key():
         cash_location="BANK",
     )
     assert settlement.idempotency_key==key
+
+
+def test_cash_movement_before_configured_opening_date_is_rejected():
+    with pytest.raises(HTTPException, match="anterior a la fecha de inicio de caja"):
+        validate_cash_movement_date(
+            date(2026, 10, 1),
+            date(2026, 10, 14),
+            True,
+            "CASH",
+        )
+
+
+def test_cash_movement_on_or_after_opening_date_is_accepted():
+    validate_cash_movement_date(
+        date(2026, 10, 14),
+        date(2026, 10, 14),
+        True,
+        "CASH",
+    )
+    validate_cash_movement_date(
+        date(2026, 10, 1),
+        date(2026, 10, 14),
+        False,
+        "CASH",
+    )
 
 def test_cash_account_opening_balance_cannot_be_negative():
     account = SimpleCashAccountRequest(
