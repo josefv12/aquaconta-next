@@ -1659,7 +1659,7 @@ function App() {
               <h1>Resumen financiero</h1>
               <p className="subtitle">Una visión clara del dinero y el rendimiento de tu operación piscícola.</p>
             </div>
-            <button className="date-filter">{periodLabel} <ChevronDown size={15} /></button>
+            <span className="date-filter">{periodLabel}</span>
           </div>
 
           <div className="notice">
@@ -1689,7 +1689,7 @@ function App() {
 
           <div className="lower-grid">
             <section className="panel chart-panel">
-              <div className="panel-heading"><div><h2>Movimiento de dinero</h2><p>Comportamiento mensual de ingresos y egresos</p></div><button className="muted-select">Este año <ChevronDown size={14} /></button></div>
+              <div className="panel-heading"><div><h2>Movimiento de dinero</h2><p>Comportamiento mensual de ingresos y egresos</p></div><span className="muted-select">Últimos 12 meses</span></div>
               <div className="monthly-trend" aria-label="Ingresos y egresos de los últimos doce meses">
                 {monthlyTrend.length===0 ? <div className="empty-chart"><div className="chart-art"><BarChart3 size={27}/></div><strong>Sin historial mensual disponible</strong><p>El gráfico aparecerá cuando la API pueda consultar los periodos financieros.</p></div> : <>
                   <div className="trend-legend"><span><i className="trend-income"/>Ingresos</span><span><i className="trend-expense"/>Egresos</span></div>
