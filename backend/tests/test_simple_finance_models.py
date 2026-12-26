@@ -640,6 +640,15 @@ def test_transaction_cancellation_is_non_destructive_and_blocks_settled_or_alloc
     assert "DELETE FROM" not in source
 
 
+def test_loan_payment_requires_selected_installment_due_date():
+    import inspect
+    from app.main import pay_simple_loan
+
+    source = inspect.getsource(pay_simple_loan)
+    assert 'expected_due_date=date.fromisoformat(expected["due_date"])' in source
+    assert "request.payment_date < expected_due_date" in source
+    assert "no se puede registrar antes de esa fecha" in source
+
 def test_cash_settlement_reversal_is_append_only_and_updates_paid_balance():
     import inspect
     from app.main import reverse_simple_cash_movement
