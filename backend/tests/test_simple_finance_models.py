@@ -861,6 +861,21 @@ def test_opening_balance_rejects_date_after_first_existing_movement():
     assert error.value.status_code == 409
 
 
+def test_configured_opening_date_can_be_aligned_earlier_without_changing_balance():
+    current = {
+        "opening_balance": Decimal("0.00"),
+        "opening_date": date(2026, 10, 14),
+        "opening_balance_configured": True,
+    }
+
+    validate_opening_balance_update(
+        current,
+        date(2026, 10, 14),
+        Decimal("0.00"),
+        date(2026, 10, 1),
+    )
+
+
 def test_configured_opening_balance_cannot_be_rewritten_after_movements():
     with pytest.raises(HTTPException) as error:
         validate_opening_balance_update(
