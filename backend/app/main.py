@@ -3757,6 +3757,7 @@ class SimpleLoanInput(BaseModel):
 
 
 class SimpleLoanPaymentInput(BaseModel):
+    idempotency_key: UUID
     principal_amount: Decimal = Field(default=Decimal("0"), ge=0, description="Abono a capital")
     installment_number: int | None = Field(default=None, ge=1, le=360)
     interest_amount: Decimal = Field(default=Decimal("0"), ge=0, description="Intereses corrientes pagados")
@@ -4415,7 +4416,23 @@ def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict
                                (loan_id,identity["business_id"]))
                 loan=cursor.fetchone()
                 if not loan: raise HTTPException(status_code=404,detail="Préstamo no encontrado")
-                if loan["status"]=="PAID" and principal_amount > 0 or principal_amount>loan["outstanding_balance"]:
+                cursor.execute(
+                    "SELECT pg_advisory_xact_lock(hashtext(%s))",
+                    (f"{loan_id}:{request.idempotency_key}",),
+                )
+                cursor.execute(
+                    """SELECT id FROM simple_loan_payments
+                       WHERE loan_id=%s AND idempotency_key=%s""",
+                    (loan_id, request.idempotency_key),
+                )
+                if cursor.fetchone():
+                    return {
+                        "outstanding_balance": str(loan["outstanding_balance"]),
+                        "grace_interest_pending": str(loan["grace_interest_pending"]),
+                        "status": loan["status"],
+                        "replayed": True,
+                    }
+                if (loan["status"]=="PAID" and principal_amount > 0) or principal_amount>loan["outstanding_balance"]:
                     raise HTTPException(status_code=422,detail="El abono supera el saldo pendiente o el préstamo ya está pagado")
                 months_elapsed=max(0,(request.payment_date.year-loan["start_date"].year)*12+request.payment_date.month-loan["start_date"].month-(1 if request.payment_date.day<loan["start_date"].day else 0))
                 if months_elapsed < loan["grace_period_months"] + 1:
@@ -4465,11 +4482,11 @@ def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict
                                (balance,quantized_money(loan["grace_interest_pending"]-grace_interest_amount),"PAID" if balance==0 and loan["grace_interest_pending"]-grace_interest_amount==0 else "ACTIVE",loan_id))
                 cursor.execute(
                     """INSERT INTO simple_loan_payments(
-                         loan_id,amount,principal_amount,interest_amount,grace_interest_amount,
+                         loan_id,idempotency_key,amount,principal_amount,interest_amount,grace_interest_amount,
                          installment_number,payment_date,cash_location,description)
-                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                        RETURNING id""",
-                    (loan_id,total_amount,principal_amount,interest_amount,grace_interest_amount,
+                    (loan_id,request.idempotency_key,total_amount,principal_amount,interest_amount,grace_interest_amount,
                      request.installment_number,request.payment_date,request.cash_location,
                      request.description or "Pago de préstamo"),
                 )
