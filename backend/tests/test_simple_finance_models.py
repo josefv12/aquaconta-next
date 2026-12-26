@@ -880,6 +880,21 @@ def test_finance_summary_exposes_cash_flow_separately_from_accrual_totals():
     assert "m.movement_type IN ('INCOME','EXPENSE')" in source
 
 
+def test_cycle_and_budget_reports_preserve_historical_reversed_allocations():
+    import inspect
+    from app.main import cycle_financial_summary, simple_budget_performance
+
+    cycle_source = inspect.getsource(cycle_financial_summary)
+    budget_source = inspect.getsource(simple_budget_performance)
+
+    assert "b.status='REVERSED'" in cycle_source
+    assert "source_transaction.status='CANCELLED'" in cycle_source
+    assert "date_trunc('month',(r.payload->>'fecha')::date)::date + INTERVAL '1 month'" in cycle_source
+    assert "batch.status='REVERSED'" in budget_source
+    assert "source_transaction.status='CANCELLED'" in budget_source
+    assert "date_trunc('month',(expense.payload->>'fecha')::date)::date + INTERVAL '1 month'" in budget_source
+
+
 def test_finance_summary_preserves_shared_allocations_in_historical_periods_after_reversal():
     import inspect
     from app.main import simple_finance_summary
