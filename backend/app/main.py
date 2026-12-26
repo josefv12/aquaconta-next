@@ -83,6 +83,14 @@ class BusinessCreateRequest(BaseModel):
     name: str = Field(min_length=2, max_length=160)
 
 
+def _biofloc_detail_local_date(value: Any) -> date:
+    parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    bogota = ZoneInfo("America/Bogota")
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=bogota)
+    return parsed.astimezone(bogota).date()
+
+
 def database_url() -> str:
     value = os.getenv("DATABASE_URL")
     if not value:
@@ -2231,7 +2239,7 @@ def cycle_financial_summary(
             period_end=date(year,month,calendar.monthrange(year,month)[1])
             for detail_item in detail_rows:
                 try:
-                    detail_date=date.fromisoformat(str(detail_item.get("fecha",""))[:10])
+                    detail_date=_biofloc_detail_local_date(detail_item.get("fecha",""))
                     detail_amount=Decimal(str(detail_item.get("costo_total") or "0")).quantize(Decimal("0.01"))
                 except (ValueError,TypeError,ArithmeticError):
                     cost_detail_valid=False
@@ -2299,6 +2307,8 @@ def cycle_financial_summary(
             "biofloc_cost_detail_valid":cost_detail_valid,
             "biofloc_costs_reason":biofloc_costs_reason,
             "biofloc_direct_cost":str(reported_direct_cost),
+            "biofloc_cost_to_period":str(biofloc_cost_to_period),
+            "biofloc_cost_to_month":str(biofloc_cost_to_month),
             "unassigned_production_cost":str(unassigned_production_cost),
             "biofloc_cost_detail_reconciled":detail_matches_total,
             "biofloc_cost_detail_rows":len(detail_rows),
