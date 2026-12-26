@@ -455,6 +455,25 @@ def create_business(
                     (business["id"], identity["user_id"]),
                 )
                 cursor.execute(
+                    """INSERT INTO simple_cash_accounts(business_id,account_type,name)
+                       VALUES (%s,'CASH','Caja principal'),(%s,'BANK','Cuenta bancaria principal')
+                       ON CONFLICT (business_id,account_type) DO NOTHING""",
+                    (business["id"],business["id"]),
+                )
+                cursor.execute(
+                    """INSERT INTO financial_categories(business_id,name,category_type,is_default)
+                       VALUES
+                         (%s,'Venta de pescado','INCOME',TRUE),(%s,'Otros ingresos','INCOME',TRUE),
+                         (%s,'Alimento','EXPENSE',TRUE),(%s,'Alevinos','EXPENSE',TRUE),
+                         (%s,'Insumos de biofloc','EXPENSE',TRUE),(%s,'Energía','EXPENSE',TRUE),
+                         (%s,'Mano de obra','EXPENSE',TRUE),(%s,'Sanidad y manejo','EXPENSE',TRUE),
+                         (%s,'Mantenimiento','EXPENSE',TRUE),(%s,'Transporte','EXPENSE',TRUE),
+                         (%s,'Administración','EXPENSE',TRUE),(%s,'Intereses y financiación','EXPENSE',TRUE),
+                         (%s,'Otros gastos','EXPENSE',TRUE)
+                       ON CONFLICT (business_id,category_type,name) DO NOTHING""",
+                    tuple([business["id"]]*13),
+                )
+                cursor.execute(
                     """
                     INSERT INTO audit_events(business_id,actor_user_id,entity_type,entity_id,action,after_data,request_id)
                     VALUES
@@ -3282,12 +3301,6 @@ def simple_finance_categories(identity: dict[str, str] = Depends(current_identit
     try:
         with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
-                for name, kind in defaults:
-                    cursor.execute(
-                        """INSERT INTO financial_categories(business_id,name,category_type,is_default)
-                           VALUES (%s,%s,%s,TRUE) ON CONFLICT (business_id,category_type,name) DO NOTHING""",
-                        (identity["business_id"], name, kind),
-                    )
                 cursor.execute(
                     """SELECT id,name,category_type,is_default FROM financial_categories
                        WHERE business_id=%s AND is_active=TRUE ORDER BY category_type,name""",
@@ -3796,8 +3809,6 @@ def simple_finance_summary(
                     Decimal(str(cash_flow["cash_financing_inflows"]))-
                     Decimal(str(cash_flow["cash_disbursements"]))
                 ).quantize(Decimal("0.01"))
-                cursor.execute(
-                    """INSERT INTO simple_cash_accounts(business_id,account_type,name)
                        VALUES (%s,'CASH','Caja principal'),(%s,'BANK','Cuenta bancaria principal')
                        ON CONFLICT (business_id,account_type) DO NOTHING""",
                     (identity["business_id"], identity["business_id"]),
@@ -4058,8 +4069,6 @@ def get_simple_cash_accounts(identity: dict[str,str] = Depends(current_identity)
     try:
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
-                cursor.execute(
-                    """INSERT INTO simple_cash_accounts(business_id,account_type,name)
                        VALUES (%s,'CASH','Caja principal'),(%s,'BANK','Cuenta bancaria principal')
                        ON CONFLICT (business_id,account_type) DO NOTHING""",
                     (identity["business_id"],identity["business_id"]),
