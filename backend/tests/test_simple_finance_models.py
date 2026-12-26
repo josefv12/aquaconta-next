@@ -899,6 +899,14 @@ def test_loan_schedule_reconciles_principal_and_interest_for_every_installment()
     assert Decimal(schedule[-1]["closing_balance"]) == Decimal("0.00")
 
 
+def test_biofloc_detail_dates_use_bogota_calendar_day():
+    from datetime import date
+    from app.main import _biofloc_detail_local_date
+
+    assert _biofloc_detail_local_date("2026-12-03T00:34:00Z") == date(2026, 12, 2)
+    assert _biofloc_detail_local_date("2026-12-03T05:00:00Z") == date(2026, 12, 3)
+
+
 def test_company_budget_does_not_double_count_shared_expense_allocations():
     import inspect
     from app.main import simple_budget_performance
