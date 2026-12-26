@@ -205,28 +205,6 @@ def health() -> dict[str, str]:
     }
 
 
-@app.get("/api/v1/account-templates", tags=["accounting"])
-def list_account_templates(version: str = "AQUA-1") -> dict[str, object]:
-    try:
-        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    """
-                    SELECT code, name, nature, parent_code, allow_posting, display_order
-                    FROM account_templates
-                    WHERE template_version = %s
-                    ORDER BY display_order, code
-                    """,
-                    (version,),
-                )
-                accounts = cursor.fetchall()
-    except psycopg.Error as exc:
-        raise HTTPException(status_code=503, detail="Account template unavailable") from exc
-    if not accounts:
-        raise HTTPException(status_code=404, detail="Account template not found")
-    return {"template_version": version, "accounts": accounts}
-
-
 @app.get("/api/v1/auth/setup-status", tags=["authentication"])
 def setup_status() -> dict[str, bool]:
     try:
@@ -3343,17 +3321,6 @@ def budget_performance(budget_id:UUID,identity:dict[str,str]=Depends(current_ide
             "variance":str(budget_amount-actual_amount),
         })
     return {"budget":budget,"lines":lines}
-
-
-@app.get("/api/v1/system", tags=["system"])
-def system_info() -> dict[str, str]:
-    return {
-        "name": "AquaConta Next",
-        "environment": os.getenv("APP_ENV", "production"),
-        "currency": os.getenv("CURRENCY", "COP"),
-        "timezone": os.getenv("TIMEZONE", "America/Bogota"),
-        "integration_policy": "biofloc_read_only",
-    }
 
 
 # Simple financial management endpoints: no account codes or double-entry concepts.
