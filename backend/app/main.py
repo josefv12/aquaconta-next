@@ -4534,7 +4534,8 @@ def get_simple_loan_detail(loan_id: UUID,identity: dict[str,str] = Depends(curre
         raise HTTPException(status_code=503,detail="No fue posible consultar el detalle del préstamo") from exc
 
     unpaid_grace_interest = Decimal(str(loan["grace_interest_pending"]))
-    paid_installments={int(payment["installment_number"]) for payment in payments if payment["installment_number"] is not None}
+    paid_installments={int(payment["installment_number"]) for payment in payments
+                       if payment["installment_number"] is not None and payment["reversed_at"] is None}
     schedule=build_loan_schedule(loan,paid_installments)
     today=datetime.now(ZoneInfo("America/Bogota")).date().isoformat()
     overdue=[item for item in schedule if item["due_date"]<today]
@@ -4584,7 +4585,7 @@ def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict
                     raise HTTPException(status_code=422,detail="La primera cuota vence después del período de gracia")
                 cursor.execute(
                     """SELECT installment_number FROM simple_loan_payments
-                       WHERE loan_id=%s AND installment_number IS NOT NULL""",
+                       WHERE loan_id=%s AND installment_number IS NOT NULL AND reversed_at IS NULL""",
                     (loan_id,),
                 )
                 paid_installments={int(row["installment_number"]) for row in cursor.fetchall()}
