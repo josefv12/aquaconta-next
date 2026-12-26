@@ -2426,42 +2426,45 @@ def allocate_biofloc_expense_equally(
                     (identity["business_id"],source_external_id),
                 )
                 source=cursor.fetchone()
-                if not source:
-                    cursor.execute(
-                        """
-                        SELECT t.id,t.transaction_date,t.description,t.amount,t.third_party_name,t.tank_external_id,
-                               t.cycle_external_id,t.status,c.name AS category
-                        FROM financial_transactions t JOIN financial_categories c ON c.id=t.category_id
-                        WHERE t.business_id=%s AND t.id::text=%s AND t.transaction_type='EXPENSE'
-                          AND t.is_shared_expense=TRUE AND lower(c.name) NOT LIKE '%%interes%%' AND lower(c.name) NOT LIKE '%%financ%%'
-                        FOR UPDATE
-                        """,
-                        (identity["business_id"],source_external_id),
-                    )
-                    transaction=cursor.fetchone()
-                    if transaction and transaction["cycle_external_id"] is None and transaction["status"]!='CANCELLED':
-                        payload={
-                            "fecha":transaction["transaction_date"].isoformat(),
-                            "descripcion":transaction["description"],
-                            "valor":str(transaction["amount"]),
-                            "proveedor":transaction["third_party_name"],
-                            "lote_id":None,
-                            "estanque_id":transaction["tank_external_id"],
-                            "origen":"AQUACONTA",
-                            "categoria":transaction["category"],
-                        }
-                        cursor.execute(
-                            """
-                            INSERT INTO integration_source_records(
-                              business_id,source_system,source_entity,source_external_id,payload
-                            ) VALUES (%s,'AQUACONTA','expenses',%s,%s)
-                            ON CONFLICT (business_id,source_system,source_entity,source_external_id)
-                            DO UPDATE SET payload=EXCLUDED.payload,synced_at=now()
-                            RETURNING id,payload
-                            """,
-                            (identity["business_id"],source_external_id,Jsonb(payload)),
-                        )
-                        source=cursor.fetchone()
+                # Always lock and refresh the live AquaConta expense. A previously
+                # mirrored payload may be stale after an edit to amount/date/tank.
+                cursor.execute(
+                    """
+                    SELECT t.id,t.transaction_date,t.description,t.amount,t.third_party_name,t.tank_external_id,
+                           t.cycle_external_id,t.status,c.name AS category
+                    FROM financial_transactions t JOIN financial_categories c ON c.id=t.category_id
+                    WHERE t.business_id=%s AND t.id::text=%s AND t.transaction_type='EXPENSE'
+                      AND t.is_shared_expense=TRUE AND lower(c.name) NOT LIKE '%%interes%%'
+                      AND lower(c.name) NOT LIKE '%%financ%%'
+                    FOR UPDATE OF t
+                    """,
+                    (identity["business_id"],source_external_id),
+                )
+                transaction=cursor.fetchone()
+                if not transaction or transaction["cycle_external_id"] is not None or transaction["status"]=='CANCELLED':
+                    raise HTTPException(status_code=404,detail="Expense not found in AquaConta or Biofloc")
+                payload={
+                    "fecha":transaction["transaction_date"].isoformat(),
+                    "descripcion":transaction["description"],
+                    "valor":str(transaction["amount"]),
+                    "proveedor":transaction["third_party_name"],
+                    "lote_id":None,
+                    "estanque_id":transaction["tank_external_id"],
+                    "origen":"AQUACONTA",
+                    "categoria":transaction["category"],
+                }
+                cursor.execute(
+                    """
+                    INSERT INTO integration_source_records(
+                      business_id,source_system,source_entity,source_external_id,payload
+                    ) VALUES (%s,'AQUACONTA','expenses',%s,%s)
+                    ON CONFLICT (business_id,source_system,source_entity,source_external_id)
+                    DO UPDATE SET payload=EXCLUDED.payload,synced_at=now()
+                    RETURNING id,payload
+                    """,
+                    (identity["business_id"],source_external_id,Jsonb(payload)),
+                )
+                source=cursor.fetchone()
                 if not source:
                     raise HTTPException(status_code=404,detail="Expense not found in AquaConta or Biofloc")
                 payload=source["payload"]
