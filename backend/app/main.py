@@ -4519,7 +4519,8 @@ def get_simple_loan_detail(loan_id: UUID,identity: dict[str,str] = Depends(curre
                 if not loan:
                     raise HTTPException(status_code=404,detail="Préstamo no encontrado")
                 cursor.execute(
-                    """SELECT id,amount,principal_amount,interest_amount,grace_interest_amount,installment_number,payment_date,cash_location,description
+                    """SELECT id,amount,principal_amount,interest_amount,grace_interest_amount,installment_number,payment_date,cash_location,description,
+                              reversed_at,reversed_by,reversal_reason,reversal_cash_movement_id
                        FROM simple_loan_payments WHERE loan_id=%s ORDER BY payment_date DESC,created_at DESC""",
                     (loan_id,),
                 )
