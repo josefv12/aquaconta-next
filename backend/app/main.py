@@ -3808,10 +3808,6 @@ def simple_finance_summary(
                     Decimal(str(cash_flow["cash_collections"]))+
                     Decimal(str(cash_flow["cash_financing_inflows"]))-
                     Decimal(str(cash_flow["cash_disbursements"]))
-                ).quantize(Decimal("0.01"))
-                       VALUES (%s,'CASH','Caja principal'),(%s,'BANK','Cuenta bancaria principal')
-                       ON CONFLICT (business_id,account_type) DO NOTHING""",
-                    (identity["business_id"], identity["business_id"]),
                 )
                 cursor.execute(
                     """SELECT a.account_type AS cash_location,
@@ -4068,10 +4064,6 @@ def create_simple_cash_transfer(
 def get_simple_cash_accounts(identity: dict[str,str] = Depends(current_identity)) -> dict[str,Any]:
     try:
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
-            with connection.cursor() as cursor:
-                       VALUES (%s,'CASH','Caja principal'),(%s,'BANK','Cuenta bancaria principal')
-                       ON CONFLICT (business_id,account_type) DO NOTHING""",
-                    (identity["business_id"],identity["business_id"]),
                 )
                 cursor.execute(
                     """SELECT id,account_type,name,opening_balance,opening_date,opening_balance_configured
