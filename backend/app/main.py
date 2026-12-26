@@ -4439,6 +4439,9 @@ def reverse_simple_loan_payment(
                     raise HTTPException(status_code=409, detail="No se encontró el movimiento de caja original de esta cuota")
                 if original_movement["amount"] != payment["amount"]:
                     raise HTTPException(status_code=409, detail="El movimiento de caja no coincide con el importe de la cuota")
+                if (original_movement["cash_location"] != payment["cash_location"]
+                    or original_movement["movement_date"] != payment["payment_date"]):
+                    raise HTTPException(status_code=409, detail="El movimiento de caja no coincide con la cuenta o fecha del pago")
                 cursor.execute(
                     """SELECT id FROM simple_cash_movements
                        WHERE business_id=%s AND reversal_of_movement_id=%s""",
