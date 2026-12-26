@@ -572,16 +572,19 @@ def test_loan_grace_period_is_optional_and_requires_month_count():
             grace_period_months=0,
         )
 
-    with pytest.raises(ValidationError):
-        SimpleLoanInput(
-            lender_name="Banco",
-            description="Capital de trabajo",
-            principal_amount=Decimal("1000000"),
-            start_date=date(2026, 12, 1),
-            installments_count=3,
-            has_grace_period=True,
-            grace_period_months=3,
-        )
+    # The grace period is independent from the number of repayment installments.
+    # Three grace months followed by three monthly installments is valid.
+    longer_grace = SimpleLoanInput(
+        lender_name="Banco",
+        description="Capital de trabajo",
+        principal_amount=Decimal("1000000"),
+        start_date=date(2026, 12, 1),
+        installments_count=3,
+        has_grace_period=True,
+        grace_period_months=3,
+    )
+    assert longer_grace.grace_period_months == 3
+    assert longer_grace.installments_count == 3
 
 
 def test_loan_monthly_rate_converts_effective_annual_rate():
