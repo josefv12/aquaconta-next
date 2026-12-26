@@ -863,6 +863,54 @@ def test_loan_payment_reversal_endpoint_round_trip_on_disposable_postgres(monkey
         assert replay.json()["replayed"] is True
 
         with psycopg.connect(TEST_DATABASE_URL) as connection:
+            extra_loan_id = connection.execute(
+                """
+                INSERT INTO simple_loans(
+                    business_id,lender_name,description,principal_amount,annual_interest_rate,
+                    start_date,installments_count,has_grace_period,grace_period_months,
+                    first_payment_date,grace_interest_pending,outstanding_balance,status
+                ) VALUES (%s,'Test lender','Extra principal payment test',200000,0,'2026-10-01',
+                          2,FALSE,0,'2026-11-01',0,200000,'ACTIVE')
+                RETURNING id
+                """,
+                (business_id,),
+            ).fetchone()[0]
+        extra_payment = client.post(
+            f"/api/v1/finance/loans/{extra_loan_id}/payments",
+            json={
+                "principal_amount": "20000",
+                "installment_number": None,
+                "interest_amount": "0",
+                "grace_interest_amount": "0",
+                "payment_date": "2026-11-05",
+                "cash_location": "BANK",
+                "description": "Abono extraordinario de prueba",
+            },
+        )
+        assert extra_payment.status_code == 201, extra_payment.text
+        assert extra_payment.json()["outstanding_balance"] == "180000.00"
+        extra_detail = client.get(f"/api/v1/finance/loans/{extra_loan_id}")
+        assert extra_detail.status_code == 200, extra_detail.text
+        assert len(extra_detail.json()["schedule"]) == 2
+        extra_history = extra_detail.json()["payments"]
+        assert len(extra_history) == 1
+        assert extra_history[0]["installment_number"] is None
+        assert extra_history[0]["principal_amount"] == "20000.00"
+        extra_reversal = client.post(
+            f"/api/v1/finance/loans/{extra_loan_id}/payments/{extra_history[0]['id']}/reverse",
+            json={
+                "idempotency_key": "6a3b4c1d-8f20-4b5a-9c70-1e2d3f4a5b6c",
+                "reversal_date": "2026-11-06",
+                "reason": "Reversión de abono extraordinario",
+            },
+        )
+        assert extra_reversal.status_code == 201, extra_reversal.text
+        assert extra_reversal.json()["outstanding_balance"] == "200000.00"
+        extra_detail_after_reversal = client.get(f"/api/v1/finance/loans/{extra_loan_id}")
+        assert extra_detail_after_reversal.status_code == 200, extra_detail_after_reversal.text
+        assert extra_detail_after_reversal.json()["payments"][0]["reversed_at"] is not None
+
+        with psycopg.connect(TEST_DATABASE_URL) as connection:
             later_guard_loan_id = connection.execute(
                 """
                 INSERT INTO simple_loans(
