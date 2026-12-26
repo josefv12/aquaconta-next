@@ -631,7 +631,7 @@ def test_first_payment_happens_after_all_grace_months_without_consuming_them():
     assert len(rows) == 4
     assert [row["installment_number"] for row in rows] == [1, 2, 3, 4]
 
-def test_transaction_cancellation_is_non_destructive_and_blocks_settled_or_allocated_records():
+def test_transaction_cancellation_is_non_destructive_and_reverses_shared_allocations():
     import inspect
     from app.main import cancel_simple_finance_transaction
 
@@ -639,7 +639,8 @@ def test_transaction_cancellation_is_non_destructive_and_blocks_settled_or_alloc
     assert "FOR UPDATE" in source
     assert "paid_amount" in source
     assert "has_cash_movements" in source
-    assert "has_posted_allocations" in source
+    assert "posted_batches" in source
+    assert "SET status='REVERSED'" in source
     assert "SET status='CANCELLED'" in source
     assert "INSERT INTO audit_events" in source
     assert "DELETE FROM" not in source
