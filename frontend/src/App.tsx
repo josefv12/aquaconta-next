@@ -156,8 +156,6 @@ function AuthPage({ onAuthenticated }: { onAuthenticated: (session: AuthSession)
 
 
 type ThirdPartyRow = { id: string; party_type: string; legal_name: string; document_type: string | null; document_number: string | null; email: string | null; phone: string | null };
-type FinancialDocumentRow = { id: string; document_type: string; document_number: string | null; issue_date: string; due_date: string | null; description: string; original_amount: string; balance_amount: string; status: string; third_party_name: string };
-type CashAccountRow = { id: string; account_type: string; name: string; ledger_account_id: string };
 
 function ThirdPartiesPage({ token }: { token: string }) {
   const [rows,setRows]=useState<ThirdPartyRow[]>([]);
