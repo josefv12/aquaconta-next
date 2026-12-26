@@ -3289,15 +3289,6 @@ class SimpleCategoryRequest(BaseModel):
 
 @app.get("/api/v1/finance/categories", tags=["simple-finance"])
 def simple_finance_categories(identity: dict[str, str] = Depends(current_identity)) -> dict[str, Any]:
-    defaults = [
-        ("Venta de pescado", "INCOME"), ("Otros ingresos", "INCOME"),
-        ("Alimento", "EXPENSE"), ("Alevinos", "EXPENSE"),
-        ("Insumos de biofloc", "EXPENSE"), ("Energía", "EXPENSE"),
-        ("Mano de obra", "EXPENSE"), ("Sanidad y manejo", "EXPENSE"),
-        ("Mantenimiento", "EXPENSE"), ("Transporte", "EXPENSE"),
-        ("Administración", "EXPENSE"), ("Intereses y financiación", "EXPENSE"),
-        ("Otros gastos", "EXPENSE"),
-    ]
     try:
         with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
