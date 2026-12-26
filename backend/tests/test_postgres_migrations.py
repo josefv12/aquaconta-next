@@ -378,3 +378,56 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
                     """,
                     (business_a, foreign_cash_movement),
                 )
+
+
+
+def test_postgres_signed_loan_reversal_restores_cash_and_rejects_duplicates():
+    """Exercise the real signed-reversal constraint and uniqueness in disposable CI PostgreSQL."""
+    with psycopg.connect(TEST_DATABASE_URL) as connection:
+        business_id = connection.execute(
+            "INSERT INTO businesses(name) VALUES ('Loan reversal integration test') RETURNING id"
+        ).fetchone()[0]
+        original_id = connection.execute(
+            """
+            INSERT INTO simple_cash_movements(
+                business_id,movement_type,cash_location,amount,movement_date,description
+            ) VALUES (%s,'EXPENSE','BANK',51945,'2026-12-20','Loan installment original')
+            RETURNING id
+            """,
+            (business_id,),
+        ).fetchone()[0]
+        connection.execute(
+            """
+            INSERT INTO simple_cash_movements(
+                business_id,movement_type,cash_location,amount,movement_date,
+                description,reversal_of_movement_id
+            ) VALUES (%s,'EXPENSE','BANK',-51945,'2026-12-26',
+                      'Loan installment reversal',%s)
+            """,
+            (business_id, original_id),
+        )
+        balance_delta = connection.execute(
+            """
+            SELECT COALESCE(SUM(
+                CASE WHEN movement_type='INCOME' THEN amount
+                     WHEN movement_type='EXPENSE' THEN -amount ELSE 0 END
+            ),0)
+            FROM simple_cash_movements
+            WHERE business_id=%s AND cash_location='BANK'
+            """,
+            (business_id,),
+        ).fetchone()[0]
+        assert balance_delta == 0
+
+        with pytest.raises(psycopg.errors.UniqueViolation):
+            with connection.transaction():
+                connection.execute(
+                    """
+                    INSERT INTO simple_cash_movements(
+                        business_id,movement_type,cash_location,amount,movement_date,
+                        description,reversal_of_movement_id
+                    ) VALUES (%s,'EXPENSE','BANK',-51945,'2026-12-26',
+                              'Duplicate loan installment reversal',%s)
+                    """,
+                    (business_id, original_id),
+                )
