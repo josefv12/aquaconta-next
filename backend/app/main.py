@@ -3666,8 +3666,6 @@ class SimpleLoanInput(BaseModel):
             raise ValueError("Indica cuántos meses dura el período de gracia")
         if not self.has_grace_period and self.grace_period_months != 0:
             raise ValueError("Los meses de gracia deben ser cero cuando no hay período de gracia")
-        if self.grace_period_months >= self.installments_count:
-            raise ValueError("Los meses de gracia deben ser menores al número de cuotas")
         return self
 
 
