@@ -445,6 +445,71 @@ def test_postgres_signed_loan_reversal_restores_cash_and_rejects_duplicates():
                 )
 
 
+def test_budget_performance_respects_month_end_cancellation_date(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import main as main_module
+
+    with psycopg.connect(TEST_DATABASE_URL) as connection:
+        user_id = connection.execute(
+            """
+            INSERT INTO app_users(external_auth_id,email,full_name)
+            VALUES ('budget-period-test-' || gen_random_uuid()::text,
+                    'budget-period-' || gen_random_uuid()::text || '@example.test',
+                    'Budget integration test')
+            RETURNING id
+            """
+        ).fetchone()[0]
+        business_id = connection.execute(
+            "INSERT INTO businesses(name) VALUES ('Budget cancellation period test') RETURNING id"
+        ).fetchone()[0]
+        connection.execute(
+            "INSERT INTO business_memberships(business_id,user_id,role) VALUES (%s,%s,'OWNER')",
+            (business_id,user_id),
+        )
+        category_id = connection.execute(
+            """
+            INSERT INTO financial_categories(business_id,name,category_type)
+            VALUES (%s,'Energía','EXPENSE') RETURNING id
+            """,
+            (business_id,),
+        ).fetchone()[0]
+        budget_id = connection.execute(
+            "INSERT INTO simple_budgets(business_id,name,year) VALUES (%s,'Presupuesto prueba',2026) RETURNING id",
+            (business_id,),
+        ).fetchone()[0]
+        connection.execute(
+            "INSERT INTO simple_budget_lines(budget_id,category_id,month,amount) VALUES (%s,%s,11,2000)",
+            (budget_id,category_id),
+        )
+        connection.execute(
+            """
+            INSERT INTO financial_transactions(
+                business_id,category_id,transaction_type,description,amount,transaction_date,
+                status,paid_amount,cancelled_at,cancelled_by
+            ) VALUES
+                (%s,%s,'EXPENSE','Cancelado después del cierre',1000,'2026-11-15','CANCELLED',0,'2026-12-01',%s),
+                (%s,%s,'EXPENSE','Cancelado dentro del mes',500,'2026-11-20','CANCELLED',0,'2026-11-25',%s)
+            """,
+            (business_id,category_id,user_id,business_id,category_id,user_id),
+        )
+
+    identity={"user_id":str(user_id),"business_id":str(business_id),"role":"OWNER"}
+    monkeypatch.setattr(main_module,"database_url",lambda:TEST_DATABASE_URL)
+    main_module.app.dependency_overrides[main_module.current_identity]=lambda:identity
+    client=TestClient(main_module.app)
+    try:
+        response=client.get(f"/api/v1/finance/budgets/{budget_id}/performance")
+        assert response.status_code==200,response.text
+        row=response.json()["performance"][0]
+        assert row["actual_amount"]=="1000.00"
+        assert row["remaining_amount"]=="1000.00"
+    finally:
+        main_module.app.dependency_overrides.pop(main_module.current_identity,None)
+        client.close()
+        with psycopg.connect(TEST_DATABASE_URL) as connection:
+            connection.execute("DELETE FROM businesses WHERE id=%s",(business_id,))
+
+
 def test_loan_payment_reversal_endpoint_round_trip_on_disposable_postgres(monkeypatch):
     """Exercise the real FastAPI route and its transaction against CI's disposable PostgreSQL."""
     from fastapi.testclient import TestClient
