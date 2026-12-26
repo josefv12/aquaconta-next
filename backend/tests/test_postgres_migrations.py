@@ -135,6 +135,63 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
         ).fetchone()
         assert loan_payment_transaction_column is not None
 
+        loan_cash_link_columns = {
+            row[0]
+            for row in connection.execute(
+                """
+                SELECT column_name
+                FROM information_schema.columns
+                WHERE table_schema='public'
+                  AND table_name='simple_cash_movements'
+                  AND column_name IN ('loan_id','loan_payment_id')
+                """
+            ).fetchall()
+        }
+        assert loan_cash_link_columns == {"loan_id", "loan_payment_id"}
+
+        loan_cash_link_fks = {
+            row[0]
+            for row in connection.execute(
+                """
+                SELECT constraint_name
+                FROM information_schema.table_constraints
+                WHERE table_schema='public'
+                  AND table_name='simple_cash_movements'
+                  AND constraint_type='FOREIGN KEY'
+                  AND constraint_name IN (
+                    'simple_cash_movements_loan_id_fkey',
+                    'simple_cash_movements_loan_payment_id_fkey'
+                  )
+                """
+            ).fetchall()
+        }
+        assert loan_cash_link_fks == {
+            "simple_cash_movements_loan_id_fkey",
+            "simple_cash_movements_loan_payment_id_fkey",
+        }
+
+        loan_cash_link_check = connection.execute(
+            """
+            SELECT pg_get_constraintdef(oid)
+            FROM pg_constraint
+            WHERE conrelid='public.simple_cash_movements'::regclass
+              AND conname='ck_simple_cash_movement_loan_link'
+            """
+        ).fetchone()
+        assert loan_cash_link_check is not None
+        assert "movement_type" in loan_cash_link_check[0]
+
+        for index_name in (
+            "uq_simple_cash_movements_loan_disbursement",
+            "uq_simple_cash_movements_loan_payment",
+        ):
+            link_index = connection.execute(
+                "SELECT indexdef FROM pg_indexes WHERE schemaname='public' AND indexname=%s",
+                (index_name,),
+            ).fetchone()
+            assert link_index is not None
+            assert "UNIQUE" in link_index[0]
+
         loan_installment_index = connection.execute(
             """
             SELECT indexdef FROM pg_indexes
