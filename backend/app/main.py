@@ -3949,10 +3949,7 @@ def validate_opening_balance_update(
         current
         and current.get("opening_balance_configured", False)
         and first_movement_date is not None
-        and (
-            current["opening_balance"] != requested_balance
-            or current["opening_date"] != requested_date
-        )
+        and current["opening_balance"] != requested_balance
     ):
         raise HTTPException(
             status_code=409,
@@ -3979,17 +3976,42 @@ def update_simple_cash_account(
                 )
                 current=cursor.fetchone()
                 cursor.execute(
-                    """SELECT MIN(movement_date) AS first_movement_date
-                       FROM simple_cash_movements
-                       WHERE business_id=%s AND cash_location=%s""",
-                    (identity["business_id"],account_type),
+                    """SELECT account_type,opening_balance,opening_date,opening_balance_configured
+                       FROM simple_cash_accounts
+                       WHERE business_id=%s AND is_active=TRUE
+                       FOR UPDATE""",
+                    (identity["business_id"],),
                 )
-                first_movement_date=cursor.fetchone()["first_movement_date"]
-                validate_opening_balance_update(
-                    current,
-                    first_movement_date,
-                    quantized_money(request.opening_balance),
-                    request.opening_date,
+                accounts = {row["account_type"]: row for row in cursor.fetchall()}
+                for location, account in accounts.items():
+                    cursor.execute(
+                        """SELECT MIN(movement_date) AS first_movement_date
+                           FROM simple_cash_movements
+                           WHERE business_id=%s AND cash_location=%s""",
+                        (identity["business_id"], location),
+                    )
+                    first_movement_date = cursor.fetchone()["first_movement_date"]
+                    if first_movement_date is not None and request.opening_date > first_movement_date:
+                        raise HTTPException(
+                            status_code=409,
+                            detail=(
+                                "La fecha inicial compartida no puede ser posterior al primer "
+                                f"movimiento de {('caja' if location == 'CASH' else 'banco')} "
+                                f"({first_movement_date.isoformat()})."
+                            ),
+                        )
+                    if location == account_type:
+                        validate_opening_balance_update(
+                            current,
+                            first_movement_date,
+                            quantized_money(request.opening_balance),
+                            request.opening_date,
+                        )
+                cursor.execute(
+                    """UPDATE simple_cash_accounts
+                       SET opening_date=%s
+                       WHERE business_id=%s AND is_active=TRUE""",
+                    (request.opening_date, identity["business_id"]),
                 )
                 cursor.execute(
                     """INSERT INTO simple_cash_accounts(
