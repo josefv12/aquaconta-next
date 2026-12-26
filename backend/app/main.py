@@ -4277,7 +4277,8 @@ def list_simple_loans(identity: dict[str,str] = Depends(current_identity)) -> di
                 cursor.execute(
                     """SELECT p.loan_id,p.installment_number
                        FROM simple_loan_payments p JOIN simple_loans l ON l.id=p.loan_id
-                       WHERE l.business_id=%s AND p.installment_number IS NOT NULL""",
+                       WHERE l.business_id=%s AND p.installment_number IS NOT NULL
+                         AND p.reversed_at IS NULL""",
                     (identity["business_id"],),
                 )
                 paid_rows=cursor.fetchall()
