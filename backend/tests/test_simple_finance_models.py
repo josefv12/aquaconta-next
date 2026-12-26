@@ -1165,3 +1165,11 @@ def test_loan_payment_reversal_uses_payment_chronology_for_installments_and_extr
     assert 'payment_date>%s OR (payment_date=%s AND created_at>%s)' in source
     assert 'Solo se puede revertir el último pago vigente' in source
     assert 'No se puede revertir automáticamente una cuota sin número de cuota' not in source
+
+
+def test_equal_shared_expense_allocation_excludes_deleted_biofloc_cycles():
+    import inspect
+    from app.main import allocate_biofloc_expense_equally
+
+    source = inspect.getsource(allocate_biofloc_expense_equally)
+    assert "source_entity='lots' AND r.source_deleted_at IS NULL" in source
