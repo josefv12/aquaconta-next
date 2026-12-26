@@ -58,7 +58,7 @@ type AccountTemplate = {
   display_order: number;
 };
 
-function AccountTemplatePage() {
+export function AccountTemplatePage() {
   const [accounts, setAccounts] = useState<AccountTemplate[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -252,7 +252,7 @@ type VoucherRow = {
 };
 type VoucherLineDraft = { account_id: string; debit: string; credit: string; description: string; cycle_external_id: string };
 
-function VouchersPage({ token }: { token: string }) {
+export function VouchersPage({ token }: { token: string }) {
   const [accounts, setAccounts] = useState<LedgerAccount[]>([]);
   const [vouchers, setVouchers] = useState<VoucherRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -454,7 +454,7 @@ function ThirdPartiesPage({ token }: { token: string }) {
   </section>;
 }
 
-function FinancialDocumentsPage({token,type}:{token:string;type:"RECEIVABLE"|"PAYABLE"}){
+export function FinancialDocumentsPage({token,type}:{token:string;type:"RECEIVABLE"|"PAYABLE"}){
   const [documents,setDocuments]=useState<FinancialDocumentRow[]>([]);
   const [parties,setParties]=useState<ThirdPartyRow[]>([]);
   const [accounts,setAccounts]=useState<LedgerAccount[]>([]);
@@ -517,7 +517,7 @@ function FinancialDocumentsPage({token,type}:{token:string;type:"RECEIVABLE"|"PA
   </section>;
 }
 
-function PaymentsPage({token}:{token:string}){
+export function PaymentsPage({token}:{token:string}){
   const [payments,setPayments]=useState<any[]>([]);const [cash,setCash]=useState<CashAccountRow[]>([]);const [docs,setDocs]=useState<FinancialDocumentRow[]>([]);
   const [type,setType]=useState<"COLLECTION"|"DISBURSEMENT">("COLLECTION");const [cashId,setCashId]=useState("");const [docId,setDocId]=useState("");const [amount,setAmount]=useState("");const [date,setDate]=useState(new Date().toLocaleDateString("en-CA",{timeZone:"America/Bogota"}));const [reference,setReference]=useState("");const [description,setDescription]=useState("");
   const [showForm,setShowForm]=useState(false);const [error,setError]=useState("");const [saving,setSaving]=useState(false);const [loading,setLoading]=useState(true);
@@ -869,7 +869,7 @@ type BudgetRow={id:string;name:string;year:number;status:string;line_count:numbe
 type BudgetDraftLine={account_id:string;month:string;amount:string;cycle_external_id:string};
 
 type BudgetPerformanceLine={id:string;month:number;account_code:string;account_name:string;nature:string;cycle_external_id:string|null;budget_amount:string;actual_amount:string;variance:string};
-function BudgetsPage({token}:{token:string}){
+export function BudgetsPage({token}:{token:string}){
   const [budgets,setBudgets]=useState<BudgetRow[]>([]);const [accounts,setAccounts]=useState<LedgerAccount[]>([]);
   const [showForm,setShowForm]=useState(false);const [name,setName]=useState("Presupuesto anual");const [year,setYear]=useState(String(new Date().getFullYear()));
   const [lines,setLines]=useState<BudgetDraftLine[]>([{account_id:"",month:"1",amount:"",cycle_external_id:""}]);
@@ -950,7 +950,7 @@ function BudgetsPage({token}:{token:string}){
 type LoanRow={id:string;lender_name:string;description:string;principal_amount:string;annual_interest_rate:string;start_date:string;maturity_date:string;status:string;third_party_name:string|null;installment_count:number;outstanding_balance:string;next_due_date:string|null};
 type LoanInstallment={id:string;installment_number:number;due_date:string;principal_amount:string;interest_amount:string;paid_amount:string;status:string;remaining_amount:string};
 type LoanDetail={id:string;lender_name:string;description:string;principal_amount:string;annual_interest_rate:string;start_date:string;maturity_date:string;status:string;third_party_id:string|null};
-function LoansPage({token}:{token:string}){
+export function LoansPage({token}:{token:string}){
   const [loans,setLoans]=useState<LoanRow[]>([]);const [cash,setCash]=useState<CashAccountRow[]>([]);const [parties,setParties]=useState<ThirdPartyRow[]>([]);
   const [showForm,setShowForm]=useState(false);const [lender,setLender]=useState("");const [description,setDescription]=useState("");const [principal,setPrincipal]=useState("");const [rate,setRate]=useState("0");const [startDate,setStartDate]=useState(new Date().toLocaleDateString("en-CA",{timeZone:"America/Bogota"}));const [term,setTerm]=useState("12");const [cashId,setCashId]=useState("");const [partyId,setPartyId]=useState("");
   const [selectedId,setSelectedId]=useState("");const [detail,setDetail]=useState<LoanDetail|null>(null);const [installments,setInstallments]=useState<LoanInstallment[]>([]);
@@ -1032,7 +1032,7 @@ function LoansPage({token}:{token:string}){
 }
 
 
-function FinancialReportsPage({token}:{token:string}){
+export function FinancialReportsPage({token}:{token:string}){
   const now=new Date();
   const [year,setYear]=useState(String(now.getFullYear()));
   const [month,setMonth]=useState(String(Number(new Intl.DateTimeFormat("en-US",{month:"2-digit",timeZone:"America/Bogota"}).format(now))));
@@ -1087,7 +1087,7 @@ function FinancialReportsPage({token}:{token:string}){
 
 
 type AccountingPeriodRow={id:string;year:number;month:number;status:string;opened_at:string;closed_at:string|null;voucher_count:number};
-function AccountingPeriodsPage({token}:{token:string}){
+export function AccountingPeriodsPage({token}:{token:string}){
   const [periods,setPeriods]=useState<AccountingPeriodRow[]>([]);
   const [loading,setLoading]=useState(true);const [closing,setClosing]=useState("");const [error,setError]=useState("");const [notice,setNotice]=useState("");
   const monthNames=["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
@@ -1505,14 +1505,6 @@ function SimpleReportsPage({token}:{token:string}){
   </section>;
 }
 
-void AccountTemplatePage;
-void VouchersPage;
-void FinancialDocumentsPage;
-void PaymentsPage;
-void AccountingPeriodsPage;
-void BudgetsPage;
-void LoansPage;
-void FinancialReportsPage;
 
 function App() {
   const [active, setActive] = useState("Resumen");
