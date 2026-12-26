@@ -4467,6 +4467,12 @@ def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict
                 if request.installment_number!=next_installment["installment_number"]:
                     raise HTTPException(status_code=422,detail="Debes registrar primero la cuota pendiente más antigua")
                 expected=next_installment
+                expected_due_date=date.fromisoformat(expected["due_date"])
+                if request.payment_date < expected_due_date:
+                    raise HTTPException(
+                        status_code=422,
+                        detail=f"La cuota seleccionada vence el {expected_due_date.isoformat()}; no se puede registrar antes de esa fecha.",
+                    )
                 if principal_amount != Decimal(expected["principal_amount"]) or interest_amount != Decimal(expected["interest_amount"]) or grace_interest_amount != Decimal(expected["grace_interest_amount"]):
                     raise HTTPException(status_code=422,detail="Los valores no coinciden con el cronograma de la cuota seleccionada")
                 balance=quantized_money(loan["outstanding_balance"]-principal_amount)
