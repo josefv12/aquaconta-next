@@ -506,10 +506,9 @@ def test_budget_performance_respects_month_end_cancellation_date(monkeypatch):
     finally:
         main_module.app.dependency_overrides.pop(main_module.current_identity,None)
         client.close()
-        with psycopg.connect(TEST_DATABASE_URL) as connection:
-            connection.execute("DELETE FROM audit_events WHERE business_id=%s",(business_id,))
-            connection.execute("DELETE FROM business_memberships WHERE business_id=%s",(business_id,))
-            connection.execute("DELETE FROM businesses WHERE id=%s",(business_id,))
+        # This integration test uses an isolated disposable PostgreSQL database.
+        # Audit events are append-only, so its fixture rows intentionally remain
+        # until the CI database container is discarded.
 
 
 def test_loan_payment_reversal_endpoint_round_trip_on_disposable_postgres(monkeypatch):
