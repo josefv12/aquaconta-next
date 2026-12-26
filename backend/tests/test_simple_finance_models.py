@@ -1049,3 +1049,63 @@ def test_new_business_provisions_simple_finance_defaults():
     assert "INSERT INTO financial_categories" in source
     assert "tuple([business[\"id\"]]*13)" in source
 
+
+
+
+def test_loan_payment_reversal_request_requires_reason_and_idempotency_key():
+    from app.main import SimpleLoanPaymentReversalRequest
+
+    payload = {
+        "idempotency_key": uuid4(),
+        "reversal_date": date(2026, 12, 26),
+        "reason": "Pago registrado por error",
+    }
+    request = SimpleLoanPaymentReversalRequest(**payload)
+    assert request.reason == "Pago registrado por error"
+
+    with pytest.raises(ValidationError):
+        SimpleLoanPaymentReversalRequest(
+            reversal_date=date(2026, 12, 26),
+            reason="Pago por error",
+        )
+
+    with pytest.raises(ValidationError):
+        SimpleLoanPaymentReversalRequest(
+            idempotency_key=uuid4(),
+            reversal_date=date(2026, 12, 26),
+            reason="mal",
+        )
+
+
+def test_loan_payment_reversal_endpoint_enforces_atomic_safety_guards():
+    import inspect
+    from app.main import reverse_simple_loan_payment
+
+    source = inspect.getsource(reverse_simple_loan_payment)
+    required_guards = [
+        "require_write_role(identity)",
+        "pg_advisory_xact_lock",
+        "FROM simple_loans WHERE id=%s AND business_id=%s FOR UPDATE",
+        "FROM simple_loan_payments WHERE id=%s AND loan_id=%s FOR UPDATE",
+        "Solo se puede revertir la última cuota vigente",
+        "No se encontró el movimiento de caja original de esta cuota",
+        "El movimiento de caja no coincide con el importe de la cuota",
+        "reversal_of_movement_id",
+        "reversal_cash_movement_id",
+        "reversed_at=now()",
+        "except HTTPException:",
+    ]
+    for guard in required_guards:
+        assert guard in source
+
+
+def test_loan_payment_reversal_preserves_original_payment_and_compensates_cash():
+    import inspect
+    from app.main import reverse_simple_loan_payment
+
+    source = inspect.getsource(reverse_simple_loan_payment)
+    assert "INSERT INTO simple_cash_movements(" in source
+    assert "VALUES (%s,'EXPENSE',%s,-%s,%s,%s,%s,%s)" in source
+    assert "UPDATE simple_loan_payments" in source
+    assert "DELETE FROM simple_loan_payments" not in source
+    assert "SET outstanding_balance=%s,grace_interest_pending=%s,status='ACTIVE'" in source
