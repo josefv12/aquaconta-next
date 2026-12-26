@@ -806,6 +806,7 @@ function SharedExpensesPage({token,onRegister}:{token:string;onRegister:()=>void
   const [error,setError]=useState("");const [notice,setNotice]=useState("");
   const money=(value:string|number|undefined)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value||0));
   async function load(){
+    setLoading(true);setError("");setExpenses([]);setCycles([]);
     try{
       const headers={Authorization:"Bearer "+token};
       const [expenseResponse,cycleResponse]=await Promise.all([
@@ -1327,7 +1328,7 @@ function SimpleCashPage({token}:{token:string}){
   const [reverseTarget,setReverseTarget]=useState<string|null>(null);const [reverseReason,setReverseReason]=useState("");const [reverseDate,setReverseDate]=useState(todayInBogota());
   const headers={Authorization:"Bearer "+token,"Content-Type":"application/json"};
   const cop=(v:string|number)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:0}).format(Number(v||0));
-  async function load(){setLoading(true);try{const suffix=month?"?month="+month:"";
+  async function load(){setLoading(true);setError("");setSummary({income_recognized:"0",expenses_recognized:"0",receivable:"0",payable:"0"});setBalances([]);setMovements([]);setOpening({});try{const suffix=month?"?month="+month:"";
     const [s,m,a]=await Promise.all([fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/summary",{headers}),fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/cash-movements"+suffix,{headers}),fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/cash-accounts",{headers})]);
     for(const x of [s,m,a])if(!x.ok)throw new Error("No fue posible cargar caja y bancos.");
     const sd=await s.json(),md=await m.json(),ad=await a.json();setSummary(sd.summary);setBalances(sd.cash_balances);setMovements(md.movements);
@@ -1385,9 +1386,9 @@ function SimpleLoansPage({token}:{token:string}){
   const regularInstallment=monthlyRate?principalValue*monthlyRate*Math.pow(1+monthlyRate,periods)/(Math.pow(1+monthlyRate,periods)-1):principalValue/periods;
   const graceInterest=monthlyInterest*grace;
   const estimatedTotal=regularInstallment*periods+graceInterest;
-  async function load(){setLoading(true);try{const r=await fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/loans",{headers});if(!r.ok)throw new Error("No fue posible cargar los préstamos.");const d=await r.json();setLoans(d.loans);}catch(e){setError(e instanceof Error?e.message:"Error");}finally{setLoading(false);}}
+  async function load(){setLoading(true);setError("");setLoans([]);try{const r=await fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/loans",{headers});if(!r.ok)throw new Error("No fue posible cargar los préstamos.");const d=await r.json();setLoans(d.loans);}catch(e){setError(e instanceof Error?e.message:"Error");}finally{setLoading(false);}}
   useEffect(()=>{void load();},[token]);
-  async function openLoan(l:Loan){setSelected(l);setError("");try{const r=await fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/loans/"+l.id,{headers});const d=await r.json();if(!r.ok)throw new Error(d.detail??"No fue posible consultar el préstamo.");setSelected(d.loan);setSchedule(d.schedule);setHistory(d.payments);setSummary(d.summary);setPayment(d.schedule[0]?.principal_amount??"0");setInterestPayment(d.schedule[0]?.interest_amount??"0");setGraceInterestPayment(d.schedule[0]?.grace_interest_amount??"0");setSelectedInstallment(d.schedule[0]?.installment_number);}catch(e){setError(e instanceof Error?e.message:"Error");}}
+  async function openLoan(l:Loan){setSelected(l);setError("");setSchedule([]);setHistory([]);setSummary(null);setPayment("0");setInterestPayment("0");setGraceInterestPayment("0");setSelectedInstallment(undefined);try{const r=await fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/loans/"+l.id,{headers});const d=await r.json();if(!r.ok)throw new Error(d.detail??"No fue posible consultar el préstamo.");setSelected(d.loan);setSchedule(d.schedule);setHistory(d.payments);setSummary(d.summary);setPayment(d.schedule[0]?.principal_amount??"0");setInterestPayment(d.schedule[0]?.interest_amount??"0");setGraceInterestPayment(d.schedule[0]?.grace_interest_amount??"0");setSelectedInstallment(d.schedule[0]?.installment_number);}catch(e){setError(e instanceof Error?e.message:"Error");}}
   async function create(e:FormEvent){e.preventDefault();setSaving(true);setError("");try{const r=await fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/loans",{method:"POST",headers,body:JSON.stringify({lender_name:lender,description,principal_amount:principal,annual_interest_rate:rate,start_date:start,installments_count:Number(installments),has_grace_period:hasGrace,grace_period_months:hasGrace?Number(graceMonths):0,cash_location:loanLocation})});const d=await r.json();if(!r.ok)throw new Error(d.detail??"No fue posible guardar.");setShow(false);setLender("");setDescription("");setPrincipal("");setSelected(d.loan);await load();await openLoan(d.loan);}catch(e){setError(e instanceof Error?e.message:"Error");}finally{setSaving(false);}}
   async function pay(e:FormEvent){e.preventDefault();if(!selected||selectedInstallment===undefined)return;setSaving(true);setError("");try{const r=await fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/loans/"+selected.id+"/payments",{method:"POST",headers,body:JSON.stringify({principal_amount:payment,installment_number:selectedInstallment,interest_amount:interestPayment,grace_interest_amount:graceInterestPayment,payment_date:date,cash_location:location,description:paymentDescription||"Pago de préstamo"})});const d=await r.json();if(!r.ok)throw new Error(d.detail??"No fue posible registrar el pago.");setPayment("");setInterestPayment("0");setGraceInterestPayment("0");setPaymentDescription("");setSelectedInstallment(undefined);const refreshed={...selected,outstanding_balance:d.outstanding_balance,grace_interest_pending:d.grace_interest_pending,status:d.status};await load();await openLoan(refreshed);setSelected(refreshed);}catch(e){setError(e instanceof Error?e.message:"Error");}finally{setSaving(false);}}
   async function reversePayment(){if(!selected||!reversingPayment)return;setSaving(true);setError("");try{const r=await fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/loans/"+selected.id+"/payments/"+reversingPayment.id+"/reverse",{method:"POST",headers,body:JSON.stringify({idempotency_key:crypto.randomUUID(),reversal_date:reverseDate,reason:reverseReason.trim()})});const d=await r.json();if(!r.ok)throw new Error(d.detail??"No fue posible revertir la cuota.");setReversingPayment(null);setReverseReason("");await load();await openLoan(selected);}catch(e){setError(e instanceof Error?e.message:"Error");}finally{setSaving(false);}}
@@ -1429,10 +1430,10 @@ function SimpleBudgetsPage({token}:{token:string}){
   const [selected,setSelected]=useState("");const [performance,setPerformance]=useState<{category_name:string;month:number;cycle_external_id:string|null;budget_amount:string;actual_amount:string;remaining_amount:string}[]>([]);
   const [error,setError]=useState("");const [loading,setLoading]=useState(true);const [saving,setSaving]=useState(false);
   const headers={Authorization:"Bearer "+token,"Content-Type":"application/json"};const cop=(v:string)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:0}).format(Number(v||0));
-  async function load(){setLoading(true);try{const [c,b]=await Promise.all([fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/categories",{headers}),fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/budgets",{headers})]);if(!c.ok||!b.ok)throw new Error("No fue posible cargar presupuestos.");const cd=await c.json(),bd=await b.json();setCategories(cd.categories.filter((x:{category_type:string})=>x.category_type==="EXPENSE"));setBudgets(bd.budgets);if(!category)setCategory(cd.categories.find((x:{category_type:string})=>x.category_type==="EXPENSE")?.id??"");}catch(e){setError(e instanceof Error?e.message:"Error");}finally{setLoading(false);}}
+  async function load(){setLoading(true);setError("");setCategories([]);setBudgets([]);setPerformance([]);try{const [c,b]=await Promise.all([fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/categories",{headers}),fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/budgets",{headers})]);if(!c.ok||!b.ok)throw new Error("No fue posible cargar presupuestos.");const cd=await c.json(),bd=await b.json();setCategories(cd.categories.filter((x:{category_type:string})=>x.category_type==="EXPENSE"));setBudgets(bd.budgets);if(!category)setCategory(cd.categories.find((x:{category_type:string})=>x.category_type==="EXPENSE")?.id??"");}catch(e){setError(e instanceof Error?e.message:"Error");}finally{setLoading(false);}}
   useEffect(()=>{void load();},[token]);
   async function create(e:FormEvent){e.preventDefault();setSaving(true);setError("");try{const r=await fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/budgets",{method:"POST",headers,body:JSON.stringify({name,year:Number(year),lines:[{category_id:category,month:Number(month),amount,cycle_external_id:cycle||null}]})});const d=await r.json();if(!r.ok)throw new Error(d.detail??"No fue posible guardar.");setSelected(d.budget.id);setAmount("");setCycle("");await load();await showPerformance(d.budget.id);}catch(e){setError(e instanceof Error?e.message:"Error");}finally{setSaving(false);}}
-  async function showPerformance(id:string){setSelected(id);setError("");try{const r=await fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/budgets/"+id+"/performance",{headers});const d=await r.json();if(!r.ok)throw new Error(d.detail??"No fue posible consultar la ejecución.");setPerformance(d.performance);}catch(e){setError(e instanceof Error?e.message:"Error");}}
+  async function showPerformance(id:string){setSelected(id);setError("");setPerformance([]);try{const r=await fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/budgets/"+id+"/performance",{headers});const d=await r.json();if(!r.ok)throw new Error(d.detail??"No fue posible consultar la ejecución.");setPerformance(d.performance);}catch(e){setError(e instanceof Error?e.message:"Error");}}
   return <section className="vouchers-page"><div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> PLANIFICACIÓN</div><h1>Presupuestos</h1><p className="subtitle">Planea cuánto gastar por concepto, mes y ciclo. Puedes agregar varias líneas al mismo presupuesto.</p></div></div>{error&&<div className="inline-error">{error}</div>}
     <section className="panel voucher-form-panel"><div className="panel-heading"><div><h2>Agregar valor al presupuesto</h2><p>Usa el mismo nombre y año para completar el presupuesto con más conceptos y meses.</p></div></div><form className="voucher-form" onSubmit={create}><div className="form-grid"><label>Nombre<input value={name} onChange={e=>setName(e.target.value)} required/></label><label>Año<input type="number" min="2000" max="2200" value={year} onChange={e=>setYear(e.target.value)}/></label><label>Concepto<select value={category} onChange={e=>setCategory(e.target.value)}>{categories.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label><label>Mes<select value={month} onChange={e=>setMonth(e.target.value)}>{Array.from({length:12},(_,i)=><option key={i+1} value={i+1}>{new Date(2026,i,1).toLocaleString("es-CO",{month:"long"})}</option>)}</select></label><label>Valor previsto<input type="number" min="0" step="0.01" value={amount} onChange={e=>setAmount(e.target.value)} required/></label><label>Ciclo (opcional)<input value={cycle} onChange={e=>setCycle(e.target.value)}/></label></div><button className="primary-action" disabled={saving||!category}>{saving?"Guardando…":"Guardar línea de presupuesto"}</button></form></section>
     <section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Presupuestos guardados</h2><p>Selecciona uno para ver cuánto llevas gastado frente a lo planeado.</p></div></div>{loading?<div className="table-empty">Cargando…</div>:budgets.length===0?<div className="table-empty">Aún no hay presupuestos.</div>:budgets.map(b=><div key={b.id} className="budget-simple-row"><strong>{b.name} · {b.year}</strong><span>{b.lines.length} líneas</span><button className="secondary-action" onClick={()=>void showPerformance(b.id)}>Ver ejecución</button></div>)}</section>
@@ -1454,7 +1455,7 @@ function SimpleReportsPage({token}:{token:string}){
   useEffect(()=>{
     let cancelled=false;
     async function load(){
-      setLoading(true);setError("");
+      setLoading(true);setError("");setData(null);setCash([]);setCycles([]);setUnassignedCosts([]);
       try{
         const headers={Authorization:"Bearer "+token};
         const [financeResponse,cycleResponse]=await Promise.all([
@@ -1473,7 +1474,7 @@ function SimpleReportsPage({token}:{token:string}){
   },[token,month,year,monthNumber]);
   const income=Number(data?.income_recognized||0),financialExpense=Number(data?.expenses_recognized||0);
   const relevantCycles=cycles.filter((cycle:any)=>cycle.biofloc_cost_detail_valid===true||(cycle.lot?.fecha_siembra&&cycle.lot.fecha_siembra<=asOfDate));
-  const bioflocCostsComplete=unassignedCosts.length===0&&relevantCycles.every((cycle:any)=>typeof cycle.biofloc_cost_to_month==="string"&&cycle.monthly?.result_complete===true);
+  const bioflocCostsComplete=Boolean(data)&&unassignedCosts.length===0&&relevantCycles.every((cycle:any)=>typeof cycle.biofloc_cost_to_month==="string"&&cycle.monthly?.result_complete===true);
   const bioflocProductionCost=relevantCycles.reduce((sum:number,cycle:any)=>sum+Number(cycle.biofloc_cost_to_month??0),0);
   const expense=financialExpense+bioflocProductionCost;
   const balance=cash.reduce((sum,item)=>sum+Number(item.balance),0);
@@ -1568,7 +1569,9 @@ function App() {
   const dashboardExpenses = Number(dashboard?.expenses_recognized ?? 0) + monthlyBioflocCosts.amount;
 
   useEffect(() => {
-    if (!token) return;
+    if (!token) { setDashboard(null); return; }
+    let cancelled = false;
+    setDashboard(null);
     fetch(`${import.meta.env.VITE_API_URL}/api/v1/finance/summary?month=${reportYear}-${String(reportMonth).padStart(2,"0")}`, {
       headers: { Authorization: `Bearer ${token}` },
     })
@@ -1576,12 +1579,14 @@ function App() {
         if (!response.ok) throw new Error("No fue posible cargar el resumen financiero.");
         return response.json() as Promise<{summary: Omit<DashboardData,"cash_balances">; cash_balances: DashboardData["cash_balances"]}>;
       })
-      .then(data => setDashboard({...data.summary,cash_balances:data.cash_balances}))
-      .catch(() => setDashboard(null));
+      .then(data => { if (!cancelled) setDashboard({...data.summary,cash_balances:data.cash_balances}); })
+      .catch(() => { if (!cancelled) setDashboard(null); });
+    return () => { cancelled = true; };
   }, [token, reportYear, reportMonth]);
 
   useEffect(() => {
     if (!token) { setMonthlyBioflocCosts({amount:0,complete:false}); return; }
+    setMonthlyBioflocCosts({amount:0,complete:false});
     let cancelled = false;
     const headers = { Authorization: `Bearer ${token}` };
     fetch(`${import.meta.env.VITE_API_URL}/api/v1/cycles/financial-summary?year=${reportYear}&month=${reportMonth}`, {headers})
@@ -1608,6 +1613,7 @@ function App() {
 
   useEffect(() => {
     if (!token) { setMonthlyTrend([]); return; }
+    setMonthlyTrend([]);
     let cancelled = false;
     const endMonth = `${reportYear}-${String(reportMonth).padStart(2,"0")}`;
     fetch(`${import.meta.env.VITE_API_URL}/api/v1/finance/trend?end_month=${endMonth}`, {
