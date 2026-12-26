@@ -1967,7 +1967,7 @@ def cycle_financial_summary(
                       AND date_trunc('month',(r.payload->>'fecha')::date)::date<=%s
                     GROUP BY a.cycle_external_id,date_trunc('month',(r.payload->>'fecha')::date)::date
                     """,
-                    (identity["business_id"],period_month),
+                    (identity["business_id"],period_month,period_month),
                 )
                 allocation_rows=cursor.fetchall()
     except psycopg.Error as exc:
