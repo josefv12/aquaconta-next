@@ -962,8 +962,10 @@ def financial_documents_aging(
                                  AND (lp.reversal_cash_movement_id IS NULL OR reversal.movement_date>%s)
                              ),0),0)::numeric(18,2) AS balance
                       FROM financial_transactions t
+                      JOIN financial_categories c ON c.id=t.category_id
                       WHERE t.business_id=%s
                         AND t.transaction_type IN ('INCOME','EXPENSE')
+                        AND (t.transaction_type<>'INCOME' OR c.name<>'Aportes del propietario')
                         AND t.transaction_date<=%s
                         AND (t.status<>'CANCELLED' OR t.cancelled_at::date>%s)
                     )
