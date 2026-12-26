@@ -1245,3 +1245,39 @@ def test_loan_payment_requests_are_idempotent_and_protect_extra_principal_retrie
     assert "request.idempotency_key,total_amount" in source
     assert '"replayed": True' in source
 
+
+
+def test_simple_loan_interest_is_accrued_per_installment_and_not_created_at_payment():
+    import inspect
+    from app.main import create_simple_loan, pay_simple_loan, sync_simple_loan_interest_accruals
+
+    helper_source = inspect.getsource(sync_simple_loan_interest_accruals)
+    create_source = inspect.getsource(create_simple_loan)
+    payment_source = inspect.getsource(pay_simple_loan)
+
+    assert "simple_loan_id" in helper_source
+    assert "simple_loan_installment_number" in helper_source
+    assert "VALUES (%s,%s,'EXPENSE',%s,%s,%s,%s,%s,'PENDING',0,%s,%s)" in helper_source
+    assert "initial_schedule=build_loan_schedule(row)" in create_source
+    assert "sync_simple_loan_interest_accruals(cursor,identity[\"business_id\"],row,initial_schedule)" in create_source
+    assert "SET status='PAID',paid_amount=amount" in payment_source
+    assert "INSERT INTO financial_transactions" not in payment_source
+
+
+def test_simple_loan_payment_reversal_restores_accrued_interest_obligation():
+    import inspect
+    from app.main import reverse_simple_loan_payment
+
+    source = inspect.getsource(reverse_simple_loan_payment)
+    assert "SET status='PENDING',paid_amount=0,cancelled_at=NULL" in source
+    assert "sync_simple_loan_interest_accruals(" in source
+    assert "build_loan_schedule(restored_loan,restored_paid)" in source
+
+
+def test_simple_loan_interest_accruals_are_recalculated_after_extra_principal_payment():
+    import inspect
+    from app.main import pay_simple_loan
+
+    source = inspect.getsource(pay_simple_loan)
+    assert "updated_schedule=build_loan_schedule(updated_loan,updated_paid)" in source
+    assert "sync_simple_loan_interest_accruals(cursor,identity[\"business_id\"],updated_loan,updated_schedule)" in source
