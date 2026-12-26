@@ -1164,6 +1164,7 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
     const params=new URLSearchParams();
     if(month)params.set("month",month);
     if(filter){params.set("transaction_type",filter);params.set("open_only","true");}
+    if(filter==="INCOME")params.set("exclude_owner_contributions","true");
     if(salesOnly){params.set("transaction_type","INCOME");params.set("category_name","Venta de pescado");}
     const query=params.toString();
     try{
