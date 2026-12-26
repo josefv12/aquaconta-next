@@ -1968,14 +1968,14 @@ def cycle_financial_summary(
                 cursor.execute(
                     """
                     SELECT t.cycle_external_id,date_trunc('month',t.transaction_date)::date AS period_month,
-                           SUM(CASE WHEN t.transaction_type='INCOME' THEN t.amount ELSE 0 END)::numeric(18,2) AS income,
+                           SUM(CASE WHEN t.transaction_type='INCOME' AND c.name<>'Aportes del propietario' THEN t.amount ELSE 0 END)::numeric(18,2) AS income,
                            SUM(CASE WHEN t.transaction_type='EXPENSE' AND c.name IN
                              ('Alimento','Alevinos','Insumos de biofloc','Energía','Mano de obra','Sanidad y manejo')
                              THEN t.amount ELSE 0 END)::numeric(18,2) AS production_cost,
                            SUM(CASE WHEN t.transaction_type='EXPENSE' AND c.name NOT IN
                              ('Alimento','Alevinos','Insumos de biofloc','Energía','Mano de obra','Sanidad y manejo')
                              THEN t.amount ELSE 0 END)::numeric(18,2) AS operating_expenses,
-                           (SUM(CASE WHEN t.transaction_type='INCOME' THEN t.amount ELSE 0 END)
+                           (SUM(CASE WHEN t.transaction_type='INCOME' AND c.name<>'Aportes del propietario' THEN t.amount ELSE 0 END)
                             -SUM(CASE WHEN t.transaction_type='EXPENSE' THEN t.amount ELSE 0 END))::numeric(18,2) AS operating_result,
                            COALESCE(ARRAY_AGG(DISTINCT c.name) FILTER (WHERE t.transaction_type='EXPENSE' AND c.name IN
                              ('Alimento','Alevinos','Insumos de biofloc','Energía','Mano de obra','Sanidad y manejo','Mantenimiento','Transporte','Administración','Otros gastos')),ARRAY[]::text[]) AS production_cost_categories
@@ -2063,18 +2063,34 @@ def cycle_financial_summary(
                            COALESCE(SUM(COALESCE(payments.settled_amount,0)),0)::numeric(18,2) AS settled_amount,
                            COALESCE(SUM(GREATEST(t.amount-COALESCE(payments.settled_amount,0),0)),0)::numeric(18,2) AS pending_amount
                     FROM financial_transactions t
+                    JOIN financial_categories c ON c.id=t.category_id
                     LEFT JOIN LATERAL (
-                      SELECT SUM(m.amount)::numeric(18,2) AS settled_amount
+                      SELECT COALESCE(
+                        SUM(m.amount)::numeric(18,2),
+                        (
+                          SELECT SUM(lp.interest_amount+lp.grace_interest_amount)
+                          FROM simple_loan_payments lp
+                          JOIN simple_loans l ON l.id=lp.loan_id
+                          LEFT JOIN simple_cash_movements reversal
+                            ON reversal.id=lp.reversal_cash_movement_id
+                          WHERE l.business_id=t.business_id
+                            AND lp.financial_transaction_id=t.id
+                            AND lp.payment_date<=%s
+                            AND (lp.reversal_cash_movement_id IS NULL OR reversal.movement_date>%s)
+                        ),
+                        0
+                      )::numeric(18,2) AS settled_amount
                       FROM simple_cash_movements m
                       WHERE m.business_id=t.business_id AND m.transaction_id=t.id
                         AND m.movement_type=t.transaction_type AND m.movement_date<=%s
                     ) payments ON TRUE
                     WHERE t.business_id=%s AND t.cycle_external_id IS NOT NULL
+                      AND (t.transaction_type<>'INCOME' OR c.name<>'Aportes del propietario')
                       AND (t.status<>'CANCELLED' OR t.cancelled_at::date>%s)
                       AND t.transaction_date<=%s
                     GROUP BY t.cycle_external_id,t.transaction_type
                     """,
-                    (date(year,month,calendar.monthrange(year,month)[1]),identity["business_id"],date(year,month,calendar.monthrange(year,month)[1]),date(year,month,calendar.monthrange(year,month)[1])),
+                    (date(year,month,calendar.monthrange(year,month)[1]),date(year,month,calendar.monthrange(year,month)[1]),date(year,month,calendar.monthrange(year,month)[1]),identity["business_id"],date(year,month,calendar.monthrange(year,month)[1]),date(year,month,calendar.monthrange(year,month)[1])),
                 )
                 settlement_rows=cursor.fetchall()
                 cursor.execute(
@@ -3773,12 +3789,20 @@ def simple_finance_summary(
                 totals["shared_expenses"]=cursor.fetchone()["shared_expenses"]
                 cursor.execute(
                     """SELECT
-                         COALESCE(SUM(m.amount) FILTER (WHERE m.movement_type='INCOME' AND m.transaction_id IS NOT NULL),0)::numeric(18,2) AS cash_collections,
+                         COALESCE(SUM(m.amount) FILTER (
+                           WHERE m.movement_type='INCOME' AND m.transaction_id IS NOT NULL
+                             AND COALESCE(c.name,'')<>'Aportes del propietario'
+                         ),0)::numeric(18,2) AS cash_collections,
+                         COALESCE(SUM(m.amount) FILTER (
+                           WHERE m.movement_type='INCOME' AND m.transaction_id IS NOT NULL
+                             AND c.name='Aportes del propietario'
+                         ),0)::numeric(18,2) AS cash_owner_contributions,
                          COALESCE(SUM(m.amount) FILTER (WHERE m.movement_type='INCOME' AND m.transaction_id IS NULL AND m.description LIKE 'Desembolso de préstamo:%%'),0)::numeric(18,2) AS cash_financing_inflows,
                          COALESCE(SUM(m.amount) FILTER (WHERE m.movement_type='EXPENSE' AND COALESCE(m.description,'') NOT LIKE 'Traslado a %%'),0)::numeric(18,2) AS cash_disbursements
                        FROM simple_cash_movements m
                        LEFT JOIN financial_transactions t
                          ON t.id=m.transaction_id AND t.business_id=m.business_id
+                       LEFT JOIN financial_categories c ON c.id=t.category_id
                        WHERE m.business_id=%s
                          AND m.movement_type IN ('INCOME','EXPENSE')
                          AND (%s::date IS NULL OR m.movement_date<=%s::date)
@@ -3788,10 +3812,12 @@ def simple_finance_summary(
                 )
                 cash_flow=cursor.fetchone()
                 totals["cash_collections"]=cash_flow["cash_collections"]
+                totals["cash_owner_contributions"]=cash_flow["cash_owner_contributions"]
                 totals["cash_financing_inflows"]=cash_flow["cash_financing_inflows"]
                 totals["cash_disbursements"]=cash_flow["cash_disbursements"]
                 totals["net_cash_flow"]=(
                     Decimal(str(cash_flow["cash_collections"]))+
+                    Decimal(str(cash_flow["cash_owner_contributions"]))+
                     Decimal(str(cash_flow["cash_financing_inflows"]))-
                     Decimal(str(cash_flow["cash_disbursements"]))
                 )
