@@ -26,3 +26,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_financial_transactions_simple_loan_installm
 CREATE INDEX IF NOT EXISTS ix_financial_transactions_loan_due
   ON financial_transactions(business_id, simple_loan_id, transaction_date)
   WHERE simple_loan_id IS NOT NULL;
+
+INSERT INTO schema_migrations(version,name)
+VALUES ('0040','simple_loan_interest_accrual')
+ON CONFLICT (version) DO NOTHING;
