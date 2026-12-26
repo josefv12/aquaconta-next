@@ -4348,6 +4348,169 @@ def create_simple_loan(request: SimpleLoanInput,identity: dict[str,str] = Depend
     return {"loan":row}
 
 
+class SimpleLoanPaymentReversalRequest(BaseModel):
+    idempotency_key: UUID
+    reversal_date: date
+    reason: str = Field(min_length=5, max_length=240)
+
+
+@app.post("/api/v1/finance/loans/{loan_id}/payments/{payment_id}/reverse", tags=["simple-finance"], status_code=201)
+def reverse_simple_loan_payment(
+    loan_id: UUID,
+    payment_id: UUID,
+    request: SimpleLoanPaymentReversalRequest,
+    identity: dict[str, str] = Depends(current_identity),
+) -> dict[str, Any]:
+    """Reverse only the latest installment, preserving the original payment and audit trail."""
+    require_write_role(identity)
+    request_id = str(request.idempotency_key)
+    reason = request.reason.strip()
+    if len(reason) < 5:
+        raise HTTPException(status_code=422, detail="La razón debe tener al menos 5 caracteres")
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",
+                    (identity["user_id"], request_id),
+                )
+                cursor.execute(
+                    "SELECT pg_advisory_xact_lock(hashtext(%s))",
+                    (f"{identity['business_id']}:{request.idempotency_key}",),
+                )
+                cursor.execute(
+                    """SELECT id,reversal_cash_movement_id,reversal_reason,reversed_at
+                       FROM simple_loan_payments
+                       WHERE id=%s AND loan_id=%s""",
+                    (payment_id, loan_id),
+                )
+                prior = cursor.fetchone()
+                if prior and prior["reversal_cash_movement_id"]:
+                    cursor.execute(
+                        """SELECT id,movement_type,cash_location,amount,movement_date,description
+                           FROM simple_cash_movements WHERE id=%s AND business_id=%s""",
+                        (prior["reversal_cash_movement_id"], identity["business_id"]),
+                    )
+                    reversal = cursor.fetchone()
+                    return {"reversal": reversal, "reversed_at": prior["reversed_at"], "replayed": True}
+                cursor.execute(
+                    """SELECT id,outstanding_balance,grace_interest_pending,status
+                       FROM simple_loans WHERE id=%s AND business_id=%s FOR UPDATE""",
+                    (loan_id, identity["business_id"]),
+                )
+                loan = cursor.fetchone()
+                if not loan:
+                    raise HTTPException(status_code=404, detail="Préstamo no encontrado")
+                cursor.execute(
+                    """SELECT id,amount,principal_amount,interest_amount,grace_interest_amount,
+                              installment_number,payment_date,cash_location,financial_transaction_id,
+                              reversed_at,reversal_cash_movement_id
+                       FROM simple_loan_payments WHERE id=%s AND loan_id=%s FOR UPDATE""",
+                    (payment_id, loan_id),
+                )
+                payment = cursor.fetchone()
+                if not payment:
+                    raise HTTPException(status_code=404, detail="Cuota no encontrada")
+                if payment["reversed_at"] is not None:
+                    raise HTTPException(status_code=409, detail="La cuota ya fue revertida")
+                if request.reversal_date < payment["payment_date"]:
+                    raise HTTPException(status_code=422, detail="La fecha de reversión no puede ser anterior al pago")
+                cursor.execute(
+                    """SELECT EXISTS(
+                         SELECT 1 FROM simple_loan_payments
+                         WHERE loan_id=%s AND reversed_at IS NULL
+                           AND installment_number > %s
+                       ) AS has_later_payment""",
+                    (loan_id, payment["installment_number"]),
+                )
+                if cursor.fetchone()["has_later_payment"]:
+                    raise HTTPException(status_code=409, detail="Solo se puede revertir la última cuota vigente")
+                cursor.execute(
+                    """SELECT id,amount,movement_type,cash_location,movement_date
+                       FROM simple_cash_movements
+                       WHERE business_id=%s AND loan_payment_id=%s
+                       FOR UPDATE""",
+                    (identity["business_id"], payment_id),
+                )
+                original_movement = cursor.fetchone()
+                if not original_movement or original_movement["movement_type"] != "EXPENSE":
+                    raise HTTPException(status_code=409, detail="No se encontró el movimiento de caja original de esta cuota")
+                if original_movement["amount"] != payment["amount"]:
+                    raise HTTPException(status_code=409, detail="El movimiento de caja no coincide con el importe de la cuota")
+                cursor.execute(
+                    """SELECT id FROM simple_cash_movements
+                       WHERE business_id=%s AND reversal_of_movement_id=%s""",
+                    (identity["business_id"], original_movement["id"]),
+                )
+                if cursor.fetchone():
+                    raise HTTPException(status_code=409, detail="El movimiento de caja ya tiene una reversión")
+                interest_total = quantized_money(payment["interest_amount"] + payment["grace_interest_amount"])
+                if payment["financial_transaction_id"]:
+                    cursor.execute(
+                        """SELECT id,status,amount,paid_amount FROM financial_transactions
+                           WHERE id=%s AND business_id=%s FOR UPDATE""",
+                        (payment["financial_transaction_id"], identity["business_id"]),
+                    )
+                    interest_transaction = cursor.fetchone()
+                    if (not interest_transaction or interest_transaction["status"] != "PAID"
+                        or interest_transaction["amount"] != interest_total
+                        or interest_transaction["paid_amount"] != interest_total):
+                        raise HTTPException(status_code=409, detail="La transacción de intereses cambió y no admite una reversión automática")
+                    cursor.execute(
+                        """UPDATE financial_transactions
+                           SET status='CANCELLED',paid_amount=0,cancelled_at=now(),
+                               cancelled_by=%s,updated_at=now()
+                           WHERE id=%s AND business_id=%s""",
+                        (identity["user_id"], payment["financial_transaction_id"], identity["business_id"]),
+                    )
+                elif interest_total > 0:
+                    raise HTTPException(status_code=409, detail="La cuota tiene intereses sin una transacción financiera vinculada")
+                cursor.execute(
+                    """INSERT INTO simple_cash_movements(
+                         business_id,movement_type,cash_location,amount,movement_date,
+                         description,reversal_of_movement_id)
+                       VALUES (%s,'EXPENSE',%s,-%s,%s,%s,%s)
+                       RETURNING id,movement_type,cash_location,amount,movement_date,description,reversal_of_movement_id""",
+                    (identity["business_id"], payment["cash_location"], payment["amount"],
+                     request.reversal_date, "Reversión de cuota: " + reason, original_movement["id"]),
+                )
+                reversal = cursor.fetchone()
+                new_balance = quantized_money(loan["outstanding_balance"] + payment["principal_amount"])
+                new_grace_interest = quantized_money(loan["grace_interest_pending"] + payment["grace_interest_amount"])
+                cursor.execute(
+                    """UPDATE simple_loans SET outstanding_balance=%s,grace_interest_pending=%s,status='ACTIVE'
+                       WHERE id=%s AND business_id=%s""",
+                    (new_balance, new_grace_interest, loan_id, identity["business_id"]),
+                )
+                cursor.execute(
+                    """UPDATE simple_loan_payments
+                       SET reversed_at=now(),reversed_by=%s,reversal_reason=%s,reversal_cash_movement_id=%s
+                       WHERE id=%s AND loan_id=%s""",
+                    (identity["user_id"], reason, reversal["id"], payment_id, loan_id),
+                )
+                cursor.execute(
+                    """INSERT INTO audit_events(
+                         business_id,actor_user_id,entity_type,entity_id,action,before_data,after_data,request_id)
+                       VALUES (%s,%s,'simple_loan_payment',%s,'UPDATE',%s,%s,%s)""",
+                    (identity["business_id"], identity["user_id"], payment_id,
+                     Jsonb({"reversed_at": None, "outstanding_balance": str(loan["outstanding_balance"])}),
+                     Jsonb({"reversed_at": "now", "reversal_reason": reason,
+                            "reversal_cash_movement_id": str(reversal["id"]),
+                            "outstanding_balance": str(new_balance)}), request_id),
+                )
+    except HTTPException:
+        raise
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="No fue posible revertir la cuota") from exc
+    return {
+        "reversal": reversal,
+        "outstanding_balance": str(new_balance),
+        "grace_interest_pending": str(new_grace_interest),
+        "status": "ACTIVE",
+        "replayed": False,
+    }
+
+
 @app.get("/api/v1/finance/loans/{loan_id}",tags=["simple-finance"])
 def get_simple_loan_detail(loan_id: UUID,identity: dict[str,str] = Depends(current_identity)) -> dict[str,Any]:
     try:
