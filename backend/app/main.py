@@ -2426,8 +2426,7 @@ def allocate_biofloc_expense_equally(
                     (identity["business_id"],source_external_id),
                 )
                 source=cursor.fetchone()
-                # Always lock and refresh the live AquaConta expense. A previously
-                # mirrored payload may be stale after an edit to amount/date/tank.
+                # Refresh the current transaction under row lock on every allocation update.
                 cursor.execute(
                     """
                     SELECT t.id,t.transaction_date,t.description,t.amount,t.third_party_name,t.tank_external_id,
@@ -2465,8 +2464,6 @@ def allocate_biofloc_expense_equally(
                     (identity["business_id"],source_external_id,Jsonb(payload)),
                 )
                 source=cursor.fetchone()
-                if not source:
-                    raise HTTPException(status_code=404,detail="Expense not found in AquaConta or Biofloc")
                 payload=source["payload"]
                 if payload.get("lote_id") is not None:
                     raise HTTPException(status_code=409,detail="This expense is already directly associated with a production cycle")
