@@ -4334,9 +4334,10 @@ def create_simple_loan(request: SimpleLoanInput,identity: dict[str,str] = Depend
                 )
                 row=cursor.fetchone()
                 cursor.execute(
-                    """INSERT INTO simple_cash_movements(business_id,movement_type,cash_location,amount,movement_date,description)
-                       VALUES (%s,'INCOME',%s,%s,%s,%s)""",
-                    (identity["business_id"],request.cash_location,quantized_money(request.principal_amount),
+                    """INSERT INTO simple_cash_movements(
+                         business_id,loan_id,movement_type,cash_location,amount,movement_date,description)
+                       VALUES (%s,%s,'INCOME',%s,%s,%s,%s)""",
+                    (identity["business_id"],row["id"],request.cash_location,quantized_money(request.principal_amount),
                      request.start_date,"Desembolso de préstamo: "+request.description.strip()),
                 )
     except psycopg.Error as exc:
@@ -4496,9 +4497,11 @@ def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict
                     )
                 total_cash_outflow = total_amount
                 cursor.execute(
-                    """INSERT INTO simple_cash_movements(business_id,movement_type,cash_location,amount,movement_date,description)
-                       VALUES (%s,'EXPENSE',%s,%s,%s,%s)""",
-                    (identity["business_id"],request.cash_location,total_cash_outflow,request.payment_date,request.description or "Pago de préstamo (capital e intereses)"),
+                    """INSERT INTO simple_cash_movements(
+                         business_id,loan_payment_id,movement_type,cash_location,amount,movement_date,description)
+                       VALUES (%s,%s,'EXPENSE',%s,%s,%s,%s)""",
+                    (identity["business_id"],loan_payment_id,request.cash_location,total_cash_outflow,
+                     request.payment_date,request.description or "Pago de préstamo (capital e intereses)"),
                 )
     except HTTPException:
         raise
