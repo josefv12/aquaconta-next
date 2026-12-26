@@ -950,6 +950,16 @@ def financial_documents_aging(
                                  AND m.transaction_id=t.id
                                  AND m.movement_type=t.transaction_type
                                  AND m.movement_date<=%s
+                             ),(
+                               SELECT SUM(lp.interest_amount+lp.grace_interest_amount)
+                               FROM simple_loan_payments lp
+                               JOIN simple_loans l ON l.id=lp.loan_id
+                               LEFT JOIN simple_cash_movements reversal
+                                 ON reversal.id=lp.reversal_cash_movement_id
+                               WHERE l.business_id=t.business_id
+                                 AND lp.financial_transaction_id=t.id
+                                 AND lp.payment_date<=%s
+                                 AND (lp.reversal_cash_movement_id IS NULL OR reversal.movement_date>%s)
                              ),0),0)::numeric(18,2) AS balance
                       FROM financial_transactions t
                       WHERE t.business_id=%s
@@ -973,7 +983,7 @@ def financial_documents_aging(
                     GROUP BY transaction_type,aging_bucket
                     ORDER BY transaction_type,aging_bucket
                     """,
-                    (cutoff, identity["business_id"], cutoff, cutoff, cutoff, cutoff, cutoff, cutoff),
+                    (cutoff, cutoff, cutoff, identity["business_id"], cutoff, cutoff, cutoff, cutoff, cutoff, cutoff),
                 )
                 rows = cursor.fetchall()
     except psycopg.Error as exc:
