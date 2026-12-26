@@ -3531,9 +3531,12 @@ def simple_finance_summary(
                              SELECT SUM(lp.interest_amount+lp.grace_interest_amount)
                              FROM simple_loan_payments lp
                              JOIN simple_loans l ON l.id=lp.loan_id
+                             LEFT JOIN simple_cash_movements reversal
+                               ON reversal.id=lp.reversal_cash_movement_id
                              WHERE l.business_id=financial_transactions.business_id
                                AND lp.financial_transaction_id=financial_transactions.id
                                AND lp.payment_date<=%s::date
+                               AND (lp.reversal_cash_movement_id IS NULL OR reversal.movement_date>%s::date)
                            ),0) END ELSE 0 END),0) AS payable
                        FROM financial_transactions
                        JOIN financial_categories c ON c.id=financial_transactions.category_id
