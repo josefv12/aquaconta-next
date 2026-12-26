@@ -26,7 +26,7 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
     repo_root = Path(__file__).resolve().parents[2]
     migration_dir = repo_root / "database" / "migrations"
     migrations = sorted(migration_dir.glob("[0-9][0-9][0-9][0-9]_*.sql"))
-    assert len(migrations) == 39, "Update this smoke test when adding a migration"
+    assert len(migrations) == 40, "Update this smoke test when adding a migration"
 
     for migration in migrations:
         subprocess.run(
@@ -42,7 +42,7 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
         ).fetchall()
         applied_versions = {row[0] for row in applied}
         assert {"0001", "0002", "0005", "0006", "0020", "0021", "0022", "0023", "0024", "0025", "0026", "0027", "0028"} <= applied_versions
-        assert applied[-1][0] == "0039"
+        assert applied[-1][0] == "0040"
 
         login_limit_columns = {
             row[0]
@@ -113,6 +113,30 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
         assert idempotency_index is not None
         assert "UNIQUE" in idempotency_index[0]
         assert "idempotency_key" in idempotency_index[0]
+
+        accrued_interest_columns = {
+            row[0]
+            for row in connection.execute(
+                """
+                SELECT column_name
+                FROM information_schema.columns
+                WHERE table_schema='public'
+                  AND table_name='financial_transactions'
+                  AND column_name IN ('simple_loan_id','simple_loan_installment_number')
+                """
+            ).fetchall()
+        }
+        assert accrued_interest_columns == {"simple_loan_id", "simple_loan_installment_number"}
+
+        accrued_interest_index = connection.execute(
+            """
+            SELECT indexdef FROM pg_indexes
+            WHERE schemaname='public'
+              AND indexname='uq_financial_transactions_simple_loan_installment'
+            """
+        ).fetchone()
+        assert accrued_interest_index is not None
+        assert "UNIQUE" in accrued_interest_index[0]
 
         cancellation_columns = connection.execute(
             """
