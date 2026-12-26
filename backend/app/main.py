@@ -3342,6 +3342,7 @@ def list_simple_finance_transactions(
     transaction_type: Literal["INCOME", "EXPENSE"] | None = None,
     category_name: str | None = None,
     open_only: bool = False,
+    exclude_owner_contributions: bool = False,
     identity: dict[str, str] = Depends(current_identity),
 ) -> dict[str, Any]:
     try:
@@ -3359,10 +3360,11 @@ def list_simple_finance_transactions(
                          AND (%s::text IS NULL OR t.transaction_type=%s)
                          AND (%s::text IS NULL OR c.name=%s)
                          AND (%s::boolean=FALSE OR (t.status NOT IN ('PAID','CANCELLED') AND t.amount>t.paid_amount))
+                         AND (%s::boolean=FALSE OR c.name<>'Aportes del propietario')
                        ORDER BY t.transaction_date DESC,t.created_at DESC""",
                     (identity["business_id"], cycle_external_id, cycle_external_id,
                      f"{month}-01" if month else None, f"{month}-01" if month else None,
-                     transaction_type, transaction_type, category_name, category_name, open_only),
+                     transaction_type, transaction_type, category_name, category_name, open_only, exclude_owner_contributions),
                 )
                 rows = cursor.fetchall()
     except psycopg.Error as exc:
