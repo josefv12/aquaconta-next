@@ -1240,7 +1240,15 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
     }catch(e){setError(e instanceof Error?e.message:"Error al registrar");}
     finally{setSaving(false);}
   }
-  const visibleTransactions=transactions;
+  // Defensa en el cliente: cada vista aplica su propio criterio aunque la API
+  // devuelva registros adicionales por una versión desactualizada o un filtro omitido.
+  const visibleTransactions=salesOnly
+    ? transactions.filter(t=>t.transaction_type==="INCOME"&&t.category_name==="Venta de pescado"&&Number(t.quantity_kg)>0&&Number(t.unit_price_per_kg)>0&&t.status!=="CANCELLED")
+    : filter==="INCOME"
+      ? transactions.filter(t=>t.transaction_type==="INCOME"&&t.status!=="CANCELLED"&&Number(t.pending_amount)>0)
+      : filter==="EXPENSE"
+        ? transactions.filter(t=>t.transaction_type==="EXPENSE"&&t.status!=="CANCELLED"&&Number(t.pending_amount)>0)
+        : transactions;
   const movementRows=visibleTransactions.filter(t=>t.status!=="CANCELLED");
   const moneyCards=[
     {label:"Ingresos registrados",value:cop(movementRows.filter(t=>t.transaction_type==="INCOME"&&t.category_name!=="Aportes del propietario").reduce((sum,t)=>sum+Number(t.amount||0),0))},
