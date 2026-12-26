@@ -28,3 +28,7 @@ CROSS JOIN (VALUES
   ('BANK','Cuenta bancaria principal')
 ) AS defaults(account_type,name)
 ON CONFLICT (business_id,account_type) DO NOTHING;
+
+INSERT INTO schema_migrations(version, name)
+VALUES ('0030', 'provision_simple_finance_defaults')
+ON CONFLICT (version) DO NOTHING;
