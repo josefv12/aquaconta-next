@@ -4725,7 +4725,9 @@ def simple_budget_performance(budget_id: UUID,identity: dict[str,str] = Depends(
                        JOIN financial_categories c ON c.id=bl.category_id
                        LEFT JOIN financial_transactions t ON t.business_id=b.business_id
                          AND t.category_id=bl.category_id AND t.transaction_type='EXPENSE'
-                         AND t.status<>'CANCELLED' AND EXTRACT(YEAR FROM t.transaction_date)=b.year
+                         AND (t.status<>'CANCELLED' OR t.cancelled_at::date >=
+                           (date_trunc('month',t.transaction_date)::date + INTERVAL '1 month')::date)
+                         AND EXTRACT(YEAR FROM t.transaction_date)=b.year
                          AND EXTRACT(MONTH FROM t.transaction_date)=bl.month
                          AND (bl.cycle_external_id IS NULL OR t.cycle_external_id=bl.cycle_external_id)
                        LEFT JOIN LATERAL (
@@ -4733,6 +4735,9 @@ def simple_budget_performance(budget_id: UUID,identity: dict[str,str] = Depends(
                          FROM expense_allocations a
                          JOIN expense_allocation_batches batch ON batch.id=a.batch_id
                          JOIN integration_source_records expense ON expense.id=batch.source_record_id
+                         JOIN financial_transactions source_transaction
+                           ON source_transaction.id::text=expense.source_external_id
+                          AND source_transaction.business_id=expense.business_id
                          JOIN financial_categories mapped_category
                            ON mapped_category.business_id=batch.business_id
                           AND lower(mapped_category.name)=lower(expense.payload->>'categoria')
@@ -4742,6 +4747,9 @@ def simple_budget_performance(budget_id: UUID,identity: dict[str,str] = Depends(
                            AND bl.cycle_external_id IS NOT NULL
                            AND expense.source_system='AQUACONTA'
                            AND expense.source_entity='expenses'
+                           AND expense.source_deleted_at IS NULL
+                           AND (source_transaction.status<>'CANCELLED' OR source_transaction.cancelled_at::date >=
+                             (date_trunc('month',(expense.payload->>'fecha')::date)::date + INTERVAL '1 month')::date)
                            AND mapped_category.id=bl.category_id
                            AND EXTRACT(YEAR FROM (expense.payload->>'fecha')::date)=b.year
                            AND EXTRACT(MONTH FROM (expense.payload->>'fecha')::date)=bl.month
