@@ -3042,6 +3042,25 @@ class SimpleTransactionRequest(BaseModel):
     unit_price_per_kg: Decimal | None = Field(default=None, gt=0, le=Decimal("999999999999"))
 
 
+def validate_cash_movement_date(
+    movement_date: date,
+    opening_date: date,
+    opening_balance_configured: bool,
+    cash_location: str,
+) -> None:
+    """Prevent cash movements from silently falling outside the configured balance period."""
+    if opening_balance_configured and movement_date < opening_date:
+        account_label = "caja" if cash_location == "CASH" else "banco"
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"La fecha del movimiento ({movement_date.isoformat()}) es anterior "
+                f"a la fecha de inicio de {account_label} ({opening_date.isoformat()}). "
+                "Corrige la fecha del movimiento o revisa la fecha del saldo inicial."
+            ),
+        )
+
+
 class SimpleSettlementRequest(BaseModel):
     idempotency_key: UUID
     amount: Decimal = Field(gt=0)
@@ -3322,6 +3341,25 @@ def settle_simple_finance_transaction(
                     raise HTTPException(status_code=404, detail="Movimiento no encontrado")
                 if transaction["status"] == "CANCELLED":
                     raise HTTPException(status_code=409, detail="No se puede pagar o cobrar una operación cancelada")
+                cursor.execute(
+                    """SELECT opening_date,opening_balance_configured
+                       FROM simple_cash_accounts
+                       WHERE business_id=%s AND account_type=%s AND is_active=TRUE
+                       FOR UPDATE""",
+                    (identity["business_id"], request.cash_location),
+                )
+                cash_account = cursor.fetchone()
+                if not cash_account:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="La cuenta seleccionada no está configurada o se encuentra inactiva.",
+                    )
+                validate_cash_movement_date(
+                    request.movement_date,
+                    cash_account["opening_date"],
+                    cash_account["opening_balance_configured"],
+                    request.cash_location,
+                )
                 pending = quantized_money(transaction["amount"] - transaction["paid_amount"])
                 if amount > pending:
                     raise HTTPException(status_code=422, detail="El valor supera el saldo pendiente")
