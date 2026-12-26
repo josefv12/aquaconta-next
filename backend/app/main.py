@@ -3757,7 +3757,7 @@ class SimpleLoanInput(BaseModel):
 
 
 class SimpleLoanPaymentInput(BaseModel):
-    idempotency_key: UUID
+    idempotency_key: UUID = Field(default_factory=uuid4)
     principal_amount: Decimal = Field(default=Decimal("0"), ge=0, description="Abono a capital")
     installment_number: int | None = Field(default=None, ge=1, le=360)
     interest_amount: Decimal = Field(default=Decimal("0"), ge=0, description="Intereses corrientes pagados")
