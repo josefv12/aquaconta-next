@@ -3545,7 +3545,7 @@ def simple_finance_summary(
                          AND (%s::date IS NULL OR transaction_date<=%s::date)
                          AND (%s::date IS NULL OR date_trunc('month',transaction_date)::date=%s::date)
                          AND (%s::text IS NULL OR cycle_external_id=%s)""",
-                    (as_of,as_of,as_of,as_of,as_of,identity["business_id"],as_of,as_of,as_of,as_of,
+                    (as_of,as_of,as_of,as_of,as_of,as_of,identity["business_id"],as_of,as_of,as_of,as_of,
                      month_start,month_start,cycle_external_id,cycle_external_id),
                 )
                 totals = cursor.fetchone()
