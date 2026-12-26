@@ -507,6 +507,7 @@ def test_budget_performance_respects_month_end_cancellation_date(monkeypatch):
         main_module.app.dependency_overrides.pop(main_module.current_identity,None)
         client.close()
         with psycopg.connect(TEST_DATABASE_URL) as connection:
+            connection.execute("DELETE FROM business_memberships WHERE business_id=%s",(business_id,))
             connection.execute("DELETE FROM businesses WHERE id=%s",(business_id,))
 
 
