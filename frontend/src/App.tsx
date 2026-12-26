@@ -6,6 +6,7 @@ import {
   BarChart3,
   BookOpen,
   ChevronDown,
+  CircleHelp,
   CreditCard,
   Fish,
   LayoutDashboard,
