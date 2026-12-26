@@ -1019,3 +1019,21 @@ def test_manual_shared_expense_allocation_refreshes_live_source_before_reallocat
     assert "DO UPDATE SET payload=EXCLUDED.payload,synced_at=now()" in source
     assert 'transaction["status"]==\'CANCELLED\'' in source
 
+def test_simple_finance_get_endpoints_do_not_create_defaults():
+    import inspect
+    from app.main import get_simple_cash_accounts, simple_finance_categories, simple_finance_summary
+
+    assert "INSERT INTO" not in inspect.getsource(get_simple_cash_accounts).upper()
+    assert "INSERT INTO" not in inspect.getsource(simple_finance_categories).upper()
+    assert "INSERT INTO SIMPLE_CASH_ACCOUNTS" not in inspect.getsource(simple_finance_summary).upper()
+
+
+def test_new_business_provisions_simple_finance_defaults():
+    import inspect
+    from app.main import create_business
+
+    source = inspect.getsource(create_business)
+    assert "INSERT INTO simple_cash_accounts" in source
+    assert "INSERT INTO financial_categories" in source
+    assert "tuple([business[\"id\"]]*13)" in source
+
