@@ -507,6 +507,15 @@ def test_simple_finance_summary_supports_historical_cutoff_without_current_paid_
     assert "fecha efectiva registrada en el historial" in source
 
 
+def test_simple_finance_summary_excludes_reversed_loan_interest_after_reversal_cutoff():
+    import inspect
+    from app.main import simple_finance_summary
+
+    source = inspect.getsource(simple_finance_summary)
+    assert "LEFT JOIN simple_cash_movements reversal" in source
+    assert "lp.reversal_cash_movement_id IS NULL OR reversal.movement_date>%s::date" in source
+
+
 def test_write_permissions_reject_read_only_roles():
     with pytest.raises(HTTPException) as error:
         require_write_role({"role": "VIEWER"})
