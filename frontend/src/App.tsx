@@ -606,7 +606,7 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
     finally{setSaving(false);}
   }
   async function cancelTransaction(transaction:SimpleTransaction){
-    if(!window.confirm("¿Cancelar esta operación? No se eliminará del historial. Solo se permite si no tiene pagos, cobros ni distribuciones confirmadas."))return;
+    if(!window.confirm("¿Cancelar esta operación? No se eliminará del historial. Si tiene una distribución compartida confirmada, se revertirá conservando su historial. Primero debes revertir cualquier pago o cobro."))return;
     setSaving(true);setError("");setNotice("");
     try{
       const response=await fetch(api+"/api/v1/finance/transactions/"+transaction.id+"/cancel",{method:"POST",headers});
