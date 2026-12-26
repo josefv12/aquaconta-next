@@ -1158,6 +1158,9 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
   const cop=(value:string|number)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:0}).format(Number(value||0));
   async function load(){
     setLoading(true);setError("");setNotice("");
+    // Nunca conservar resultados de otra vista mientras se solicita el nuevo filtro.
+    setTransactions([]);
+    setAging(null);
     const params=new URLSearchParams();
     if(month)params.set("month",month);
     if(filter){params.set("transaction_type",filter);params.set("open_only","true");}
@@ -1196,7 +1199,7 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
     }else if(!filter){setAging(null);}
     setLoading(false);
   }
-  useEffect(()=>{void load();},[token,month]);
+  useEffect(()=>{void load();},[token,month,filter,salesOnly]);
   useEffect(()=>{if(filter){setType(filter);setShowForm(false);setSettling(null);}else if(salesOnly){setType("INCOME");setShowForm(false);setSettling(null);}},[filter,salesOnly]);
   useEffect(()=>{if(openSharedExpense){setType("EXPENSE");setIsSharedExpense(true);setShowForm(true);setSettling(null);}},[openSharedExpense]);
   const selectedCategory=categories.find(c=>c.id===category);
