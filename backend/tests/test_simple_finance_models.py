@@ -880,6 +880,19 @@ def test_finance_summary_exposes_cash_flow_separately_from_accrual_totals():
     assert "m.movement_type IN ('INCOME','EXPENSE')" in source
 
 
+def test_finance_summary_preserves_shared_allocations_in_historical_periods_after_reversal():
+    import inspect
+    from app.main import simple_finance_summary
+
+    source = inspect.getsource(simple_finance_summary)
+    assert "JOIN financial_transactions source_transaction" in source
+    assert "b.status='REVERSED'" in source
+    assert "source_transaction.status='CANCELLED'" in source
+    assert "source_transaction.cancelled_at::date>%s::date" in source
+    assert "source_transaction.cancelled_at::date >= (%s::date + INTERVAL '1 month')::date" in source
+    assert "b.status='POSTED'" in source
+
+
 def test_loan_schedule_reconciles_principal_and_interest_for_every_installment():
     loan = {
         "principal_amount": Decimal("100000.00"),
