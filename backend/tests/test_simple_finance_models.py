@@ -1213,4 +1213,5 @@ def test_cycle_financial_summary_excludes_shared_allocations_after_source_expens
     assert "JOIN financial_transactions source_transaction" in allocation_query
     assert "source_transaction.id::text=r.source_external_id" in allocation_query
     assert "source_transaction.status<>'CANCELLED'" in allocation_query
-    assert "source_transaction.cancelled_at::date >= (%s::date + INTERVAL '1 month')::date" in allocation_query
+    assert "b.status='REVERSED'" in allocation_query
+    assert "source_transaction.cancelled_at::date >= (date_trunc('month',(r.payload->>'fecha')::date)::date + INTERVAL '1 month')::date" in allocation_query
