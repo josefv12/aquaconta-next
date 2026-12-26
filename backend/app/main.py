@@ -4379,9 +4379,17 @@ def reverse_simple_loan_payment(
                     (f"{identity['business_id']}:{request.idempotency_key}",),
                 )
                 cursor.execute(
+                    """SELECT id,outstanding_balance,grace_interest_pending,status
+                       FROM simple_loans WHERE id=%s AND business_id=%s FOR UPDATE""",
+                    (loan_id, identity["business_id"]),
+                )
+                loan = cursor.fetchone()
+                if not loan:
+                    raise HTTPException(status_code=404, detail="Préstamo no encontrado")
+                cursor.execute(
                     """SELECT id,reversal_cash_movement_id,reversal_reason,reversed_at
                        FROM simple_loan_payments
-                       WHERE id=%s AND loan_id=%s""",
+                       WHERE id=%s AND loan_id=%s FOR UPDATE""",
                     (payment_id, loan_id),
                 )
                 prior = cursor.fetchone()
@@ -4394,14 +4402,6 @@ def reverse_simple_loan_payment(
                     reversal = cursor.fetchone()
                     return {"reversal": reversal, "reversed_at": prior["reversed_at"], "replayed": True}
                 cursor.execute(
-                    """SELECT id,outstanding_balance,grace_interest_pending,status
-                       FROM simple_loans WHERE id=%s AND business_id=%s FOR UPDATE""",
-                    (loan_id, identity["business_id"]),
-                )
-                loan = cursor.fetchone()
-                if not loan:
-                    raise HTTPException(status_code=404, detail="Préstamo no encontrado")
-                cursor.execute(
                     """SELECT id,amount,principal_amount,interest_amount,grace_interest_amount,
                               installment_number,payment_date,cash_location,financial_transaction_id,
                               reversed_at,reversal_cash_movement_id
@@ -4413,6 +4413,8 @@ def reverse_simple_loan_payment(
                     raise HTTPException(status_code=404, detail="Cuota no encontrada")
                 if payment["reversed_at"] is not None:
                     raise HTTPException(status_code=409, detail="La cuota ya fue revertida")
+                if payment["installment_number"] is None:
+                    raise HTTPException(status_code=409, detail="No se puede revertir automáticamente una cuota sin número de cuota")
                 if request.reversal_date < payment["payment_date"]:
                     raise HTTPException(status_code=422, detail="La fecha de reversión no puede ser anterior al pago")
                 cursor.execute(
@@ -4468,11 +4470,11 @@ def reverse_simple_loan_payment(
                 cursor.execute(
                     """INSERT INTO simple_cash_movements(
                          business_id,movement_type,cash_location,amount,movement_date,
-                         description,reversal_of_movement_id)
-                       VALUES (%s,'EXPENSE',%s,-%s,%s,%s,%s)
+                         description,reversal_of_movement_id,idempotency_key)
+                       VALUES (%s,'EXPENSE',%s,-%s,%s,%s,%s,%s)
                        RETURNING id,movement_type,cash_location,amount,movement_date,description,reversal_of_movement_id""",
                     (identity["business_id"], payment["cash_location"], payment["amount"],
-                     request.reversal_date, "Reversión de cuota: " + reason, original_movement["id"]),
+                     request.reversal_date, "Reversión de cuota: " + reason, original_movement["id"], request.idempotency_key),
                 )
                 reversal = cursor.fetchone()
                 new_balance = quantized_money(loan["outstanding_balance"] + payment["principal_amount"])
@@ -4487,16 +4489,6 @@ def reverse_simple_loan_payment(
                        SET reversed_at=now(),reversed_by=%s,reversal_reason=%s,reversal_cash_movement_id=%s
                        WHERE id=%s AND loan_id=%s""",
                     (identity["user_id"], reason, reversal["id"], payment_id, loan_id),
-                )
-                cursor.execute(
-                    """INSERT INTO audit_events(
-                         business_id,actor_user_id,entity_type,entity_id,action,before_data,after_data,request_id)
-                       VALUES (%s,%s,'simple_loan_payment',%s,'UPDATE',%s,%s,%s)""",
-                    (identity["business_id"], identity["user_id"], payment_id,
-                     Jsonb({"reversed_at": None, "outstanding_balance": str(loan["outstanding_balance"])}),
-                     Jsonb({"reversed_at": "now", "reversal_reason": reason,
-                            "reversal_cash_movement_id": str(reversal["id"]),
-                            "outstanding_balance": str(new_balance)}), request_id),
                 )
     except HTTPException:
         raise
