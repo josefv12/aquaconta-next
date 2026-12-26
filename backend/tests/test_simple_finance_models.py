@@ -291,7 +291,7 @@ def test_cycle_summary_settlement_query_parameters_match_sql_placeholder_order()
         'settlement_rows=cursor.fetchall()', 1
     )[0]
     assert "m.movement_date<=%s" in settlement_query
-    assert '(date(year,month,calendar.monthrange(year,month)[1]),identity["business_id"],date(year,month,calendar.monthrange(year,month)[1]),date(year,month,calendar.monthrange(year,month)[1]))' in settlement_query
+    assert '(date(year,month,calendar.monthrange(year,month)[1]),date(year,month,calendar.monthrange(year,month)[1]),date(year,month,calendar.monthrange(year,month)[1]),identity["business_id"],date(year,month,calendar.monthrange(year,month)[1]),date(year,month,calendar.monthrange(year,month)[1]))' in settlement_query
 
 
 def test_finance_transaction_list_supports_page_specific_filters():
@@ -302,6 +302,8 @@ def test_finance_transaction_list_supports_page_specific_filters():
     assert 'transaction_type: Literal["INCOME", "EXPENSE"] | None = None' in source
     assert "category_name: str | None = None" in source
     assert "open_only: bool = False" in source
+    assert "exclude_owner_contributions: bool = False" in source
+    assert "c.name<>'Aportes del propietario'" in source
     assert "t.transaction_type=%s" in source
     assert "c.name=%s" in source
     assert "t.status NOT IN ('PAID','CANCELLED') AND t.amount>t.paid_amount" in source
