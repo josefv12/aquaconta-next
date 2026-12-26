@@ -9,6 +9,7 @@ import os
 from decimal import Decimal
 from pathlib import Path
 import subprocess
+from uuid import uuid4
 
 import psycopg
 import pytest
@@ -25,7 +26,7 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
     repo_root = Path(__file__).resolve().parents[2]
     migration_dir = repo_root / "database" / "migrations"
     migrations = sorted(migration_dir.glob("[0-9][0-9][0-9][0-9]_*.sql"))
-    assert len(migrations) == 35, "Update this smoke test when adding a migration"
+    assert len(migrations) == 36, "Update this smoke test when adding a migration"
 
     for migration in migrations:
         subprocess.run(
@@ -41,7 +42,29 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
         ).fetchall()
         applied_versions = {row[0] for row in applied}
         assert {"0001", "0002", "0005", "0006", "0020", "0021", "0022", "0023", "0024", "0025", "0026", "0027", "0028"} <= applied_versions
-        assert applied[-1][0] == "0035"
+        assert applied[-1][0] == "0036"
+
+        login_limit_columns = {
+            row[0]
+            for row in connection.execute(
+                """
+                SELECT column_name
+                FROM information_schema.columns
+                WHERE table_schema='public' AND table_name='auth_login_attempts'
+                """
+            ).fetchall()
+        }
+        assert {"email_hash", "client_hash", "attempted_at"} <= login_limit_columns
+        login_limit_indexes = {
+            row[0]
+            for row in connection.execute(
+                """
+                SELECT indexname FROM pg_indexes
+                WHERE schemaname='public' AND tablename='auth_login_attempts'
+                """
+            ).fetchall()
+        }
+        assert {"idx_auth_login_attempts_email_time", "idx_auth_login_attempts_email_client_time"} <= login_limit_indexes
 
         columns = connection.execute(
             """
@@ -509,6 +532,62 @@ def test_budget_performance_respects_month_end_cancellation_date(monkeypatch):
         # This integration test uses an isolated disposable PostgreSQL database.
         # Audit events are append-only, so its fixture rows intentionally remain
         # until the CI database container is discarded.
+
+
+def test_login_is_rate_limited_across_requests_on_disposable_postgres(monkeypatch):
+    import bcrypt
+    import hmac
+    from fastapi.testclient import TestClient
+    from app import main as main_module
+
+    monkeypatch.setenv("JWT_SECRET", "test-only-jwt-secret-with-more-than-forty-eight-characters")
+    monkeypatch.setattr(main_module, "database_url", lambda: TEST_DATABASE_URL)
+
+    email = "login-throttle-" + str(uuid4()) + "@example.test"
+    password_hash = bcrypt.hashpw(b"correct-password", bcrypt.gensalt(rounds=4)).decode("utf-8")
+    with psycopg.connect(TEST_DATABASE_URL) as connection:
+        user_id = connection.execute(
+            """
+            INSERT INTO app_users(external_auth_id,email,full_name,password_hash)
+            VALUES (%s,%s,'Login throttle test user',%s) RETURNING id
+            """,
+            ("login-throttle:" + str(uuid4()), email, password_hash),
+        ).fetchone()[0]
+        business_id = connection.execute(
+            "INSERT INTO businesses(name) VALUES ('Login throttle test') RETURNING id"
+        ).fetchone()[0]
+        connection.execute(
+            "INSERT INTO business_memberships(business_id,user_id,role) VALUES (%s,%s,'OWNER')",
+            (business_id, user_id),
+        )
+
+    client = TestClient(main_module.app)
+    try:
+        for _ in range(5):
+            response = client.post(
+                "/api/v1/auth/login",
+                json={"email": email, "password": "wrong-password"},
+            )
+            assert response.status_code == 401, response.text
+
+        blocked = client.post(
+            "/api/v1/auth/login",
+            json={"email": email, "password": "wrong-password"},
+        )
+        assert blocked.status_code == 429, blocked.text
+        assert int(blocked.headers["Retry-After"]) > 0
+    finally:
+        client.close()
+        email_hash = hmac.new(
+            b"test-only-jwt-secret-with-more-than-forty-eight-characters",
+            f"login-email:{email}".encode("utf-8"),
+            "sha256",
+        ).hexdigest()
+        with psycopg.connect(TEST_DATABASE_URL) as connection:
+            connection.execute("DELETE FROM auth_login_attempts WHERE email_hash=%s", (email_hash,))
+            connection.execute("DELETE FROM business_memberships WHERE business_id=%s", (business_id,))
+            connection.execute("DELETE FROM app_users WHERE id=%s", (user_id,))
+            connection.execute("DELETE FROM businesses WHERE id=%s", (business_id,))
 
 
 def test_loan_payment_reversal_endpoint_round_trip_on_disposable_postgres(monkeypatch):
