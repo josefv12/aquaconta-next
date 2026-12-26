@@ -1290,3 +1290,13 @@ def test_unfiltered_finance_summary_excludes_future_scheduled_loan_interest():
     source = inspect.getsource(simple_finance_summary)
     assert "simple_loan_id IS NULL OR %s::date IS NOT NULL OR %s::date IS NOT NULL" in source
     assert "OR transaction_date<=CURRENT_DATE" in source
+
+
+def test_legacy_simple_loans_seed_missing_accruals_before_the_first_payment():
+    import inspect
+    from app.main import pay_simple_loan
+
+    source = inspect.getsource(pay_simple_loan)
+    assert "lender_name,outstanding_balance,status,description" in source
+    assert "Backfill the current unpaid schedule for loans created before accrual tracking." in source
+    assert "sync_simple_loan_interest_accruals(cursor,identity[\"business_id\"],loan,expected_schedule)" in source
