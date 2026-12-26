@@ -1090,6 +1090,7 @@ def test_loan_payment_reversal_endpoint_enforces_atomic_safety_guards():
         "Solo se puede revertir la última cuota vigente",
         "No se encontró el movimiento de caja original de esta cuota",
         "El movimiento de caja no coincide con el importe de la cuota",
+        "El movimiento de caja no coincide con la cuenta o fecha del pago",
         "reversal_of_movement_id",
         "reversal_cash_movement_id",
         "reversed_at=now()",
