@@ -3148,7 +3148,7 @@ def cancel_simple_finance_transaction(
     transaction_id: UUID,
     identity: dict[str, str] = Depends(current_identity),
 ) -> dict[str, Any]:
-    """Cancel an unpaid transaction without deleting its audit history or cash movements."""
+    """Cancel an unpaid transaction and reverse any posted shared-expense allocation while preserving its audit history."""
     require_write_role(identity)
     request_id = str(uuid4())
     try:
@@ -3179,22 +3179,30 @@ def cancel_simple_finance_transaction(
                     """SELECT EXISTS(
                          SELECT 1 FROM simple_cash_movements
                          WHERE business_id=%s AND transaction_id=%s
-                       ) AS has_cash_movements,
-                       EXISTS(
-                         SELECT 1
-                         FROM integration_source_records r
-                         JOIN expense_allocation_batches b ON b.source_record_id=r.id
-                         WHERE r.business_id=%s AND r.source_system='AQUACONTA'
-                           AND r.source_entity='expenses' AND r.source_external_id=%s
-                           AND b.status='POSTED'
-                       ) AS has_posted_allocations""",
-                    (identity["business_id"], transaction_id, identity["business_id"], str(transaction_id)),
+                       ) AS has_cash_movements""",
+                    (identity["business_id"], transaction_id),
                 )
                 linked = cursor.fetchone()
-                if linked["has_cash_movements"] or linked["has_posted_allocations"]:
+                if linked["has_cash_movements"]:
                     raise HTTPException(
                         status_code=409,
-                        detail="La operación ya tiene movimientos de caja o distribuciones confirmadas; requiere reversión controlada.",
+                        detail="La operación tiene movimientos de caja; revierte primero cada pago o cobro registrado.",
+                    )
+                cursor.execute(
+                    """SELECT b.id
+                       FROM integration_source_records r
+                       JOIN expense_allocation_batches b ON b.source_record_id=r.id
+                       WHERE r.business_id=%s AND r.source_system='AQUACONTA'
+                         AND r.source_entity='expenses' AND r.source_external_id=%s
+                         AND b.status='POSTED'
+                       FOR UPDATE OF b""",
+                    (identity["business_id"],str(transaction_id)),
+                )
+                posted_batches=cursor.fetchall()
+                for batch in posted_batches:
+                    cursor.execute(
+                        "UPDATE expense_allocation_batches SET status='REVERSED' WHERE id=%s",
+                        (batch["id"],),
                     )
                 before = {
                     "status": transaction["status"],
@@ -3222,7 +3230,12 @@ def cancel_simple_finance_transaction(
         raise
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail="No fue posible cancelar el movimiento") from exc
-    return {"transaction": updated, "status": "CANCELLED", "already_cancelled": False}
+    return {
+        "transaction": updated,
+        "status": "CANCELLED",
+        "already_cancelled": False,
+        "reversed_allocation_batches": [str(batch["id"]) for batch in posted_batches],
+    }
 
 
 @app.post("/api/v1/finance/transactions/{transaction_id}/settlements", tags=["simple-finance"], status_code=201)
