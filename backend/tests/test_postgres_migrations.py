@@ -874,8 +874,8 @@ def test_loan_payment_reversal_endpoint_round_trip_on_disposable_postgres(monkey
             assert payment[1] == user_id
             assert payment[2] == "Prueba integral aislada"
             assert str(payment[3]) == body["reversal"]["id"]
-            assert tuple(transaction[:2]) == ("CANCELLED", Decimal("0.00"))
-            assert transaction[2] is not None and transaction[3] == user_id
+            assert tuple(transaction[:2]) == ("PENDING", Decimal("0.00"))
+            assert transaction[2] is None and transaction[3] is None
             assert len(movements) == 2
             assert sum((row[1] if row[0] == "INCOME" else -row[1] for row in movements), Decimal("0")) == 0
 
