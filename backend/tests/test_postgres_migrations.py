@@ -6,6 +6,7 @@ It is intentionally skipped in local/unit-only runs without TEST_DATABASE_URL.
 from __future__ import annotations
 
 import os
+from decimal import Decimal
 from pathlib import Path
 import subprocess
 
@@ -537,7 +538,7 @@ def test_loan_payment_reversal_endpoint_round_trip_on_disposable_postgres(monkey
         assert body["outstanding_balance"] == "100000.00"
         assert body["grace_interest_pending"] == "1000.00"
         assert body["status"] == "ACTIVE"
-        assert body["reversal"]["amount"] == "-51500.00"
+        assert Decimal(str(body["reversal"]["amount"])) == Decimal("-51500.00")
         assert body["reversal"]["reversal_of_movement_id"] == str(original_movement_id)
 
         with psycopg.connect(TEST_DATABASE_URL) as connection:
