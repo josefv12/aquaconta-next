@@ -3519,12 +3519,45 @@ def simple_finance_summary(
                        FROM expense_allocations a
                        JOIN expense_allocation_batches b ON b.id=a.batch_id
                        JOIN integration_source_records r ON r.id=b.source_record_id
-                       WHERE b.business_id=%s AND b.status='POSTED'
+                       JOIN financial_transactions source_transaction
+                         ON source_transaction.business_id=b.business_id
+                        AND source_transaction.id::text=r.source_external_id
+                        AND source_transaction.transaction_type='EXPENSE'
+                       WHERE b.business_id=%s
                          AND r.source_system='AQUACONTA' AND r.source_entity='expenses'
+                         AND (
+                           b.status='POSTED'
+                           OR (
+                             b.status='REVERSED'
+                             AND source_transaction.status='CANCELLED'
+                             AND (
+                               (%s::date IS NOT NULL AND source_transaction.cancelled_at::date>%s::date)
+                               OR (
+                                 %s::date IS NULL AND %s::date IS NOT NULL
+                                 AND source_transaction.cancelled_at::date >= (%s::date + INTERVAL '1 month')::date
+                               )
+                             )
+                           )
+                         )
+                         AND (
+                           source_transaction.status<>'CANCELLED'
+                           OR (
+                             (%s::date IS NOT NULL AND source_transaction.cancelled_at::date>%s::date)
+                             OR (
+                               %s::date IS NULL AND %s::date IS NOT NULL
+                               AND source_transaction.cancelled_at::date >= (%s::date + INTERVAL '1 month')::date
+                             )
+                           )
+                         )
                          AND (%s::date IS NULL OR date_trunc('month',(r.payload->>'fecha')::date)::date=%s::date)
                          AND (%s::date IS NULL OR (r.payload->>'fecha')::date<=%s::date)
                          AND (%s::text IS NULL OR a.cycle_external_id=%s)""",
-                    (identity["business_id"],month_start,month_start,as_of,as_of,cycle_external_id,cycle_external_id),
+                    (
+                        identity["business_id"],
+                        as_of,as_of,as_of,month_start,month_start,
+                        as_of,as_of,as_of,month_start,month_start,
+                        month_start,month_start,as_of,as_of,cycle_external_id,cycle_external_id,
+                    ),
                 )
                 totals["shared_expenses"]=cursor.fetchone()["shared_expenses"]
                 cursor.execute(
