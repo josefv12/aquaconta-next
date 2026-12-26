@@ -556,6 +556,10 @@ def test_loan_payment_reversal_endpoint_round_trip_on_disposable_postgres(monkey
         assert detail.status_code == 200, detail.text
         # The reversed installment remains in payment history, but is available again in the schedule.
         assert [item["installment_number"] for item in detail.json()["schedule"]] == [1, 2]
+        loan_list = client.get("/api/v1/finance/loans")
+        assert loan_list.status_code == 200, loan_list.text
+        listed_loan = next(item for item in loan_list.json()["loans"] if item["id"] == str(loan_id))
+        assert listed_loan["overdue_installments_count"] == 2
 
         with psycopg.connect(TEST_DATABASE_URL) as connection:
             loan = connection.execute(
