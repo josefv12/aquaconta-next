@@ -448,3 +448,59 @@ h1,h2,p{margin-top:0}h1{font:700 27px Manrope,sans-serif;letter-spacing:-.8px;ma
 .cash-history-table .cash-movement-amount.is-expense{color:#f0a09a}
 .cash-history-table .secondary-action{min-height:30px;padding:0 9px;font-size:9px}
 @media(max-width:720px){.cash-history-panel{padding:15px}.cash-history-heading{align-items:stretch;flex-direction:column}.cash-period-picker{min-width:0;width:100%}.cash-period-summary{grid-template-columns:1fr}.cash-period-summary article{padding:11px 13px}.cash-period-summary article>strong{font-size:16px}.cash-history-toolbar{align-items:flex-start;flex-direction:column}.cash-movement-filters{width:100%;justify-content:space-between}.cash-movement-filters button{flex:1;justify-content:center;padding:0 7px}.cash-history-hint{align-self:flex-end}}
+
+
+/* Movimientos financieros: colores semánticos, periodo entendible y resumen contextual. */
+.movement-ledger-panel{padding:20px 21px;background:linear-gradient(145deg,#101d15,#0c1711);border:1px solid #2b4032}
+.movement-ledger-heading{display:flex;align-items:center;justify-content:space-between;gap:22px;padding-bottom:17px;border-bottom:1px solid #293b2e}
+.movement-ledger-title{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.movement-ledger-title h2{margin:0;color:#e5eee7;font-size:16px;font-weight:750;letter-spacing:-.25px}
+.movement-ledger-count{padding:4px 9px;border:1px solid #354c3b;border-radius:30px;background:#17271d;color:#afc7b5;font-size:9px;font-weight:750}
+.movement-ledger-heading>div:first-child>p{max-width:490px;margin:7px 0 0;color:#91a397;font-size:10px;line-height:1.55}
+.movement-month-control{min-width:245px;padding:10px 12px;border:1px solid #344b3a;border-radius:10px;background:#0b160f}
+.movement-month-control>label{display:block;margin-bottom:7px;color:#b3c5b8;font-size:10px;font-weight:750}
+.movement-month-input{display:flex;align-items:center;gap:6px}
+.movement-calendar-icon{color:#91c69e;font-size:16px}
+.movement-month-input input{min-width:0;flex:1;height:34px;padding:0 8px;border:1px solid #3b5542;border-radius:7px;background:#14231a;color:#e7f0e9;color-scheme:dark;font-size:11px;font-weight:650}
+.movement-month-input button{height:34px;padding:0 11px;border:1px solid #3a5541;border-radius:7px;background:#19291e;color:#b5cbb9;font-size:10px;font-weight:750;cursor:pointer}
+.movement-month-input button:hover,.movement-month-input button.selected{border-color:#568362;background:#25432d;color:#d8f0dd}
+.movement-month-control>small{display:block;margin-top:6px;color:#819789;font-size:9px;text-transform:capitalize}
+.movement-ledger-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:15px 0}
+.movement-ledger-summary article{display:flex;flex-direction:column;gap:8px;min-width:0;padding:12px 14px;border:1px solid #304538;border-radius:9px;background:#111e16}
+.movement-ledger-summary article>span{display:flex;align-items:center;gap:7px;color:#9caf9f;font-size:9px;font-weight:650}
+.movement-ledger-summary article>span i{width:7px;height:7px;border-radius:50%;background:#9caf9f}
+.movement-ledger-summary article>strong{color:#e2eee5;font-size:16px;font-weight:800;letter-spacing:-.3px;overflow-wrap:anywhere}
+.movement-ledger-summary .ledger-income{border-color:#2b5a3b;background:linear-gradient(135deg,#142c1d,#111e16)}
+.movement-ledger-summary .ledger-income>span i{background:#5bc17b}
+.movement-ledger-summary .ledger-income>strong{color:#91e0a7}
+.movement-ledger-summary .ledger-expense{border-color:#613d38;background:linear-gradient(135deg,#2a1c1b,#171814)}
+.movement-ledger-summary .ledger-expense>span i{background:#df7770}
+.movement-ledger-summary .ledger-expense>strong{color:#f0a19a}
+.movement-ledger-table-wrap{border:1px solid #2a3e30;border-radius:9px}
+.movement-ledger-table{min-width:920px;border-collapse:separate;border-spacing:0}
+.movement-ledger-table thead th{padding:12px 10px;background:#132118;color:#8ba091;font-size:8px;font-weight:800;letter-spacing:.65px;text-transform:uppercase;white-space:nowrap}
+.movement-ledger-table tbody td{padding:12px 10px;border-top:1px solid #26392c;color:#c1d0c5;font-size:10px;vertical-align:middle}
+.movement-ledger-table tbody tr{transition:background .15s}
+.movement-ledger-table tbody tr.ledger-row-income{background:rgba(36,104,57,.055)}
+.movement-ledger-table tbody tr.ledger-row-expense{background:rgba(143,54,49,.055)}
+.movement-ledger-table tbody tr.ledger-row-income:hover{background:rgba(43,132,70,.14)}
+.movement-ledger-table tbody tr.ledger-row-expense:hover{background:rgba(165,65,58,.14)}
+.movement-ledger-table tbody tr.ledger-row-income td:first-child{box-shadow:inset 3px 0 #48a96a}
+.movement-ledger-table tbody tr.ledger-row-expense td:first-child{box-shadow:inset 3px 0 #c76a63}
+.movement-ledger-table time{color:#b5c5b8;font-size:9px;white-space:nowrap}
+.movement-ledger-table .ledger-type{display:inline-flex;padding:5px 8px;border:1px solid transparent;border-radius:5px;font-size:9px;font-weight:800}
+.movement-ledger-table .ledger-type-income{border-color:#326a45;background:#173b25;color:#a0e5b2}
+.movement-ledger-table .ledger-type-expense{border-color:#70423d;background:#3a211f;color:#f2aaa3}
+.movement-ledger-table .ledger-category{display:block;margin-top:5px;color:#9aafa0;font-size:9px}
+.movement-ledger-table .ledger-description{display:block;max-width:230px;color:#e0e9e2;font-size:10px;line-height:1.45}
+.movement-ledger-table .ledger-money{font-size:10px;font-weight:800;white-space:nowrap}
+.movement-ledger-table .ledger-money-income{color:#8fe0a7}
+.movement-ledger-table .ledger-money-expense{color:#f0a09a}
+.movement-ledger-table .ledger-pending{color:#f2c47f;font-weight:750}
+.movement-ledger-table .ledger-status{display:inline-flex;padding:4px 7px;border-radius:5px;font-size:9px;font-weight:750;white-space:nowrap}
+.movement-ledger-table .ledger-status.is-paid{background:#173623;color:#9bdbac}
+.movement-ledger-table .ledger-status.is-partial{background:#3a301b;color:#e7c47d}
+.movement-ledger-table .ledger-status.is-pending{background:#2b3028;color:#c2d0c4}
+.movement-ledger-table .ledger-status.is-cancelled{background:#392321;color:#e69a93}
+.movement-ledger-table .ledger-overdue{display:block;color:#ef9189;font-size:8px;font-weight:800}
+@media(max-width:760px){.movement-ledger-panel{padding:14px}.movement-ledger-heading{align-items:stretch;flex-direction:column}.movement-month-control{min-width:0;width:100%}.movement-ledger-summary{grid-template-columns:1fr}.movement-ledger-summary article>strong{font-size:15px}}
