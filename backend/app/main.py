@@ -3558,7 +3558,7 @@ def reverse_simple_cash_movement(
                 cursor.execute(
                     """INSERT INTO audit_events(
                          business_id,actor_user_id,entity_type,entity_id,action,before_data,after_data,request_id)
-                       VALUES (%s,%s,'simple_cash_movement',%s,'REVERSED',%s,%s,%s)""",
+                       VALUES (%s,%s,'simple_cash_movements',%s,'CANCELLED',%s,%s,%s)""",
                     (identity["business_id"], identity["user_id"], movement_id,
                      Jsonb({"amount": str(original["amount"]), "paid_amount": str(transaction["paid_amount"])}),
                      Jsonb({"reversal_id": str(reversal["id"]), "paid_amount": str(new_paid), "reason": request.reason.strip()}),
