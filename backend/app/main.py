@@ -3043,6 +3043,14 @@ class SimpleTransactionRequest(BaseModel):
     record_immediately: bool = False
     cash_location: Literal["CASH","BANK"] | None = None
 
+    @model_validator(mode="after")
+    def validate_recording_mode(self):
+        if self.record_immediately and self.cash_location is None:
+            raise ValueError("Selecciona Caja o Banco para registrar un movimiento realizado")
+        if not self.record_immediately and self.cash_location is not None:
+            raise ValueError("La cuenta solo se indica para movimientos ya realizados")
+        return self
+
 
 def validate_cash_movement_date(
     movement_date: date,
