@@ -3584,6 +3584,10 @@ def reverse_simple_cash_movement(
                     raise HTTPException(status_code=409, detail="Solo se puede revertir un cobro o pago original")
                 if request.reversal_date < original["movement_date"]:
                     raise HTTPException(status_code=422, detail="La fecha de reversión no puede ser anterior al movimiento original")
+                if original["movement_type"]=="INCOME":
+                    available=lock_and_get_cash_balance(cursor,identity["business_id"],original["cash_location"],request.reversal_date)
+                    if original["amount"]>available:
+                        raise HTTPException(status_code=409,detail=f"No se puede revertir este ingreso: saldo insuficiente en {'Caja' if original['cash_location']=='CASH' else 'Banco'}. Disponible: {available:,.2f} COP; devolución: {original['amount']:,.2f} COP.")
                 cursor.execute(
                     "SELECT id FROM simple_cash_movements WHERE business_id=%s AND reversal_of_movement_id=%s",
                     (identity["business_id"], movement_id))
