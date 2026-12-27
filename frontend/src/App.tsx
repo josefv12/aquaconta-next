@@ -531,7 +531,8 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
   const [notice,setNotice]=useState("");
   const [loading,setLoading]=useState(true);
   const [saving,setSaving]=useState(false);
-  const [settling,setSettling]=useState<SimpleTransaction|null>(null);\n  const [editing,setEditing]=useState<SimpleTransaction|null>(null);
+  const [settling,setSettling]=useState<SimpleTransaction|null>(null);
+  const [editing,setEditing]=useState<SimpleTransaction|null>(null);
   const [settlementAmount,setSettlementAmount]=useState("");
   const [cashLocation,setCashLocation]=useState<"CASH"|"BANK">("BANK");
   const [movementDate,setMovementDate]=useState(todayInBogota());
