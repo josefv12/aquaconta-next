@@ -513,3 +513,35 @@ h1,h2,p{margin-top:0}h1{font:700 27px Manrope,sans-serif;letter-spacing:-.8px;ma
 .movement-ledger-table .ledger-cancel-action:hover{border-color:#a45d55;background:#422522;color:#ffd0ca}
 .movement-ledger-table td:last-child{min-width:135px}
 .movement-ledger-table td:last-child button{margin:2px 3px 2px 0}
+
+
+/* Caja y Banco: formulario guiado para reversar un movimiento. */
+.cash-reversal-panel{padding:22px 24px;border:1px solid #68423d;border-radius:14px;background:linear-gradient(145deg,#1b211a 0%,#121b15 58%,#211917 100%);box-shadow:0 14px 35px rgba(0,0,0,.16)}
+.cash-reversal-heading{display:flex;align-items:center;gap:13px;padding-bottom:17px;border-bottom:1px solid rgba(205,135,124,.2)}
+.cash-reversal-symbol{display:grid;place-items:center;flex:0 0 42px;height:42px;border:1px solid #80504a;border-radius:12px;background:#38231f;color:#f0a39a}
+.cash-reversal-eyebrow{display:block;margin-bottom:4px;color:#e49a91;font-size:9px;font-weight:850;letter-spacing:1px}
+.cash-reversal-heading h2{margin:0;color:#edf1eb;font-size:17px;font-weight:800}
+.cash-reversal-heading p{margin:5px 0 0;color:#9eafa2;font-size:10px;line-height:1.5}
+.cash-reversal-close{margin-left:auto;width:32px;height:32px;border:1px solid #435347;border-radius:8px;background:#17241b;color:#bdcbbf;font-size:21px;cursor:pointer}
+.cash-reversal-original{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:10px;margin:17px 0;padding:13px 14px;border:1px solid #3a4a3d;border-radius:10px;background:rgba(5,13,8,.42)}
+.cash-reversal-original>div{display:flex;flex-direction:column;gap:5px;min-width:0}
+.cash-reversal-original span{color:#8fa194;font-size:9px;font-weight:650}
+.cash-reversal-original strong{color:#e1eae2;font-size:11px;overflow-wrap:anywhere}
+.cash-reversal-original strong.is-income{color:#8bdda1}
+.cash-reversal-original strong.is-expense{color:#f0a09a}
+.cash-reversal-fields{display:grid;grid-template-columns:minmax(190px,.8fr) minmax(280px,1.6fr);gap:14px}
+.cash-reversal-fields label{display:flex;flex-direction:column;gap:7px;color:#d7e1d9;font-size:10px;font-weight:750}
+.cash-reversal-fields input,.cash-reversal-fields textarea{width:100%;min-height:41px;padding:10px 12px;border:1px solid #405746;border-radius:8px;background:#0b1710;color:#eaf1eb;color-scheme:dark;font:inherit;font-size:12px;outline:none}
+.cash-reversal-fields textarea{min-height:78px;resize:vertical;line-height:1.5}
+.cash-reversal-fields input:focus,.cash-reversal-fields textarea:focus{border-color:#d17b70;box-shadow:0 0 0 3px rgba(209,123,112,.12)}
+.cash-reversal-fields small{color:#819487;font-size:9px;font-weight:450;line-height:1.45}
+.cash-reversal-warning{display:flex;align-items:flex-start;gap:9px;margin-top:15px;padding:11px 13px;border:1px solid #5a4530;border-radius:8px;background:#292319;color:#d9bd8c;font-size:10px;line-height:1.5}
+.cash-reversal-warning svg{flex:0 0 auto;margin-top:1px}
+.cash-reversal-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:18px;padding-top:15px;border-top:1px solid #2b3b2e}
+.cash-reversal-actions .primary-action{display:inline-flex;align-items:center;justify-content:center;gap:7px;background:#9a4f46;border-color:#b66c62;color:#fff}
+.cash-reversal-actions .primary-action:hover:not(:disabled){background:#b45d53}
+.cash-reversal-actions .primary-action:disabled{opacity:.48;cursor:not-allowed}
+.cash-reversal-actions .secondary-action{min-height:40px}
+.cash-reversal-panel .spin{animation:cash-reversal-spin 1s linear infinite}
+@keyframes cash-reversal-spin{to{transform:rotate(360deg)}}
+@media(max-width:720px){.cash-reversal-panel{padding:16px}.cash-reversal-original{grid-template-columns:1fr 1fr}.cash-reversal-fields{grid-template-columns:1fr}.cash-reversal-actions{flex-direction:column-reverse}.cash-reversal-actions button{width:100%}}
