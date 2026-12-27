@@ -3040,6 +3040,8 @@ class SimpleTransactionRequest(BaseModel):
     is_shared_expense: bool = False
     quantity_kg: Decimal | None = Field(default=None, gt=0, le=Decimal("999999999"))
     unit_price_per_kg: Decimal | None = Field(default=None, gt=0, le=Decimal("999999999999"))
+    record_immediately: bool = False
+    cash_location: Literal["CASH","BANK"] | None = None
 
 
 def validate_cash_movement_date(
@@ -3059,6 +3061,32 @@ def validate_cash_movement_date(
                 "Corrige la fecha del movimiento o revisa la fecha del saldo inicial."
             ),
         )
+
+
+def lock_and_get_cash_balance(cursor: Any, business_id: str, cash_location: str) -> Decimal:
+    """Lock one cash account and return its current available balance."""
+    cursor.execute(
+        """SELECT account_type,opening_balance,opening_date,opening_balance_configured
+           FROM simple_cash_accounts
+           WHERE business_id=%s AND account_type=%s AND is_active=TRUE
+           FOR UPDATE""",
+        (business_id,cash_location),
+    )
+    account=cursor.fetchone()
+    if not account:
+        raise HTTPException(status_code=409,detail="La cuenta seleccionada no está configurada o se encuentra inactiva.")
+    cursor.execute(
+        """SELECT (%s::numeric + COALESCE(SUM(
+                 CASE WHEN movement_type='INCOME' THEN amount
+                      WHEN movement_type='EXPENSE' THEN -amount ELSE 0 END
+               ),0))::numeric(18,2) AS balance
+           FROM simple_cash_movements
+           WHERE business_id=%s AND cash_location=%s
+             AND (%s::boolean=FALSE OR movement_date>=%s::date)""",
+        (account["opening_balance"] if account["opening_balance_configured"] else Decimal("0"),
+         business_id,cash_location,account["opening_balance_configured"],account["opening_date"]),
+    )
+    return quantized_money(cursor.fetchone()["balance"])
 
 
 class SimpleSettlementRequest(BaseModel):
@@ -3151,6 +3179,10 @@ def create_simple_finance_transaction(request: SimpleTransactionRequest, identit
     require_write_role(identity)
     if request.due_date and request.due_date < request.transaction_date:
         raise HTTPException(status_code=422, detail="La fecha de vencimiento no puede ser anterior a la operación")
+    if request.record_immediately and request.cash_location is None:
+        raise HTTPException(status_code=422,detail="Selecciona si el dinero entró o salió por Caja o Banco")
+    if not request.record_immediately and request.cash_location is not None:
+        raise HTTPException(status_code=422,detail="La cuenta solo se indica cuando el movimiento se registra como realizado")
     if request.is_shared_expense and request.cycle_external_id:
         raise HTTPException(status_code=422, detail="Un gasto compartido no puede asociarse directamente a un ciclo; distribúyelo desde Gastos compartidos")
     amount = quantized_money(request.amount)
@@ -3174,19 +3206,37 @@ def create_simple_finance_transaction(request: SimpleTransactionRequest, identit
                     raise HTTPException(status_code=422,detail="Los kilos y el precio por kilogramo solo aplican a Venta de pescado")
                 if is_fish_sale:
                     amount=quantized_money(request.quantity_kg*request.unit_price_per_kg)
+                if request.record_immediately:
+                    validate_cash_movement_date(request.transaction_date,
+                        (lambda account: account["opening_date"])(cursor.execute(
+                            "SELECT opening_date FROM simple_cash_accounts WHERE business_id=%s AND account_type=%s AND is_active=TRUE FOR UPDATE",
+                            (identity["business_id"],request.cash_location)).fetchone()),
+                        True,request.cash_location)
+                    available=lock_and_get_cash_balance(cursor,identity["business_id"],request.cash_location)
+                    if request.transaction_type=="EXPENSE" and amount>available:
+                        raise HTTPException(status_code=409,detail=f"Saldo insuficiente en {'Caja' if request.cash_location=='CASH' else 'Banco'}. Disponible: {available:,.2f} COP; gasto: {amount:,.2f} COP.")
                 cursor.execute(
                     """INSERT INTO financial_transactions(
                          business_id,category_id,transaction_type,description,amount,transaction_date,due_date,
-                         cycle_external_id,tank_external_id,third_party_name,is_shared_expense,quantity_kg,unit_price_per_kg)
-                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                         cycle_external_id,tank_external_id,third_party_name,is_shared_expense,quantity_kg,unit_price_per_kg,
+                         paid_amount,status)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                        RETURNING id,transaction_type,description,amount,quantity_kg,unit_price_per_kg,transaction_date,due_date,
                                  cycle_external_id,tank_external_id,third_party_name,status,paid_amount,is_shared_expense""",
                     (identity["business_id"], request.category_id, request.transaction_type, request.description.strip(),
                      amount, request.transaction_date, request.due_date, request.cycle_external_id,
                      request.tank_external_id, request.third_party_name, request.is_shared_expense if request.transaction_type == "EXPENSE" else False,
-                     request.quantity_kg,request.unit_price_per_kg),
+                     request.quantity_kg,request.unit_price_per_kg,amount if request.record_immediately else Decimal("0"),
+                     "PAID" if request.record_immediately else "PENDING"),
                 )
                 row = cursor.fetchone()
+                if request.record_immediately:
+                    cursor.execute(
+                        """INSERT INTO simple_cash_movements(business_id,transaction_id,movement_type,cash_location,amount,movement_date,description)
+                           VALUES (%s,%s,%s,%s,%s,%s,%s)""",
+                        (identity["business_id"],row["id"],request.transaction_type,request.cash_location,amount,
+                         request.transaction_date,request.description.strip()),
+                    )
     except HTTPException:
         raise
     except psycopg.Error as exc:
