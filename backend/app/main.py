@@ -3810,6 +3810,8 @@ def simple_finance_summary(
                        LEFT JOIN financial_categories c ON c.id=t.category_id
                        WHERE m.business_id=%s
                          AND m.movement_type IN ('INCOME','EXPENSE')
+                         AND COALESCE(m.description,'') NOT LIKE 'Traslado desde %%'
+                         AND COALESCE(m.description,'') NOT LIKE 'Traslado a %%'
                          AND (%s::date IS NULL OR m.movement_date<=%s::date)
                          AND (%s::date IS NULL OR date_trunc('month',m.movement_date)::date=%s::date)
                          AND (%s::text IS NULL OR t.cycle_external_id=%s)""",
@@ -3826,6 +3828,9 @@ def simple_finance_summary(
                     Decimal(str(cash_flow["cash_financing_inflows"]))-
                     Decimal(str(cash_flow["cash_disbursements"]))
                 )
+                balance_cutoff = as_of
+                if balance_cutoff is None and month_start is not None:
+                    balance_cutoff = date(month_start.year,month_start.month,calendar.monthrange(month_start.year,month_start.month)[1])
                 cursor.execute(
                     """SELECT a.account_type AS cash_location,
                          (CASE WHEN a.opening_balance_configured=TRUE
@@ -3841,7 +3846,7 @@ def simple_finance_summary(
                        WHERE a.business_id=%s AND a.is_active=TRUE
                        GROUP BY a.id,a.account_type,a.opening_balance,a.opening_balance_configured,a.opening_date
                        ORDER BY a.account_type""",
-                    (as_of,as_of,as_of,as_of,identity["business_id"]),
+                    (balance_cutoff,balance_cutoff,balance_cutoff,balance_cutoff,identity["business_id"]),
                 )
                 cash = cursor.fetchall()
     except psycopg.Error as exc:
