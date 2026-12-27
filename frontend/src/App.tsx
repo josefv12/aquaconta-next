@@ -508,6 +508,7 @@ function SharedExpensesPage({token,onRegister}:{token:string;onRegister:()=>void
 
 
 type SimpleCategory = { id: string; name: string; category_type: "INCOME" | "EXPENSE" };
+type SimpleCashMovement = { id:string; transaction_id?:string|null; movement_type:"INCOME"|"EXPENSE"; cash_location:"CASH"|"BANK"; amount:string; movement_date:string; description:string; reversal_of_movement_id?:string|null };
 type SimpleTransaction = {
   id: string; transaction_type: "INCOME" | "EXPENSE"; description: string; amount: string;
   transaction_date: string; due_date: string | null; cycle_external_id: string | null;
@@ -517,6 +518,7 @@ type SimpleTransaction = {
 function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly = false }: { token: string; filter?: "INCOME" | "EXPENSE"; openSharedExpense?: boolean; salesOnly?: boolean }) {
   const [categories,setCategories]=useState<SimpleCategory[]>([]);
   const [transactions,setTransactions]=useState<SimpleTransaction[]>([]);
+  const [cashMovements,setCashMovements]=useState<SimpleCashMovement[]>([]);
   const [aging,setAging]=useState<Record<string,{document_count:number;balance:string}>|null>(null);
   const [showForm,setShowForm]=useState(false);
   const [type,setType]=useState<"INCOME"|"EXPENSE">(filter??(salesOnly?"INCOME":"EXPENSE"));
@@ -548,6 +550,7 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
     setLoading(true);setError("");setNotice("");
     // Nunca conservar resultados de otra vista mientras se solicita el nuevo filtro.
     setTransactions([]);
+    setCashMovements([]);
     setAging(null);
     const params=new URLSearchParams();
     if(month)params.set("month",month);
@@ -556,14 +559,19 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
     if(salesOnly){params.set("transaction_type","INCOME");params.set("category_name","Venta de pescado");}
     const query=params.toString();
     try{
-      // La lista es la fuente principal de esta pantalla. Su carga no depende
-      // de categorías, antigüedad de cartera ni del resumen agregado.
-      const transactionResponse=await fetch(api+"/api/v1/finance/transactions"+(query?"?"+query:""),{headers});
-      if(!transactionResponse.ok)throw new Error("No fue posible cargar los movimientos financieros.");
-      const transactionData=await transactionResponse.json();
-      setTransactions(Array.isArray(transactionData.transactions)?transactionData.transactions:[]);
+      if(!filter&&!salesOnly){
+        const movementResponse=await fetch(api+"/api/v1/finance/cash-movements"+(month?"?month="+month:""),{headers});
+        if(!movementResponse.ok)throw new Error("No fue posible cargar los movimientos de dinero.");
+        const movementData=await movementResponse.json();
+        setCashMovements(Array.isArray(movementData.movements)?movementData.movements:[]);
+      }else{
+        const transactionResponse=await fetch(api+"/api/v1/finance/transactions"+(query?"?"+query:""),{headers});
+        if(!transactionResponse.ok)throw new Error("No fue posible cargar las cuentas pendientes.");
+        const transactionData=await transactionResponse.json();
+        setTransactions(Array.isArray(transactionData.transactions)?transactionData.transactions:[]);
+      }
     }catch(e){
-      setTransactions([]);
+      setTransactions([]);setCashMovements([]);
       setError(e instanceof Error?e.message:"Error al cargar los movimientos");
     }
     const [categoryResult,agingResult]=await Promise.allSettled([
@@ -601,10 +609,11 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
         category_id:category,transaction_type:type,description,amount,transaction_date:transactionDate,
         quantity_kg:isFishSale?quantityKg:null,unit_price_per_kg:isFishSale?unitPricePerKg:null,
         due_date:dueDate||null,cycle_external_id:cycle.trim()||null,third_party_name:thirdParty.trim()||null,
-        is_shared_expense:type==="EXPENSE"&&isSharedExpense
+        is_shared_expense:type==="EXPENSE"&&isSharedExpense,
+        record_immediately:!filter&&!salesOnly,cash_location:!filter&&!salesOnly?cashLocation:null
       })});
       const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible guardar.");
-      setNotice(editing?"Movimiento corregido. Se conservó el historial de cambios.":"Movimiento guardado. Registra el cobro o pago cuando el dinero realmente entre o salga.");setEditing(null);
+      setNotice(editing?"Movimiento corregido. Se conservó el historial de cambios.":!filter&&!salesOnly?"Movimiento de dinero registrado en "+(cashLocation==="CASH"?"Caja":"Banco")+".":"Cuenta pendiente registrada correctamente.");setEditing(null);
       setDescription("");setAmount("");setQuantityKg("");setUnitPricePerKg("");setDueDate("");setCycle("");setThirdParty("");setIsSharedExpense(false);setShowForm(false);await load();
     }catch(e){setError(e instanceof Error?e.message:"Error al guardar");}
     finally{setSaving(false);}
@@ -652,11 +661,11 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
         : transactions;
   const movementRows=visibleTransactions.filter(t=>t.status!=="CANCELLED");
   const moneyCards=[
-    {label:"Ingresos registrados",value:cop(movementRows.filter(t=>t.transaction_type==="INCOME"&&t.category_name!=="Aportes del propietario").reduce((sum,t)=>sum+Number(t.amount||0),0))},
-    {label:"Aportes del propietario",value:cop(movementRows.filter(t=>t.transaction_type==="INCOME"&&t.category_name==="Aportes del propietario").reduce((sum,t)=>sum+Number(t.amount||0),0))},
-    {label:"Gastos registrados",value:cop(movementRows.filter(t=>t.transaction_type==="EXPENSE").reduce((sum,t)=>sum+Number(t.amount||0),0))},
-    {label:"Por cobrar",value:cop(movementRows.filter(t=>t.transaction_type==="INCOME"&&t.category_name!=="Aportes del propietario").reduce((sum,t)=>sum+Math.max(0,Number(t.pending_amount)),0))},
-    {label:"Por pagar",value:cop(movementRows.filter(t=>t.transaction_type==="EXPENSE").reduce((sum,t)=>sum+Math.max(0,Number(t.pending_amount)),0))}
+    {label:"Ingresos registrados",value:cop(cashMovements.filter(m=>m.movement_type==="INCOME").reduce((sum,m)=>sum+Number(m.amount||0),0))},
+    {label:"Gastos registrados",value:cop(cashMovements.filter(m=>m.movement_type==="EXPENSE").reduce((sum,m)=>sum+Number(m.amount||0),0))},
+    {label:"Movimientos",value:String(cashMovements.length)},
+    {label:"Por cobrar",value:"Consulta cartera"},
+    {label:"Por pagar",value:"Consulta cartera"}
   ];
   const activeSales=visibleTransactions.filter(t=>t.status!=="CANCELLED");
   const openAmount=visibleTransactions.reduce((sum,t)=>sum+Math.max(0,Number(t.pending_amount)),0);
