@@ -3063,7 +3063,7 @@ def validate_cash_movement_date(
         )
 
 
-def lock_and_get_cash_balance(cursor: Any, business_id: str, cash_location: str) -> Decimal:
+def lock_and_get_cash_balance(cursor: Any, business_id: str, cash_location: str, movement_date: date | None = None) -> Decimal:
     """Lock one cash account and return its current available balance."""
     cursor.execute(
         """SELECT account_type,opening_balance,opening_date,opening_balance_configured
@@ -3075,6 +3075,8 @@ def lock_and_get_cash_balance(cursor: Any, business_id: str, cash_location: str)
     account=cursor.fetchone()
     if not account:
         raise HTTPException(status_code=409,detail="La cuenta seleccionada no está configurada o se encuentra inactiva.")
+    if movement_date is not None:
+        validate_cash_movement_date(movement_date,account["opening_date"],account["opening_balance_configured"],cash_location)
     cursor.execute(
         """SELECT (%s::numeric + COALESCE(SUM(
                  CASE WHEN movement_type='INCOME' THEN amount
@@ -3207,12 +3209,7 @@ def create_simple_finance_transaction(request: SimpleTransactionRequest, identit
                 if is_fish_sale:
                     amount=quantized_money(request.quantity_kg*request.unit_price_per_kg)
                 if request.record_immediately:
-                    validate_cash_movement_date(request.transaction_date,
-                        (lambda account: account["opening_date"])(cursor.execute(
-                            "SELECT opening_date FROM simple_cash_accounts WHERE business_id=%s AND account_type=%s AND is_active=TRUE FOR UPDATE",
-                            (identity["business_id"],request.cash_location)).fetchone()),
-                        True,request.cash_location)
-                    available=lock_and_get_cash_balance(cursor,identity["business_id"],request.cash_location)
+                    available=lock_and_get_cash_balance(cursor,identity["business_id"],request.cash_location,request.transaction_date)
                     if request.transaction_type=="EXPENSE" and amount>available:
                         raise HTTPException(status_code=409,detail=f"Saldo insuficiente en {'Caja' if request.cash_location=='CASH' else 'Banco'}. Disponible: {available:,.2f} COP; gasto: {amount:,.2f} COP.")
                 cursor.execute(
