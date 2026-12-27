@@ -11,6 +11,9 @@ import {
   LayoutDashboard,
   Landmark,
   Menu,
+  Info,
+  LoaderCircle,
+  RotateCcw,
   Wallet,
   Users,
 } from "lucide-react";
