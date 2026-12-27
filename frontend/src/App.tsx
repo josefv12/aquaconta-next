@@ -731,7 +731,7 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
 function SimpleCashPage({token}:{token:string}){
   const [summary,setSummary]=useState<{income_recognized:string;expenses_recognized:string;receivable:string;payable:string}>({income_recognized:"0",expenses_recognized:"0",receivable:"0",payable:"0"});
   const [balances,setBalances]=useState<{cash_location:string;balance:string}[]>([]);
-  const [movements,setMovements]=useState<{id:string;movement_type:string;cash_location:string;amount:string;movement_date:string;description:string;reversal_of_movement_id?:string|null}[]>([]);
+  const [movements,setMovements]=useState<SimpleCashMovement[]>([]);
   const [loading,setLoading]=useState(true);const [error,setError]=useState("");const [notice,setNotice]=useState("");
   const [month,setMonth]=useState("");const [movementFilter,setMovementFilter]=useState<"ALL"|"INCOME"|"EXPENSE">("ALL");const [saving,setSaving]=useState(false);
   const [transferOpen,setTransferOpen]=useState(false);const [transferSource,setTransferSource]=useState<"CASH"|"BANK">("BANK");const [transferDestination,setTransferDestination]=useState<"CASH"|"BANK">("CASH");const [transferAmount,setTransferAmount]=useState("");const [transferDate,setTransferDate]=useState(todayInBogota());const [transferDescription,setTransferDescription]=useState("Traslado entre cuentas");const [transferIdempotencyKey,setTransferIdempotencyKey]=useState(()=>crypto.randomUUID());
