@@ -385,3 +385,66 @@ h1,h2,p{margin-top:0}h1{font:700 27px Manrope,sans-serif;letter-spacing:-.8px;ma
 .cycle-month-row strong{font-size:11px;color:#dce9df;text-align:right}
 @media(max-width:850px){.cycle-overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.cycle-tabs{overflow-x:auto;flex-wrap:nowrap}.cycle-tab{white-space:nowrap}}
 @media(max-width:480px){.cycle-overview-grid{grid-template-columns:1fr}.cycle-month-row{grid-template-columns:55px minmax(50px,1fr)}.cycle-month-row strong{grid-column:2}}
+
+.cash-opening-date-setting{display:grid;grid-template-columns:minmax(220px,320px) minmax(0,1fr);gap:16px;align-items:end;margin:16px 0 20px;padding:15px 17px;border:1px solid var(--border,#dce5dd);border-radius:12px;background:var(--surface-soft,#f7faf7)}
+.cash-opening-date-setting label{display:grid;gap:7px;font-size:12px;font-weight:650;color:var(--text,#243329)}
+.cash-opening-date-setting input{width:100%;min-height:40px;padding:8px 10px;border:1px solid var(--border,#cbd8ce);border-radius:8px;background:var(--surface,#fff);color:inherit}
+.cash-opening-date-setting p{margin:0 0 2px;color:var(--muted,#68776d);font-size:12px;line-height:1.5}
+@media(max-width:650px){.cash-opening-date-setting{grid-template-columns:1fr}}
+
+
+/* Historial de caja: lectura rápida, filtros claros y contraste por naturaleza. */
+.cash-history-panel{padding:20px 21px;background:linear-gradient(145deg,#101e16,#0d1912);border-color:#2a4032}
+.cash-history-heading{display:flex;align-items:center;justify-content:space-between;gap:20px;padding-bottom:17px;border-bottom:1px solid #26392d}
+.cash-history-title{display:flex;align-items:center;gap:11px;flex-wrap:wrap}
+.cash-history-title h2{margin:0;color:#e4eee6;font:700 16px Manrope,sans-serif;letter-spacing:-.25px}
+.cash-history-count{padding:4px 8px;border:1px solid #344b3a;border-radius:20px;background:#14251b;color:#a9c8b0;font-size:9px;font-weight:700}
+.cash-history-heading>div>p{margin:6px 0 0;color:#8da194;font-size:10px;line-height:1.5}
+.cash-period-picker{display:flex;flex-direction:column;gap:6px;min-width:225px;padding:10px 12px;border:1px solid #304638;border-radius:10px;background:#0b1710}
+.cash-period-picker>label{color:#a9bdb0;font-size:9px;font-weight:700}
+.cash-period-controls{display:flex;gap:7px;align-items:center}
+.cash-period-controls input{min-width:0;flex:1;height:36px;padding:0 9px;border:1px solid #3a5542;border-radius:7px;background:#14251b;color:#e4eee7;color-scheme:dark;font:600 11px 'DM Sans',sans-serif}
+.cash-period-clear{height:36px;padding:0 11px;border:1px solid #38503e;border-radius:7px;background:#17261c;color:#a9c6af;font-size:10px;font-weight:700;cursor:pointer}
+.cash-period-clear:hover,.cash-period-clear.is-active{background:#21402b;border-color:#4d7957;color:#c5ebce}
+.cash-period-picker>small{color:#819789;font-size:9px;text-transform:capitalize}
+.cash-period-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:16px 0}
+.cash-period-summary article{display:flex;flex-direction:column;gap:9px;min-width:0;padding:13px 15px;border:1px solid #2c4434;border-radius:9px;background:#101d15}
+.cash-period-summary article>span{display:flex;align-items:center;gap:7px;color:#91a698;font-size:9px;font-weight:600}
+.cash-period-summary article>span i{width:7px;height:7px;border-radius:50%;background:#87998b}
+.cash-period-summary article>strong{font:700 17px Manrope,sans-serif;letter-spacing:-.35px;overflow-wrap:anywhere}
+.cash-period-summary .cash-period-income{border-color:#28583a;background:linear-gradient(145deg,#142b1c,#101d15)}
+.cash-period-summary .cash-period-income>span i{background:#5ac17b}
+.cash-period-summary .cash-period-income>strong{color:#8fe0a7}
+.cash-period-summary .cash-period-expense{border-color:#603b36;background:linear-gradient(145deg,#2a1c1a,#171713)}
+.cash-period-summary .cash-period-expense>span i{background:#df7770}
+.cash-period-summary .cash-period-expense>strong{color:#f0a09a}
+.cash-period-summary .cash-period-net.is-positive>strong{color:#9bd7aa}
+.cash-period-summary .cash-period-net.is-negative>strong{color:#efa19a}
+.cash-history-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:5px 0 12px}
+.cash-movement-filters{display:flex;align-items:center;gap:5px;padding:4px;border:1px solid #293e30;border-radius:9px;background:#0a150e}
+.cash-movement-filters button{display:flex;align-items:center;gap:7px;min-height:31px;padding:0 11px;border:1px solid transparent;border-radius:6px;background:transparent;color:#91a397;font-size:10px;font-weight:700;cursor:pointer;transition:background .15s,color .15s}
+.cash-movement-filters button span{display:grid;place-items:center;min-width:18px;height:18px;padding:0 4px;border-radius:20px;background:#1b2a20;color:#a5b5a9;font-size:9px}
+.cash-movement-filters button:hover{background:#17271c;color:#e1eee4}
+.cash-movement-filters button.active{background:#21372a;border-color:#365840;color:#d9eee0}
+.cash-movement-filters button.active.income{background:#173624;border-color:#2e6843;color:#a6e2b5}
+.cash-movement-filters button.active.expense{background:#3a211f;border-color:#70403b;color:#f0aaa4}
+.cash-history-hint{color:#748a7b;font-size:9px}
+.cash-history-table-wrap{border:1px solid #263b2d;border-radius:9px}
+.cash-history-table{min-width:760px;border-collapse:separate;border-spacing:0}
+.cash-history-table thead th{padding:12px 12px;background:#111f17;color:#7f9787;font-size:8px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;white-space:nowrap}
+.cash-history-table tbody td{padding:13px 12px;border-top:1px solid #24372b;color:#bdcfc2;font-size:10px;vertical-align:middle}
+.cash-history-table tbody tr{transition:background .15s}
+.cash-history-table tbody tr.cash-movement-income:hover{background:#14281b}
+.cash-history-table tbody tr.cash-movement-expense:hover{background:#2a1b1a}
+.cash-history-table tbody tr.cash-movement-income td:first-child{box-shadow:inset 3px 0 #3b9e5b}
+.cash-history-table tbody tr.cash-movement-expense td:first-child{box-shadow:inset 3px 0 #b85e58}
+.cash-history-table time{color:#a9baad;font-size:9px;white-space:nowrap}
+.cash-history-table .cash-movement-type{padding:5px 9px;font-size:9px}
+.cash-history-table .cash-movement-description{display:block;max-width:290px;color:#d7e4da;font-weight:600;line-height:1.5}
+.cash-account-label{display:inline-flex;padding:4px 7px;border:1px solid #304638;border-radius:5px;background:#14231a;color:#a7b9ab;font-size:9px}
+.cash-history-table .cash-value-heading,.cash-history-table .cash-value-cell{text-align:right}
+.cash-history-table .cash-movement-amount{font:700 11px 'DM Sans',sans-serif;letter-spacing:.1px}
+.cash-history-table .cash-movement-amount.is-income{color:#8fe0a7}
+.cash-history-table .cash-movement-amount.is-expense{color:#f0a09a}
+.cash-history-table .secondary-action{min-height:30px;padding:0 9px;font-size:9px}
+@media(max-width:720px){.cash-history-panel{padding:15px}.cash-history-heading{align-items:stretch;flex-direction:column}.cash-period-picker{min-width:0;width:100%}.cash-period-summary{grid-template-columns:1fr}.cash-period-summary article{padding:11px 13px}.cash-period-summary article>strong{font-size:16px}.cash-history-toolbar{align-items:flex-start;flex-direction:column}.cash-movement-filters{width:100%;justify-content:space-between}.cash-movement-filters button{flex:1;justify-content:center;padding:0 7px}.cash-history-hint{align-self:flex-end}}
