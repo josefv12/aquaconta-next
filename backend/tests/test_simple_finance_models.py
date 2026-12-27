@@ -52,6 +52,39 @@ def test_simple_income_transaction_accepts_valid_values():
         {"description": "ab"},
     ],
 )
+def test_immediate_transaction_requires_a_cash_account():
+    payload = {
+        "category_id": uuid4(),
+        "transaction_type": "EXPENSE",
+        "description": "Compra de alimento",
+        "amount": Decimal("120000"),
+        "transaction_date": date(2026, 12, 20),
+        "record_immediately": True,
+        "cash_location": "CASH",
+    }
+    transaction = SimpleTransactionRequest(**payload)
+    assert transaction.record_immediately is True
+    assert transaction.cash_location == "CASH"
+
+    payload["cash_location"] = None
+    with pytest.raises(ValidationError, match="Selecciona Caja o Banco"):
+        SimpleTransactionRequest(**payload)
+
+
+def test_pending_obligation_cannot_select_cash_account():
+    payload = {
+        "category_id": uuid4(),
+        "transaction_type": "EXPENSE",
+        "description": "Compra a crédito",
+        "amount": Decimal("120000"),
+        "transaction_date": date(2026, 12, 20),
+        "record_immediately": False,
+        "cash_location": "BANK",
+    }
+    with pytest.raises(ValidationError, match="solo se indica para movimientos ya realizados"):
+        SimpleTransactionRequest(**payload)
+
+
 def test_simple_transaction_rejects_invalid_values(overrides):
     payload = {
         "category_id": uuid4(),
