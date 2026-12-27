@@ -4765,6 +4765,9 @@ def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict
                         )
                     if principal_amount != Decimal(expected["principal_amount"]) or interest_amount != Decimal(expected["interest_amount"]) or grace_interest_amount != Decimal(expected["grace_interest_amount"]):
                         raise HTTPException(status_code=422,detail="Los valores no coinciden con el cronograma de la cuota seleccionada")
+                available=lock_and_get_cash_balance(cursor,identity["business_id"],request.cash_location,request.payment_date)
+                if total_amount>available:
+                    raise HTTPException(status_code=409,detail=f"Saldo insuficiente en {'Caja' if request.cash_location=='CASH' else 'Banco'}. Disponible: {available:,.2f} COP; cuota: {total_amount:,.2f} COP.")
                 balance=quantized_money(loan["outstanding_balance"]-principal_amount)
                 cursor.execute("UPDATE simple_loans SET outstanding_balance=%s,grace_interest_pending=%s,status=%s WHERE id=%s",
                                (balance,quantized_money(loan["grace_interest_pending"]-grace_interest_amount),"PAID" if balance==0 and loan["grace_interest_pending"]-grace_interest_amount==0 else "ACTIVE",loan_id))
