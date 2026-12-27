@@ -660,7 +660,6 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
       : filter==="EXPENSE"
         ? transactions.filter(t=>t.transaction_type==="EXPENSE"&&t.status!=="CANCELLED"&&Number(t.pending_amount)>0)
         : transactions;
-  const movementRows=visibleTransactions.filter(t=>t.status!=="CANCELLED");
   const moneyCards=[
     {label:"Ingresos recibidos",value:cop(cashMovements.filter(m=>m.movement_type==="INCOME").reduce((sum,m)=>sum+Number(m.amount||0),0))},
     {label:"Gastos pagados",value:cop(cashMovements.filter(m=>m.movement_type==="EXPENSE").reduce((sum,m)=>sum+Number(m.amount||0),0))},
