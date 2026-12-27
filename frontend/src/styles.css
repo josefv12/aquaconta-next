@@ -504,3 +504,12 @@ h1,h2,p{margin-top:0}h1{font:700 27px Manrope,sans-serif;letter-spacing:-.8px;ma
 .movement-ledger-table .ledger-status.is-cancelled{background:#392321;color:#e69a93}
 .movement-ledger-table .ledger-overdue{display:block;color:#ef9189;font-size:8px;font-weight:800}
 @media(max-width:760px){.movement-ledger-panel{padding:14px}.movement-ledger-heading{align-items:stretch;flex-direction:column}.movement-month-control{min-width:0;width:100%}.movement-ledger-summary{grid-template-columns:1fr}.movement-ledger-summary article>strong{font-size:15px}}
+
+
+/* Acciones de mantenimiento del historial financiero. */
+.movement-ledger-table .ledger-edit-action{border-color:#42684d;background:#172a1d;color:#a9dfb6}
+.movement-ledger-table .ledger-edit-action:hover{border-color:#62a774;background:#1d3b28;color:#d1f0d8}
+.movement-ledger-table .ledger-cancel-action{border-color:#68413c;background:#2b1c1a;color:#e9a49c}
+.movement-ledger-table .ledger-cancel-action:hover{border-color:#a45d55;background:#422522;color:#ffd0ca}
+.movement-ledger-table td:last-child{min-width:135px}
+.movement-ledger-table td:last-child button{margin:2px 3px 2px 0}
