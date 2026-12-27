@@ -600,7 +600,7 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
         is_shared_expense:type==="EXPENSE"&&isSharedExpense
       })});
       const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible guardar.");
-      setNotice("Movimiento guardado. Registra el cobro o pago cuando el dinero realmente entre o salga.");
+      setNotice(editing?"Movimiento corregido. Se conservó el historial de cambios.":"Movimiento guardado. Registra el cobro o pago cuando el dinero realmente entre o salga.");setEditing(null);
       setDescription("");setAmount("");setQuantityKg("");setUnitPricePerKg("");setDueDate("");setCycle("");setThirdParty("");setIsSharedExpense(false);setShowForm(false);await load();
     }catch(e){setError(e instanceof Error?e.message:"Error al guardar");}
     finally{setSaving(false);}
