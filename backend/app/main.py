@@ -3504,6 +3504,10 @@ def settle_simple_finance_transaction(
                 pending = quantized_money(transaction["amount"] - transaction["paid_amount"])
                 if amount > pending:
                     raise HTTPException(status_code=422, detail="El valor supera el saldo pendiente")
+                if transaction["transaction_type"]=="EXPENSE":
+                    available=lock_and_get_cash_balance(cursor,identity["business_id"],request.cash_location,request.movement_date)
+                    if amount>available:
+                        raise HTTPException(status_code=409,detail=f"Saldo insuficiente en {'Caja' if request.cash_location=='CASH' else 'Banco'}. Disponible: {available:,.2f} COP; pago: {amount:,.2f} COP.")
                 new_paid = quantized_money(transaction["paid_amount"] + amount)
                 new_status = "PAID" if new_paid == transaction["amount"] else "PARTIAL"
                 cursor.execute(
