@@ -3194,6 +3194,100 @@ def create_simple_finance_transaction(request: SimpleTransactionRequest, identit
     return {"transaction": row}
 
 
+@app.put("/api/v1/finance/transactions/{transaction_id}", tags=["simple-finance"])
+def update_simple_finance_transaction(
+    transaction_id: UUID,
+    request: SimpleTransactionRequest,
+    identity: dict[str, str] = Depends(current_identity),
+) -> dict[str, Any]:
+    """Edit an unpaid transaction while preserving a before/after audit record."""
+    require_write_role(identity)
+    if request.due_date and request.due_date < request.transaction_date:
+        raise HTTPException(status_code=422, detail="La fecha de vencimiento no puede ser anterior a la operación")
+    if request.is_shared_expense and request.cycle_external_id:
+        raise HTTPException(status_code=422, detail="Un gasto compartido no puede asociarse directamente a un ciclo")
+    amount = quantized_money(request.amount)
+    request_id = str(uuid4())
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],request_id))
+                cursor.execute(
+                    """SELECT t.id,t.category_id,t.transaction_type,t.description,t.amount,t.transaction_date,t.due_date,
+                              t.cycle_external_id,t.tank_external_id,t.third_party_name,t.is_shared_expense,
+                              t.quantity_kg,t.unit_price_per_kg,t.paid_amount,t.status,c.name AS category_name
+                       FROM financial_transactions t JOIN financial_categories c ON c.id=t.category_id
+                       WHERE t.id=%s AND t.business_id=%s FOR UPDATE""",
+                    (transaction_id,identity["business_id"]))
+                current=cursor.fetchone()
+                if not current:
+                    raise HTTPException(status_code=404,detail="Movimiento no encontrado")
+                if current["status"]=="CANCELLED":
+                    raise HTTPException(status_code=409,detail="No se puede corregir una operación cancelada")
+                if current["paid_amount"] != Decimal("0"):
+                    raise HTTPException(status_code=409,detail="Esta operación ya tiene cobros o pagos. Revierte primero los movimientos de caja o banco.")
+                cursor.execute(
+                    "SELECT EXISTS(SELECT 1 FROM simple_cash_movements WHERE business_id=%s AND transaction_id=%s) AS has_movements",
+                    (identity["business_id"],transaction_id))
+                if cursor.fetchone()["has_movements"]:
+                    raise HTTPException(status_code=409,detail="La operación tiene movimientos de caja o banco asociados. Revierte primero esos movimientos.")
+                cursor.execute(
+                    """SELECT id,name FROM financial_categories
+                       WHERE id=%s AND business_id=%s AND category_type=%s AND is_active=TRUE""",
+                    (request.category_id,identity["business_id"],request.transaction_type))
+                category=cursor.fetchone()
+                if not category:
+                    raise HTTPException(status_code=422,detail="La categoría no corresponde al tipo de movimiento")
+                is_fish_sale=request.transaction_type=="INCOME" and category["name"]=="Venta de pescado"
+                has_sale_details=request.quantity_kg is not None or request.unit_price_per_kg is not None
+                if is_fish_sale and (request.quantity_kg is None or request.unit_price_per_kg is None):
+                    raise HTTPException(status_code=422,detail="Para una venta de pescado indica kilos y precio por kilogramo")
+                if has_sale_details and not is_fish_sale:
+                    raise HTTPException(status_code=422,detail="Los kilos y el precio por kilogramo solo aplican a Venta de pescado")
+                if is_fish_sale:
+                    amount=quantized_money(request.quantity_kg*request.unit_price_per_kg)
+                if current["is_shared_expense"]:
+                    cursor.execute(
+                        """SELECT EXISTS(
+                             SELECT 1 FROM integration_source_records r
+                             JOIN expense_allocation_batches b ON b.source_record_id=r.id
+                             WHERE r.business_id=%s AND r.source_system='AQUACONTA'
+                               AND r.source_entity='expenses' AND r.source_external_id=%s
+                               AND b.status='POSTED') AS allocated""",
+                        (identity["business_id"],str(transaction_id)))
+                    if cursor.fetchone()["allocated"]:
+                        raise HTTPException(status_code=409,detail="Este gasto compartido ya fue distribuido. Revierte primero su distribución.")
+                before={key:(str(current[key]) if current[key] is not None else None) for key in (
+                    "category_id","transaction_type","description","amount","transaction_date","due_date",
+                    "cycle_external_id","tank_external_id","third_party_name","is_shared_expense","quantity_kg","unit_price_per_kg")}
+                cursor.execute(
+                    """UPDATE financial_transactions
+                       SET category_id=%s,transaction_type=%s,description=%s,amount=%s,transaction_date=%s,due_date=%s,
+                           cycle_external_id=%s,tank_external_id=%s,third_party_name=%s,
+                           is_shared_expense=%s,quantity_kg=%s,unit_price_per_kg=%s,updated_at=now()
+                       WHERE id=%s AND business_id=%s
+                       RETURNING id,category_id,transaction_type,description,amount,transaction_date,due_date,
+                                 cycle_external_id,tank_external_id,third_party_name,status,paid_amount,is_shared_expense,
+                                 quantity_kg,unit_price_per_kg""",
+                    (request.category_id,request.transaction_type,request.description.strip(),amount,request.transaction_date,
+                     request.due_date,request.cycle_external_id,request.tank_external_id,request.third_party_name,
+                     request.is_shared_expense if request.transaction_type=="EXPENSE" else False,
+                     request.quantity_kg,request.unit_price_per_kg,transaction_id,identity["business_id"]))
+                updated=cursor.fetchone()
+                after={key:(str(updated[key]) if updated[key] is not None else None) for key in (
+                    "category_id","transaction_type","description","amount","transaction_date","due_date",
+                    "cycle_external_id","tank_external_id","third_party_name","is_shared_expense","quantity_kg","unit_price_per_kg")}
+                cursor.execute(
+                    """INSERT INTO audit_events(business_id,actor_user_id,entity_type,entity_id,action,before_data,after_data,request_id)
+                       VALUES (%s,%s,'financial_transaction',%s,'UPDATED',%s,%s,%s)""",
+                    (identity["business_id"],identity["user_id"],transaction_id,Jsonb(before),Jsonb(after),request_id))
+    except HTTPException:
+        raise
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="No fue posible corregir el movimiento") from exc
+    return {"transaction":updated,"status":"UPDATED"}
+
+
 @app.post("/api/v1/finance/transactions/{transaction_id}/cancel", tags=["simple-finance"])
 def cancel_simple_finance_transaction(
     transaction_id: UUID,
