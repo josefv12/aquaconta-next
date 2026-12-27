@@ -613,8 +613,9 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
         record_immediately:!filter&&!salesOnly,cash_location:!filter&&!salesOnly?cashLocation:null
       })});
       const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible guardar.");
-      setNotice(editing?"Movimiento corregido. Se conservó el historial de cambios.":!filter&&!salesOnly?"Movimiento de dinero registrado en "+(cashLocation==="CASH"?"Caja":"Banco")+".":"Cuenta pendiente registrada correctamente.");setEditing(null);
-      setDescription("");setAmount("");setQuantityKg("");setUnitPricePerKg("");setDueDate("");setCycle("");setThirdParty("");setIsSharedExpense(false);setShowForm(false);await load();
+      const successMessage=editing?"Movimiento corregido. Se conservó el historial de cambios.":!filter&&!salesOnly?"Movimiento de dinero registrado en "+(cashLocation==="CASH"?"Caja":"Banco")+".":"Cuenta pendiente registrada correctamente.";
+      setEditing(null);setDescription("");setAmount("");setQuantityKg("");setUnitPricePerKg("");setDueDate("");setCycle("");setThirdParty("");setIsSharedExpense(false);setShowForm(false);
+      await load();setNotice(successMessage);
     }catch(e){setError(e instanceof Error?e.message:"Error al guardar");}
     finally{setSaving(false);}
   }
@@ -661,11 +662,10 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
         : transactions;
   const movementRows=visibleTransactions.filter(t=>t.status!=="CANCELLED");
   const moneyCards=[
-    {label:"Ingresos registrados",value:cop(cashMovements.filter(m=>m.movement_type==="INCOME").reduce((sum,m)=>sum+Number(m.amount||0),0))},
-    {label:"Gastos registrados",value:cop(cashMovements.filter(m=>m.movement_type==="EXPENSE").reduce((sum,m)=>sum+Number(m.amount||0),0))},
-    {label:"Movimientos",value:String(cashMovements.length)},
-    {label:"Por cobrar",value:"Consulta cartera"},
-    {label:"Por pagar",value:"Consulta cartera"}
+    {label:"Ingresos recibidos",value:cop(cashMovements.filter(m=>m.movement_type==="INCOME").reduce((sum,m)=>sum+Number(m.amount||0),0))},
+    {label:"Gastos pagados",value:cop(cashMovements.filter(m=>m.movement_type==="EXPENSE").reduce((sum,m)=>sum+Number(m.amount||0),0))},
+    {label:"Balance neto",value:cop(cashMovements.reduce((sum,m)=>sum+(m.movement_type==="INCOME"?1:-1)*Number(m.amount||0),0))},
+    {label:"Movimientos realizados",value:String(cashMovements.length)}
   ];
   const activeSales=visibleTransactions.filter(t=>t.status!=="CANCELLED");
   const openAmount=visibleTransactions.reduce((sum,t)=>sum+Math.max(0,Number(t.pending_amount)),0);
@@ -695,7 +695,7 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
     {error&&<div className="inline-error">{error}</div>}{notice&&<div className="notice"><div className="notice-icon"><Activity size={18}/></div><div><strong>{notice}</strong></div></div>}
     <div className="metrics-grid">{pageMoneyCards.map(card=><article className="metric-card" key={card.label}><div className="metric-top"><span>{card.label}</span></div><strong className="metric-value">{card.value}</strong><p>{month||"Todos los periodos"}</p></article>)}</div>
     {filter&&aging&&<section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Antigüedad de cartera</h2><p>Clasificación por días de vencimiento · corte de hoy</p></div><span className="period-label">{filter==="INCOME"?"POR COBRAR":"POR PAGAR"}</span></div><div className="metrics-grid">{([{key:"NOT_OVERDUE",label:"Sin vencer"},{key:"1_30",label:"1–30 días"},{key:"31_60",label:"31–60 días"},{key:"61_90",label:"61–90 días"},{key:"OVER_90",label:"Más de 90 días"},{key:"WITHOUT_DUE_DATE",label:"Sin vencimiento"}] as const).map(item=><article className="metric-card" key={item.key}><div className="metric-top"><span>{item.label}</span></div><strong className="metric-value">{cop(aging[item.key]?.balance??"0")}</strong><p>{aging[item.key]?.document_count??0} documentos</p></article>)}</div><p className="template-footnote">La antigüedad usa la fecha de vencimiento registrada en cada documento. Los documentos sin vencimiento se muestran por separado y no se consideran vencidos.</p></section>}
-    {showForm&&<section className="panel voucher-form-panel"><div className="panel-heading"><div><h2>{editing?"Corregir movimiento":salesOnly?"Registrar venta de pescado":"Nuevo ingreso o gasto"}</h2><p>{editing?"Actualiza los datos. El cambio quedará registrado en el historial de auditoría.":"{!filter&&!salesOnly?"Este ingreso o gasto ya se realizó. Se registrará directamente en Caja o Banco.":"Registra una obligación pendiente; aparecerá en esta cartera hasta que se cobre o pague."}"}</p></div></div>
+    {showForm&&<section className="panel voucher-form-panel"><div className="panel-heading"><div><h2>{editing?"Corregir movimiento":salesOnly?"Registrar venta de pescado":filter==="INCOME"?"Nueva cuenta por cobrar":filter==="EXPENSE"?"Nueva cuenta por pagar":"Nuevo movimiento de dinero"}</h2><p>{editing?"Actualiza los datos. El cambio quedará registrado en el historial de auditoría.":"{!filter&&!salesOnly?"Este ingreso o gasto ya se realizó. Se registrará directamente en Caja o Banco.":"Registra una obligación pendiente; aparecerá en esta cartera hasta que se cobre o pague."}"}</p></div></div>
       <form onSubmit={save} className="voucher-form">
         <div className="form-grid">
           <label>Tipo de movimiento<select value={type} disabled={!!filter||salesOnly} onChange={e=>{setType(e.target.value as "INCOME"|"EXPENSE");setQuantityKg("");setUnitPricePerKg("");setAmount("");}}><option value="EXPENSE">Gasto</option><option value="INCOME">Ingreso</option></select></label>
