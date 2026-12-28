@@ -632,7 +632,7 @@ def financial_documents_aging(
                       JOIN financial_categories c ON c.id=t.category_id
                       WHERE t.business_id=%s
                         AND t.transaction_type IN ('INCOME','EXPENSE')
-                        AND (t.transaction_type<>'INCOME' OR c.name IN ('Venta de pescado','Venta de tilapia'))
+                        AND (t.transaction_type<>'INCOME' OR c.name<>'Aportes del propietario')
                         AND t.transaction_date<=%s
                         AND (t.status<>'CANCELLED' OR t.cancelled_at::date>%s)
                     )
