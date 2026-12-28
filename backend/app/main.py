@@ -1424,6 +1424,7 @@ def _sync_biofloc_impl(identity: dict[str, str]) -> dict[str, Any]:
             lots=get_collection("/api/v1/lotes/")
             # Read-only inventory snapshot; Biofloc remains the inventory owner.
             inventory_stock=get_collection("/api/v1/productos/stock")
+            purchases=get_collection("/api/v1/compras/")
             cycle_costs=[]
             cycle_costs_snapshot_complete=True
             for lot in lots:
@@ -1454,6 +1455,7 @@ def _sync_biofloc_impl(identity: dict[str, str]) -> dict[str, Any]:
             ("lots",lots),
             ("cycle_costs",cycle_costs),
             ("inventory_stock",inventory_stock),
+            ("purchases",purchases),
         ]
         records_read=sum(len(items) for _,items in source_sets)
         records_written=0
@@ -1465,7 +1467,7 @@ def _sync_biofloc_impl(identity: dict[str, str]) -> dict[str, Any]:
                     SELECT source_entity,COUNT(*) AS active_count
                     FROM integration_source_records
                     WHERE business_id=%s AND source_system='BIOFLOC_ERP'
-                      AND source_entity IN ('lots','inventory_stock') AND source_deleted_at IS NULL
+                      AND source_entity IN ('lots','inventory_stock','purchases') AND source_deleted_at IS NULL
                     GROUP BY source_entity
                     """,
                     (identity["business_id"],),
@@ -1474,6 +1476,9 @@ def _sync_biofloc_impl(identity: dict[str, str]) -> dict[str, Any]:
                 _validate_biofloc_inventory_snapshot(lots, active_counts.get("lots", 0), "lots")
                 _validate_biofloc_inventory_snapshot(
                     inventory_stock, active_counts.get("inventory_stock", 0), "inventory"
+                )
+                _validate_biofloc_inventory_snapshot(
+                    purchases, active_counts.get("purchases", 0), "purchases"
                 )
 
                 for entity,items in source_sets:
