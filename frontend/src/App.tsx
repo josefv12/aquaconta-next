@@ -1126,7 +1126,7 @@ function App() {
             <div>
               <div className="eyebrow"><span className="live-dot" /> PANEL FINANCIERO</div>
               <h1>Resumen financiero</h1>
-              <p className="subtitle">Una visión clara del dinero y el rendimiento de tu operación piscícola.</p>
+              <p className="subtitle">Ingresos y gastos del periodo seleccionado, junto con la situación financiera actual.</p>
             </div>
             <label className="date-filter">Periodo
               <input type="month" value={reportMonthSelection} max={currentMonthLimit} onChange={event=>{if(event.target.value)setReportMonthSelection(event.target.value);}} aria-label="Seleccionar periodo del resumen financiero"/>
