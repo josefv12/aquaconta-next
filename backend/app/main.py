@@ -3839,6 +3839,51 @@ def simple_financial_statements(
                 cursor.execute(
                     """
                     SELECT
+                      COALESCE(SUM(t.amount) FILTER (
+                        WHERE c.category_type='INCOME' AND c.name='Aportes del propietario'
+                      ),0)::numeric(18,2) AS owner_contributions,
+                      COALESCE(SUM(t.amount) FILTER (
+                        WHERE c.category_type='INCOME' AND c.name<>'Aportes del propietario'
+                      ),0)::numeric(18,2) AS recognized_income,
+                      COALESCE(SUM(t.amount) FILTER (
+                        WHERE c.category_type='EXPENSE'
+                      ),0)::numeric(18,2) AS recognized_expenses,
+                      COALESCE(SUM(t.amount) FILTER (
+                        WHERE c.category_type='EXPENSE'
+                          AND c.name IN ('Alimento','Alevinos','Insumos de biofloc','Energía','Mano de obra','Sanidad y manejo')
+                          AND t.cycle_external_id IS NOT NULL
+                      ),0)::numeric(18,2) AS assigned_cycle_production_cost
+                    FROM financial_transactions t
+                    JOIN financial_categories c ON c.id=t.category_id
+                    WHERE t.business_id=%s AND t.transaction_date<=%s
+                      AND (t.status<>'CANCELLED' OR t.cancelled_at::date>%s)
+                    """,
+                    (identity["business_id"],period_end,period_end),
+                )
+                balance_totals=cursor.fetchone()
+                cursor.execute(
+                    """
+                    SELECT COALESCE(SUM(opening_balance),0)::numeric(18,2) AS opening_balances
+                    FROM simple_cash_accounts
+                    WHERE business_id=%s AND is_active=TRUE AND opening_date<=%s
+                    """,
+                    (identity["business_id"],period_end),
+                )
+                opening_row=cursor.fetchone()
+                cursor.execute(
+                    """
+                    SELECT COUNT(*)::integer AS products_with_stock
+                    FROM integration_source_records
+                    WHERE business_id=%s AND source_system='BIOFLOC_ERP'
+                      AND source_entity='inventory_stock' AND source_deleted_at IS NULL
+                      AND COALESCE((payload->>'stock_actual')::numeric,0)>0
+                    """,
+                    (identity["business_id"],),
+                )
+                inventory_row=cursor.fetchone()
+                cursor.execute(
+                    """
+                    SELECT
                       payload->'lote'->>'codigo' AS cycle_external_id,
                       NULLIF(payload->'eficiencia'->>'fca','') AS fca,
                       NULLIF(payload->'cost_detail'->>'costo_por_kg','') AS cost_per_kg
@@ -3861,15 +3906,16 @@ def simple_financial_statements(
         and str(cycle["lot"]["fecha_siembra"])[:10]<=period_end.isoformat()
     ]
     unassigned=_statement_money(cycle_data.get("unassigned_production_cost_month"))
+    accumulated_unassigned=_statement_money(cycle_data.get("unassigned_production_cost"))
     incomplete_cycles=[
         str(cycle.get("cycle_external_id") or "Ciclo sin identificador")
         for cycle in started_cycles
         if (cycle.get("monthly") or {}).get("result_complete") is not True
     ]
-    blocked_reasons=[
-        str(cycle.get("monthly",{}).get("result_unavailable_reason") or "")
+    incomplete_accumulated_cycles=[
+        str(cycle.get("cycle_external_id") or "Ciclo sin identificador")
         for cycle in started_cycles
-        if (cycle.get("monthly") or {}).get("result_complete") is not True
+        if (cycle.get("accumulated") or {}).get("result_complete") is not True
     ]
     biofloc_cost=Decimal("0.00")
     for cycle in started_cycles:
@@ -3896,6 +3942,30 @@ def simple_financial_statements(
     loan_debt=_statement_money(loan_row["outstanding_debt"])
     known_current_assets=(closing_cash+receivable).quantize(Decimal("0.01"))
     known_liabilities=(payable+loan_debt).quantize(Decimal("0.01"))
+    opening_balances=_statement_money(opening_row["opening_balances"])
+    owner_contributions_total=_statement_money(balance_totals["owner_contributions"])
+    lifetime_income=_statement_money(balance_totals["recognized_income"])
+    lifetime_manual_expenses=_statement_money(balance_totals["recognized_expenses"])
+    assigned_cycle_manual_cost=_statement_money(balance_totals["assigned_cycle_production_cost"])
+    accumulated_cycle_production=sum(
+        (_statement_money((cycle.get("accumulated") or {}).get("production_cost")) for cycle in started_cycles),
+        Decimal("0.00"),
+    )
+    biofloc_consumption_to_date=max(
+        Decimal("0.00"),
+        (accumulated_cycle_production-assigned_cycle_manual_cost).quantize(Decimal("0.01")),
+    )
+    balance_costs_complete=not incomplete_accumulated_cycles and accumulated_unassigned==0
+    retained_earnings=(
+        lifetime_income-lifetime_manual_expenses-biofloc_consumption_to_date
+    ).quantize(Decimal("0.01")) if balance_costs_complete else None
+    registered_equity=(
+        opening_balances+owner_contributions_total+retained_earnings
+    ).quantize(Decimal("0.01")) if retained_earnings is not None else None
+    balance_difference=(
+        known_current_assets-known_liabilities-registered_equity
+    ).quantize(Decimal("0.01")) if registered_equity is not None else None
+    products_with_stock=int(inventory_row["products_with_stock"] or 0)
     current_liabilities=payable
     working_capital=(known_current_assets-current_liabilities).quantize(Decimal("0.01"))
     current_ratio=(known_current_assets/current_liabilities).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP) if current_liabilities>0 else None
@@ -3934,14 +4004,20 @@ def simple_financial_statements(
             "accounts_payable":str(payable),
             "outstanding_loans":str(loan_debt),
             "known_liabilities":str(known_liabilities),
+            "opening_balances":str(opening_balances),
+            "owner_contributions":str(owner_contributions_total),
+            "retained_earnings":str(retained_earnings) if retained_earnings is not None else None,
+            "registered_equity":str(registered_equity) if registered_equity is not None else None,
+            "balance_difference":str(balance_difference) if balance_difference is not None else None,
+            "products_with_stock_without_financial_valuation":products_with_stock,
             "status":"INCOMPLETE",
             "missing_components":[
-                "Inventario valorizado: Biofloc conserva el inventario físico y AquaConta aún no recibe una valoración financiera conciliada.",
+                *(["Inventario valorizado: "+str(products_with_stock)+" productos tienen existencias en Biofloc, pero el espejo actual no recibe su costo valorizado."] if products_with_stock>0 else []),
                 "Activos fijos y otros activos no están registrados en el modelo financiero actual.",
-                "Patrimonio inicial y aportes históricos no están consolidados en un registro patrimonial completo.",
-                "La porción corriente y no corriente de las obligaciones aún no está separada.",
+                "La porción corriente y no corriente de los préstamos aún no está separada.",
+                *(["El patrimonio y los resultados acumulados no pueden cerrarse mientras falten costos productivos históricos conciliados."] if retained_earnings is None else []),
             ],
-            "note":"Se muestran únicamente activos y obligaciones respaldados por registros disponibles. No se presenta un patrimonio residual como si fuera un saldo contable real.",
+            "note":"El patrimonio registrado se calcula con saldos iniciales, aportes del propietario y resultados acumulados conciliados. La diferencia mostrada no se fuerza a cero ni se presenta como un saldo contable ficticio.",
         },
         "cash_flow":{
             "opening_cash_and_banks":str(previous_cash),
