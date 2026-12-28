@@ -3957,34 +3957,34 @@ def simple_finance_dashboard(
     identity: dict[str, str] = Depends(current_identity),
 ) -> dict[str, Any]:
     """Return one reconciled dashboard payload with current and historical cash separated."""
-    try:
-        period_start = date.fromisoformat(f"{month}-01")
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail="El mes debe tener formato AAAA-MM") from exc
-    if not 2000 <= period_start.year <= 2200:
-        raise HTTPException(status_code=422, detail="El año del periodo no es válido")
-
     today = datetime.now(ZoneInfo("America/Bogota")).date()
-    period_month_end = date(
-        period_start.year,
-        period_start.month,
-        calendar.monthrange(period_start.year, period_start.month)[1],
-    )
-    period_cutoff = min(period_month_end, today)
-    period_summary_result = simple_finance_summary(
-        month=month, as_of=period_cutoff, identity=identity
-    )
-    current_summary_result = simple_finance_summary(as_of=today, identity=identity)
-    cycle_data = cycle_financial_summary(
-        year=period_start.year, month=period_start.month, as_of=period_cutoff, identity=identity
-    )
-    current_cycle_data = (
-        cycle_data
-        if (period_start.year, period_start.month) == (today.year, today.month)
-        else cycle_financial_summary(
-            year=today.year, month=today.month, as_of=today, identity=identity
+    all_periods = month == "all"
+    if all_periods:
+        period_start = today.replace(day=1)
+        period_month_end = today
+        period_cutoff = today
+        period_summary_result = simple_finance_summary(as_of=today, identity=identity)
+        cycle_data = cycle_financial_summary(year=today.year, month=today.month, as_of=today, identity=identity)
+        current_cycle_data = cycle_data
+    else:
+        try:
+            period_start = date.fromisoformat(f"{month}-01")
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="El mes debe tener formato AAAA-MM o usar all") from exc
+        if not 2000 <= period_start.year <= 2200:
+            raise HTTPException(status_code=422, detail="El año del periodo no es válido")
+        period_month_end = date(
+            period_start.year,
+            period_start.month,
+            calendar.monthrange(period_start.year, period_start.month)[1],
         )
-    )
+        period_cutoff = min(period_month_end, today)
+        period_summary_result = simple_finance_summary(month=month, as_of=period_cutoff, identity=identity)
+        current_cycle_data = cycle_financial_summary(year=today.year, month=today.month, as_of=today, identity=identity)
+        cycle_data = current_cycle_data if (period_start.year, period_start.month) == (today.year, today.month) else cycle_financial_summary(
+            year=period_start.year, month=period_start.month, as_of=period_cutoff, identity=identity
+        )
+    current_summary_result = simple_finance_summary(as_of=today, identity=identity)
 
     try:
         with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
@@ -4157,9 +4157,9 @@ def simple_finance_dashboard(
 
     return {
         "period": {
-            "month": month,
+            "month": "all" if all_periods else month,
             "cutoff": period_cutoff.isoformat(),
-            "is_closed": period_cutoff == period_month_end,
+            "is_closed": False if all_periods else period_cutoff == period_month_end,
         },
         "current_as_of": today.isoformat(),
         "period_summary": {
