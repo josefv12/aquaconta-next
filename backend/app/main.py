@@ -1293,7 +1293,7 @@ def dashboard_report(
                     FROM simple_cash_accounts a
                     LEFT JOIN simple_cash_movements m
                       ON m.business_id=a.business_id AND m.cash_location=a.account_type
-                     AND m.movement_date>=a.opening_date AND m.movement_date<=%s
+                     AND (a.opening_balance_configured=FALSE OR m.movement_date>=a.opening_date) AND m.movement_date<=%s
                     WHERE a.business_id=%s AND a.is_active=TRUE
                     GROUP BY a.id,a.account_type,a.name,a.opening_balance,
                              a.opening_balance_configured,a.opening_date
