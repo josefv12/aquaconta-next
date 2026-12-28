@@ -1752,11 +1752,14 @@ def biofloc_cycles(identity: dict[str, str] = Depends(current_identity)) -> dict
 def cycle_financial_summary(
     year: int,
     month: int,
+    as_of: date | None = None,
     identity: dict[str, str] = Depends(current_identity),
 ) -> dict[str, Any]:
     if not 2000 <= year <= 2200 or not 1 <= month <= 12:
         raise HTTPException(status_code=422,detail="Invalid reporting period")
     period_month=date(year,month,1)
+    month_end=date(year,month,calendar.monthrange(year,month)[1])
+    period_end=min(month_end,as_of) if as_of is not None else month_end
     try:
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
@@ -1792,10 +1795,11 @@ def cycle_financial_summary(
                       AND NOT (t.transaction_type='EXPENSE' AND ({cycle_purchase_match}))
                       AND (t.status<>'CANCELLED' OR t.cancelled_at::date>=(%s::date + INTERVAL '1 month')::date)
                       AND date_trunc('month',t.transaction_date)::date<=%s
+                      AND t.transaction_date<=%s
                     GROUP BY t.cycle_external_id,date_trunc('month',t.transaction_date)::date
                     ORDER BY t.cycle_external_id,period_month
                     """,
-                    (identity["business_id"],period_month,period_month),
+                    (identity["business_id"],period_month,period_month,period_end),
                 )
                 financial_rows=cursor.fetchall()
                 cursor.execute(
@@ -1810,6 +1814,7 @@ def cycle_financial_summary(
                       AND c.name IN ('Alimento','Alevinos','Insumos de biofloc','Energía','Mano de obra','Sanidad y manejo','Mantenimiento','Transporte','Administración','Otros gastos')
                       AND (t.status<>'CANCELLED' OR t.cancelled_at::date>=(%s::date + INTERVAL '1 month')::date)
                       AND date_trunc('month',t.transaction_date)::date<=%s
+                      AND t.transaction_date<=%s
                       AND NOT EXISTS (
                         SELECT 1 FROM integration_source_records r
                         JOIN expense_allocation_batches b ON b.source_record_id=r.id
@@ -1855,7 +1860,7 @@ def cycle_financial_summary(
                              AND matching.amount=t.amount
                              AND matching.status<>'CANCELLED')=1
                     """,
-                    (period_month,identity["business_id"],period_month,period_month),
+                    (period_month,identity["business_id"],period_month,period_month,period_end),
                 )
                 unassigned_row=cursor.fetchone()
                 unassigned_production_cost=unassigned_row["amount"]
@@ -1871,6 +1876,7 @@ def cycle_financial_summary(
                       AND c.name IN ('Alimento','Alevinos','Insumos de biofloc','Energía','Mano de obra','Sanidad y manejo','Mantenimiento','Transporte','Administración','Otros gastos')
                       AND (t.status<>'CANCELLED' OR t.cancelled_at::date>=(%s::date + INTERVAL '1 month')::date)
                       AND date_trunc('month',t.transaction_date)::date<=%s
+                      AND t.transaction_date<=%s
                       AND NOT EXISTS (
                         SELECT 1 FROM integration_source_records r
                         JOIN expense_allocation_batches b ON b.source_record_id=r.id
@@ -1917,7 +1923,7 @@ def cycle_financial_summary(
                              AND matching.status<>'CANCELLED')=1
                     ORDER BY t.transaction_date,t.created_at
                     """,
-                    (identity["business_id"],period_month,period_month),
+                    (identity["business_id"],period_month,period_month,period_end),
                 )
                 unassigned_production_cost_items=cursor.fetchall()
                 cursor.execute(
@@ -1964,7 +1970,7 @@ def cycle_financial_summary(
                       AND t.transaction_date<=%s
                     GROUP BY t.cycle_external_id,t.transaction_type
                     """,
-                    (date(year,month,calendar.monthrange(year,month)[1]),date(year,month,calendar.monthrange(year,month)[1]),date(year,month,calendar.monthrange(year,month)[1]),identity["business_id"],date(year,month,calendar.monthrange(year,month)[1]),date(year,month,calendar.monthrange(year,month)[1])),
+                    (period_end,period_end,period_end,identity["business_id"],period_end,period_end),
                 )
                 settlement_rows=cursor.fetchall()
                 cursor.execute(
@@ -1992,9 +1998,10 @@ def cycle_financial_summary(
                       AND (source_transaction.status<>'CANCELLED' OR
                            source_transaction.cancelled_at::date >= (date_trunc('month',(r.payload->>'fecha')::date)::date + INTERVAL '1 month')::date)
                       AND date_trunc('month',(r.payload->>'fecha')::date)::date<=%s
+                      AND (r.payload->>'fecha')::date<=%s
                     GROUP BY a.cycle_external_id,date_trunc('month',(r.payload->>'fecha')::date)::date
                     """,
-                    (identity["business_id"],period_month),
+                    (identity["business_id"],period_month,period_end),
                 )
                 allocation_rows=cursor.fetchall()
     except psycopg.Error as exc:
@@ -2129,7 +2136,7 @@ def cycle_financial_summary(
                     break
                 if detail_date<=period_end:
                     biofloc_cost_to_period+=detail_amount
-                if detail_date.year==year and detail_date.month==month:
+                if detail_date.year==year and detail_date.month==month and detail_date<=period_end:
                     biofloc_cost_to_month+=detail_amount
         # Recognize reconciled source costs in the cycle's cost totals even if
         # the source marks overall profitability incomplete. Never publish a final
@@ -3938,7 +3945,7 @@ def simple_finance_dashboard(
     )
     current_summary_result = simple_finance_summary(as_of=today, identity=identity)
     cycle_data = cycle_financial_summary(
-        year=period_start.year, month=period_start.month, identity=identity
+        year=period_start.year, month=period_start.month, as_of=period_cutoff, identity=identity
     )
 
     try:
