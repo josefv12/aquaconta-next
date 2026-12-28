@@ -864,10 +864,11 @@ function SimpleReportsPage({token}:{token:string}){
           <tr><td><strong>Resultado neto</strong></td><td><strong>{cop(statements.income_statement?.net_profit)}</strong></td></tr>
         </tbody></table></div>
         {!statements.income_statement?.costs_complete&&<p className="template-footnote">El resultado no se presenta como definitivo: {statements.income_statement?.incomplete_reason??"faltan costos productivos conciliados."}</p>}
-        <div className="report-section-heading"><h3>Balance de situación financiera</h3><span className="nature-tag">Información parcial</span></div>
+        <div className="report-section-heading"><h3>Balance de situación financiera</h3><span className={statements.balance_sheet?.inventory_valuation_complete?"posted-tag":"nature-tag"}>{statements.balance_sheet?.inventory_valuation_complete?"Inventario conciliado":"Información parcial"}</span></div>
         <div className="voucher-table-wrap"><table className="template-table voucher-table"><tbody>
           <tr><td>Efectivo y bancos</td><td>{cop(statements.balance_sheet?.cash_and_banks)}</td></tr>
           <tr><td>Cuentas por cobrar</td><td>{cop(statements.balance_sheet?.accounts_receivable)}</td></tr>
+          <tr><td>Inventario valorizado</td><td>{cop(statements.balance_sheet?.inventory_value)}</td></tr>
           <tr><td>Activos corrientes identificados</td><td>{cop(statements.balance_sheet?.known_current_assets)}</td></tr>
           <tr><td>Cuentas por pagar</td><td>{cop(statements.balance_sheet?.accounts_payable)}</td></tr>
           <tr><td>Préstamos pendientes</td><td>{cop(statements.balance_sheet?.outstanding_loans)}</td></tr>
