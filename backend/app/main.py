@@ -4321,21 +4321,47 @@ def simple_financial_statements(
     as_of: date | None = None,
     identity: dict[str,str] = Depends(current_identity),
 ) -> dict[str,Any]:
-    try:
-        period_start=date.fromisoformat(f"{month}-01")
-    except ValueError as exc:
-        raise HTTPException(status_code=422,detail="El mes debe tener formato AAAA-MM") from exc
-    if not 2000<=period_start.year<=2200:
-        raise HTTPException(status_code=422,detail="El año del periodo no es válido")
-    month_end=date(period_start.year,period_start.month,calendar.monthrange(period_start.year,period_start.month)[1])
-    period_end=min(month_end,as_of) if as_of is not None else month_end
+    all_periods=month=="all"
+    today=datetime.now(ZoneInfo("America/Bogota")).date()
+    if all_periods:
+        period_end=min(as_of,today) if as_of is not None else today
+        try:
+            with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        """SELECT LEAST(
+                             (SELECT MIN(transaction_date)::date FROM financial_transactions WHERE business_id=%s),
+                             (SELECT MIN(((detail->>'fecha')::timestamptz AT TIME ZONE 'America/Bogota')::date)
+                              FROM integration_source_records r
+                              CROSS JOIN LATERAL jsonb_array_elements(COALESCE(r.payload->'cost_detail'->'detalle','[]'::jsonb)) detail
+                              WHERE r.business_id=%s AND r.source_system='BIOFLOC_ERP'
+                                AND r.source_entity='cycle_costs' AND r.source_deleted_at IS NULL)
+                           ) AS first_activity_date""",
+                        (identity["business_id"],identity["business_id"]),
+                    )
+                    first_activity=cursor.fetchone()["first_activity_date"]
+        except psycopg.Error as exc:
+            logger.exception("simple_financial_statements history range lookup failed business_id=%s",identity.get("business_id"))
+            raise HTTPException(status_code=503,detail="No fue posible determinar el inicio del historial financiero") from exc
+        period_start=(first_activity or period_end).replace(day=1)
+        period_label="all"
+    else:
+        try:
+            period_start=date.fromisoformat(f"{month}-01")
+        except ValueError as exc:
+            raise HTTPException(status_code=422,detail="El mes debe tener formato AAAA-MM o usar all") from exc
+        if not 2000<=period_start.year<=2200:
+            raise HTTPException(status_code=422,detail="El año del periodo no es válido")
+        month_end=date(period_start.year,period_start.month,calendar.monthrange(period_start.year,period_start.month)[1])
+        period_end=min(month_end,as_of) if as_of is not None else month_end
+        period_label=month
     previous_day=date.fromordinal(period_start.toordinal()-1)
 
     # Reuse the same production and financial calculations already used by the
     # monthly screens. The statement endpoint does not introduce a second ledger.
-    current=simple_finance_summary(month=month,as_of=period_end,identity=identity)
+    current=simple_finance_summary(as_of=period_end,identity=identity) if all_periods else simple_finance_summary(month=month,as_of=period_end,identity=identity)
     previous=simple_finance_summary(as_of=previous_day,identity=identity)
-    cycle_data=cycle_financial_summary(year=period_start.year,month=period_start.month,as_of=period_end,identity=identity)
+    cycle_data=cycle_financial_summary(year=period_end.year,month=period_end.month,as_of=period_end,identity=identity)
 
     purchase_match=_biofloc_purchase_match_sql("t","c")
     try:
@@ -4486,11 +4512,20 @@ def simple_financial_statements(
         }:
             biofloc_cost+=_statement_money(cycle.get("biofloc_cost_to_month"))
     biofloc_cost=biofloc_cost.quantize(Decimal("0.01"))
-    costs_complete=not incomplete_cycles and unassigned==0
+    if all_periods:
+        accumulated_cycle_production=sum(
+            (_statement_money((cycle.get("accumulated") or {}).get("production_cost")) for cycle in started_cycles),
+            Decimal("0.00"),
+        )
+        assigned_cycle_manual_cost=_statement_money(balance_totals["assigned_cycle_production_cost"])
+        biofloc_cost=max(Decimal("0.00"),(accumulated_cycle_production-assigned_cycle_manual_cost).quantize(Decimal("0.01")))
+    costs_complete=(not incomplete_accumulated_cycles and accumulated_unassigned==0) if all_periods else (not incomplete_cycles and unassigned==0)
     incomplete_reason=None
-    if incomplete_cycles:
+    if all_periods and incomplete_accumulated_cycles:
+        incomplete_reason="Hay ciclos con conciliación histórica incompleta: "+", ".join(incomplete_accumulated_cycles)
+    elif incomplete_cycles:
         incomplete_reason="Hay ciclos sin conciliación productiva completa: "+", ".join(incomplete_cycles)
-    elif unassigned>0:
+    elif (accumulated_unassigned if all_periods else unassigned)>0:
         incomplete_reason="Hay costos productivos sin asignar."
     income_statement=_build_income_statement(category_rows,biofloc_cost,costs_complete,incomplete_reason)
 
@@ -4559,7 +4594,7 @@ def simple_financial_statements(
             })
 
     return {
-        "period":{"month":month,"start":period_start.isoformat(),"end":period_end.isoformat(),"basis":"ACCRUAL"},
+        "period":{"month":period_label,"start":period_start.isoformat(),"end":period_end.isoformat(),"basis":"ACCRUAL","all_history":all_periods},
         "income_statement":income_statement,
         "balance_sheet":{
             "as_of":period_end.isoformat(),
