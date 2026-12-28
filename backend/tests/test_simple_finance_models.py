@@ -1475,3 +1475,14 @@ def test_finance_trend_includes_biofloc_consumption_by_local_application_month()
     assert "America/Bogota" in source
     assert "biofloc_expense" in source
     assert "biofloc_source_complete" in source
+
+
+def test_cycle_financial_summary_respects_optional_date_cutoff_for_current_month():
+    import inspect
+    from app.main import cycle_financial_summary
+
+    source = inspect.getsource(cycle_financial_summary)
+    assert "as_of: date | None = None" in source
+    assert "period_end=min(month_end,as_of)" in source
+    assert "t.transaction_date<=%s" in source
+    assert "detail_date<=period_end" in source
