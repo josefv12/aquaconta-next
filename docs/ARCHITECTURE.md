@@ -35,13 +35,13 @@ Es propietario de ingresos, gastos, categorías financieras, terceros, cuentas p
 - El saldo inicial queda protegido después del primer movimiento.
 - Los gastos generales se distribuyen en partes iguales entre ciclos activos en la fecha de asignación.
 - Las distribuciones históricas se conservan y no se recalculan por cambios posteriores en ciclos activos.
-- Las proyecciones se mantienen separadas de valores reales.
+- Las proyecciones financieras están fuera del alcance funcional actual; cualquier registro histórico se conserva, pero no se consulta ni se expone en la API.
 
 ## Perspectivas por ciclo
 
 - Acumulado: desde siembra hasta fecha de corte.
 - Mensual: actividad del mes calendario elegido.
-- Proyectado: desde fecha de corte hasta cosecha, con supuestos visibles y separados de valores reales.
+- No se calculan ni muestran proyecciones en la versión actual.
 
 ## Simplicidad
 
