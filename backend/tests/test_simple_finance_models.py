@@ -1489,3 +1489,16 @@ def test_cycle_financial_summary_respects_optional_date_cutoff_for_current_month
     assert "period_end=min(month_end,as_of)" in source
     assert "t.transaction_date<=%s" in source
     assert "detail_date<=period_end" in source
+
+
+def test_financial_statements_and_dashboard_share_the_same_reporting_cutoff():
+    import inspect
+    from app.main import simple_finance_dashboard, simple_financial_statements
+
+    statement_source = inspect.getsource(simple_financial_statements)
+    dashboard_source = inspect.getsource(simple_finance_dashboard)
+    assert "as_of: date | None = None" in statement_source
+    assert "period_end=min(month_end,as_of)" in statement_source
+    assert "as_of=period_end" in statement_source
+    assert "as_of=period_cutoff" in dashboard_source
+    assert "current_summary_result = simple_finance_summary(as_of=today" in dashboard_source
