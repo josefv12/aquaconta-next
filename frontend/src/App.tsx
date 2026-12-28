@@ -1213,6 +1213,23 @@ function App() {
             <div className="balance-foot">Los ciclos se identifican por su estado ACTIVO en el inventario espejo de Biofloc. Los costos acumulados se muestran por separado.</div>
           </section>
 
+          <div className="lower-grid" style={{marginTop:"18px"}}>
+            <section className="panel balance-panel">
+              <div className="panel-heading"><div><h2>Activos identificados</h2><p>Componentes del activo corriente disponible</p></div><Landmark size={18} className="panel-icon"/></div>
+              <div className="balance-row"><span>Efectivo y bancos</span><strong>{dashboard ? formatCOP(dashboard.assets?.cash_and_banks ?? 0) : "—"}</strong></div>
+              <div className="balance-row"><span>Cuentas por cobrar</span><strong>{dashboard ? formatCOP(dashboard.assets?.accounts_receivable ?? 0) : "—"}</strong></div>
+              <div className="balance-row"><span>Inventario valorizado</span><strong>{dashboard ? dashboard.assets?.inventory_value == null ? "Pendiente" : formatCOP(dashboard.assets.inventory_value) : "—"}</strong></div>
+              <div className="balance-foot">El total solo se presenta cuando el inventario puede conciliarse con el historial de movimientos de Biofloc.</div>
+            </section>
+            <section className="panel balance-panel">
+              <div className="panel-heading"><div><h2>Obligaciones identificadas</h2><p>Deuda y vencimientos conocidos</p></div><ArrowUpRight size={18} className="panel-icon"/></div>
+              <div className="balance-row"><span>Cuentas por pagar</span><strong>{dashboard ? formatCOP(dashboard.liabilities?.accounts_payable ?? 0) : "—"}</strong></div>
+              <div className="balance-row"><span>Capital pendiente de préstamos</span><strong>{dashboard ? formatCOP(dashboard.liabilities?.outstanding_loans ?? 0) : "—"}</strong></div>
+              <div className="balance-row"><span>Capital de préstamos con vencimiento en 12 meses</span><strong>{dashboard ? formatCOP(dashboard.liabilities?.current_loan_principal_due_12_months ?? 0) : "—"}</strong></div>
+              <div className="balance-foot">La deuda total incluye cuentas por pagar y capital pendiente de préstamos. La porción corriente se informa por separado; la clasificación completa de pasivos sigue pendiente.</div>
+            </section>
+          </div>
+
           <div className="footer-note"><span>© 2026 AquaConta</span><span>Gestión financiera piscícola · COP · America/Bogota</span></div>
           </>}
         </div>
