@@ -192,7 +192,10 @@ def test_biofloc_purchase_snapshot_is_refreshed_with_inventory_sync():
 
     source = inspect.getsource(_sync_biofloc_impl)
     assert 'get_collection("/api/v1/compras/")' in source
+    assert 'get_collection("/api/v1/tipos-movimiento-inventario/")' in source
+    assert 'get_collection("/api/v1/movimientos-inventario/")' in source
     assert '("purchases",purchases)' in source
+    assert '("inventory_movements",inventory_movements)' in source
     assert "'purchases'" in source
     assert _biofloc_source_record_id("purchases", {"id": 77, "total": "150000"}) == 77
 
@@ -255,3 +258,12 @@ def test_inventory_valuation_does_not_assume_empty_snapshot_means_zero_inventory
     result = _calculate_inventory_valuation([], [], [], date(2026, 12, 31))
     assert result["complete"] is False
     assert result["value"] is None
+
+
+def test_inventory_movement_incompleteness_marks_biofloc_sync_partial():
+    from app.main import _biofloc_sync_status
+
+    status, warning = _biofloc_sync_status(True, False)
+    assert status == "PARTIAL"
+    assert warning
+    assert "valoración de existencias queda pendiente" in warning
