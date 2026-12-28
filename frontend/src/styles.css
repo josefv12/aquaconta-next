@@ -554,3 +554,19 @@ h1,h2,p{margin-top:0}h1{font:700 27px Manrope,sans-serif;letter-spacing:-.8px;ma
 .movement-ledger-table-wrap.has-vertical-scroll::-webkit-scrollbar-track{background:#142219;border-radius:8px}
 .movement-ledger-table-wrap.has-vertical-scroll::-webkit-scrollbar-thumb{background:#54745b;border:2px solid #142219;border-radius:8px}
 .movement-ledger-table-wrap.has-vertical-scroll::-webkit-scrollbar-thumb:hover{background:#719579}
+
+
+/* Dashboard period selector: keep the native month picker consistent with the dark financial UI. */
+.date-filter input[type="month"]{
+  color:#e8f0ea;
+  background:transparent;
+  border:0;
+  outline:none;
+  font:600 11px Manrope,sans-serif;
+  min-width:118px;
+  color-scheme:dark;
+}
+.date-filter input[type="month"]::-webkit-calendar-picker-indicator{
+  filter:invert(.85);
+  cursor:pointer;
+}
