@@ -10,6 +10,7 @@ AquaConta Next es una herramienta de gestión financiera sencilla para una pisc�
 - Se permiten varios usuarios de esa empresa con roles y permisos distintos.
 - No existe selector ni creación de empresas adicionales desde la aplicación.
 - `business_id` se conserva internamente como límite de integridad y propiedad de datos; no representa una funcionalidad multiempresa expuesta.
+- Los endpoints financieros de la implementación anterior están retirados (HTTP 410) y ocultos del esquema público; sus tablas y registros históricos se conservan.
 
 ## Límites de dominio
 
