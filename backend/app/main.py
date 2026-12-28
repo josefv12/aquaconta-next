@@ -3494,6 +3494,45 @@ def reverse_simple_cash_movement(
     return {"reversal": reversal, "paid_amount": str(new_paid), "status": new_status, "replayed": False}
 
 
+def _biofloc_purchase_match_sql(transaction_alias: str, category_alias: str) -> str:
+    """SQL predicate identifying a unique AquaConta expense that mirrors a Biofloc purchase."""
+    return f"""
+        EXISTS (
+          SELECT 1
+          FROM integration_source_records purchase
+          CROSS JOIN LATERAL jsonb_array_elements(COALESCE(purchase.payload->'detalles','[]'::jsonb)) detail
+          JOIN integration_source_records product
+            ON product.business_id=purchase.business_id
+           AND product.source_system='BIOFLOC_ERP'
+           AND product.source_entity='inventory_stock'
+           AND product.source_external_id=detail->>'producto_id'
+           AND product.source_deleted_at IS NULL
+          WHERE purchase.business_id={transaction_alias}.business_id
+            AND purchase.source_system='BIOFLOC_ERP'
+            AND purchase.source_entity='purchases'
+            AND purchase.source_deleted_at IS NULL
+            AND (purchase.payload->>'fecha')::date={transaction_alias}.transaction_date
+            AND CASE
+              WHEN upper(product.payload->>'codigo') LIKE 'AL-%' THEN 'Alimento'
+              WHEN upper(product.payload->>'codigo') LIKE 'A-%' THEN 'Alevinos'
+              WHEN upper(product.payload->>'codigo') LIKE 'BF-%' THEN 'Insumos de biofloc'
+            END={category_alias}.name
+          GROUP BY purchase.source_external_id,purchase.payload->>'fecha'
+          HAVING SUM((detail->>'subtotal')::numeric)={transaction_alias}.amount
+        )
+        AND (
+          SELECT COUNT(*)
+          FROM financial_transactions matching
+          WHERE matching.business_id={transaction_alias}.business_id
+            AND matching.category_id={transaction_alias}.category_id
+            AND matching.transaction_type='EXPENSE'
+            AND matching.transaction_date={transaction_alias}.transaction_date
+            AND matching.amount={transaction_alias}.amount
+            AND matching.status<>'CANCELLED'
+        )=1
+    """
+
+
 @app.get("/api/v1/finance/trend", tags=["simple-finance"])
 def simple_finance_trend(
     end_month: str | None = None,
@@ -3524,6 +3563,7 @@ def simple_finance_trend(
                          FROM financial_transactions t
                          JOIN financial_categories c ON c.id=t.category_id
                          WHERE t.business_id=%s
+                           AND NOT (t.transaction_type='EXPENSE' AND (${_biofloc_purchase_match_sql("t","c")}))
                            AND t.transaction_date >= date_trunc('month', %s::date) - interval '11 months'
                            AND t.transaction_date < date_trunc('month', %s::date) + interval '1 month'
                            AND (t.status<>'CANCELLED' OR t.cancelled_at::date >=
@@ -3563,13 +3603,14 @@ def simple_finance_summary(
             month_start = date.fromisoformat(f"{month}-01")
         except ValueError as exc:
             raise HTTPException(status_code=422, detail="El mes debe tener formato AAAA-MM") from exc
+    purchase_match=_biofloc_purchase_match_sql("financial_transactions","c")
     try:
         with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
-                    """SELECT
+                    f"""SELECT
                          COALESCE(SUM(CASE WHEN transaction_type='INCOME' AND c.name<>'Aportes del propietario' THEN amount ELSE 0 END),0) AS income_recognized,
-                         COALESCE(SUM(CASE WHEN transaction_type='EXPENSE' THEN amount ELSE 0 END),0) AS expenses_recognized,
+                         COALESCE(SUM(CASE WHEN transaction_type='EXPENSE' AND NOT ({purchase_match}) THEN amount ELSE 0 END),0) AS expenses_recognized,
                          COALESCE(SUM(CASE WHEN transaction_type='INCOME' AND c.name<>'Aportes del propietario' THEN
                            amount-CASE WHEN %s::date IS NULL THEN paid_amount ELSE COALESCE((
                              SELECT SUM(m.amount) FROM simple_cash_movements m
@@ -3804,12 +3845,16 @@ def simple_financial_statements(
     previous=simple_finance_summary(as_of=previous_day,identity=identity)
     cycle_data=cycle_financial_summary(year=period_start.year,month=period_start.month,identity=identity)
 
+    purchase_match=_biofloc_purchase_match_sql("t","c")
     try:
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
-                    """
-                    SELECT c.name,c.category_type,COALESCE(SUM(t.amount),0)::numeric(18,2) AS amount
+                    f"""
+                    SELECT c.name,c.category_type,
+                           COALESCE(SUM(t.amount) FILTER (
+                             WHERE t.transaction_type<>'EXPENSE' OR NOT ({purchase_match})
+                           ),0)::numeric(18,2) AS amount
                     FROM financial_transactions t
                     JOIN financial_categories c ON c.id=t.category_id
                     WHERE t.business_id=%s
@@ -3842,7 +3887,7 @@ def simple_financial_statements(
                 )
                 loan_row=cursor.fetchone()
                 cursor.execute(
-                    """
+                    f"""
                     SELECT
                       COALESCE(SUM(t.amount) FILTER (
                         WHERE c.category_type='INCOME' AND c.name='Aportes del propietario'
@@ -3851,10 +3896,11 @@ def simple_financial_statements(
                         WHERE c.category_type='INCOME' AND c.name<>'Aportes del propietario'
                       ),0)::numeric(18,2) AS recognized_income,
                       COALESCE(SUM(t.amount) FILTER (
-                        WHERE c.category_type='EXPENSE'
+                        WHERE c.category_type='EXPENSE' AND NOT ({purchase_match})
                       ),0)::numeric(18,2) AS recognized_expenses,
                       COALESCE(SUM(t.amount) FILTER (
                         WHERE c.category_type='EXPENSE'
+                          AND NOT ({purchase_match})
                           AND c.name IN ('Alimento','Alevinos','Insumos de biofloc','Energía','Mano de obra','Sanidad y manejo')
                           AND t.cycle_external_id IS NOT NULL
                       ),0)::numeric(18,2) AS assigned_cycle_production_cost
