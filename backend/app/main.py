@@ -73,15 +73,6 @@ class SetupRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: str = Field(min_length=5, max_length=254)
     password: str = Field(min_length=1, max_length=72)
-    business_id: UUID | None = None
-
-
-class BusinessSwitchRequest(BaseModel):
-    business_id: UUID
-
-
-class BusinessCreateRequest(BaseModel):
-    name: str = Field(min_length=2, max_length=160)
 
 
 def _biofloc_detail_local_date(value: Any) -> date:
@@ -158,29 +149,15 @@ def validate_email(email: str) -> str:
     return normalized
 
 
-def select_business_membership(
-    memberships: list[dict[str, Any]],
-    business_id: UUID | None = None,
-) -> dict[str, Any]:
+def select_business_membership(memberships: list[dict[str, Any]]) -> dict[str, Any]:
     if not memberships:
         raise HTTPException(status_code=401, detail="Email or password is incorrect")
-    if business_id is None:
-        if len(memberships) > 1:
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "code": "BUSINESS_SELECTION_REQUIRED",
-                    "businesses": [
-                        {"id": str(row["business_id"]), "name": row["business_name"], "role": str(row["role"])}
-                        for row in memberships
-                    ],
-                },
-            )
-        return memberships[0]
-    selected = next((row for row in memberships if str(row["business_id"]) == str(business_id)), None)
-    if selected is None:
-        raise HTTPException(status_code=403, detail="You are not a member of the selected business")
-    return selected
+    if len(memberships)>1:
+        raise HTTPException(
+            status_code=409,
+            detail="AquaConta está configurada para una sola empresa por instalación. Revisa las membresías antes de iniciar sesión.",
+        )
+    return memberships[0]
 
 
 @app.get("/", tags=["system"])
@@ -385,11 +362,7 @@ def login(request: LoginRequest, http_request: Request) -> dict[str, Any]:
     if invalid_credentials:
         raise HTTPException(status_code=401, detail="Email or password is incorrect")
 
-    businesses = [
-        {"id": str(row["business_id"]), "name": row["business_name"], "role": str(row["role"])}
-        for row in memberships
-    ]
-    user = select_business_membership(memberships, request.business_id)
+    user = select_business_membership(memberships)
 
     token = issue_token(user["id"], user["business_id"], user["role"])
     return {
@@ -397,7 +370,6 @@ def login(request: LoginRequest, http_request: Request) -> dict[str, Any]:
         "token_type": "bearer",
         "user": {"id": str(user["id"]), "full_name": user["full_name"], "email": user["email"], "role": user["role"]},
         "business": {"id": str(user["business_id"]), "name": user["business_name"], "currency": "COP", "timezone": "America/Bogota"},
-        "businesses": businesses,
     }
 
 @app.get("/api/v1/auth/me", tags=["authentication"])
@@ -416,21 +388,7 @@ def get_me(identity: dict[str, str] = Depends(current_identity)) -> dict[str, An
                     (identity["user_id"], identity["business_id"]),
                 )
                 row = cursor.fetchone()
-                cursor.execute(
-                    """
-                    SELECT b.id AS business_id,b.name AS business_name,m.role
-                    FROM business_memberships m
-                    JOIN businesses b ON b.id=m.business_id
-                    JOIN app_users u ON u.id=m.user_id
-                    WHERE m.user_id=%s AND u.is_active=TRUE
-                    ORDER BY CASE WHEN m.role='OWNER' THEN 0 ELSE 1 END,b.name
-                    """,
-                    (identity["user_id"],),
-                )
-                businesses = [
-                    {"id": str(item["business_id"]), "name": item["business_name"], "role": str(item["role"])}
-                    for item in cursor.fetchall()
-                ]
+
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail="Could not access account records") from exc
     if not row:
@@ -438,145 +396,6 @@ def get_me(identity: dict[str, str] = Depends(current_identity)) -> dict[str, An
     return {
         "user": {"id": str(row["id"]), "full_name": row["full_name"], "email": row["email"], "role": row["role"]},
         "business": {"id": str(row["business_id"]), "name": row["business_name"], "currency": "COP", "timezone": "America/Bogota"},
-        "businesses": businesses,
-    }
-
-
-@app.post("/api/v1/auth/switch-business", tags=["authentication"])
-def switch_business(
-    request: BusinessSwitchRequest,
-    identity: dict[str, str] = Depends(current_identity),
-) -> dict[str, Any]:
-    try:
-        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    """
-                    SELECT u.id,u.full_name,u.email,m.business_id,m.role,b.name AS business_name
-                    FROM app_users u
-                    JOIN business_memberships m ON m.user_id=u.id
-                    JOIN businesses b ON b.id=m.business_id
-                    WHERE u.id=%s AND u.is_active=TRUE
-                    ORDER BY CASE WHEN m.role='OWNER' THEN 0 ELSE 1 END,b.name
-                    """,
-                    (identity["user_id"],),
-                )
-                memberships = cursor.fetchall()
-    except psycopg.Error as exc:
-        raise HTTPException(status_code=503, detail="Could not access business memberships") from exc
-
-    selected = next((row for row in memberships if str(row["business_id"]) == str(request.business_id)), None)
-    if selected is None:
-        raise HTTPException(status_code=403, detail="You are not an active member of the selected business")
-
-    businesses = [
-        {"id": str(row["business_id"]), "name": row["business_name"], "role": str(row["role"])}
-        for row in memberships
-    ]
-    token = issue_token(selected["id"], selected["business_id"], selected["role"])
-    return {
-        "access_token": token,
-        "token_type": "bearer",
-        "user": {"id": str(selected["id"]), "full_name": selected["full_name"], "email": selected["email"], "role": selected["role"]},
-        "business": {"id": str(selected["business_id"]), "name": selected["business_name"], "currency": "COP", "timezone": "America/Bogota"},
-        "businesses": businesses,
-    }
-
-
-@app.post("/api/v1/businesses", tags=["businesses"])
-def create_business(
-    request: BusinessCreateRequest,
-    identity: dict[str, str] = Depends(current_identity),
-) -> dict[str, Any]:
-    if identity["role"] != "OWNER":
-        raise HTTPException(status_code=403, detail="Only a business owner can create another business")
-    name = request.name.strip()
-    if len(name) < 2:
-        raise HTTPException(status_code=422, detail="Business name must contain at least two characters")
-
-    request_id = str(uuid4())
-    try:
-        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    "SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",
-                    (identity["user_id"], request_id),
-                )
-                cursor.execute(
-                    """
-                    INSERT INTO businesses(name,currency,timezone)
-                    VALUES (%s,'COP','America/Bogota')
-                    RETURNING id,name
-                    """,
-                    (name,),
-                )
-                business = cursor.fetchone()
-                cursor.execute(
-                    "INSERT INTO business_memberships(business_id,user_id,role) VALUES (%s,%s,'OWNER')",
-                    (business["id"], identity["user_id"]),
-                )
-                cursor.execute(
-                    """INSERT INTO simple_cash_accounts(business_id,account_type,name)
-                       VALUES (%s,'CASH','Caja principal'),(%s,'BANK','Cuenta bancaria principal')
-                       ON CONFLICT (business_id,account_type) DO NOTHING""",
-                    (business["id"],business["id"]),
-                )
-                cursor.execute(
-                    """INSERT INTO financial_categories(business_id,name,category_type,is_default)
-                       VALUES
-                         (%s,'Venta de pescado','INCOME',TRUE),(%s,'Otros ingresos','INCOME',TRUE),
-                         (%s,'Alimento','EXPENSE',TRUE),(%s,'Alevinos','EXPENSE',TRUE),
-                         (%s,'Insumos de biofloc','EXPENSE',TRUE),(%s,'Energía','EXPENSE',TRUE),
-                         (%s,'Mano de obra','EXPENSE',TRUE),(%s,'Sanidad y manejo','EXPENSE',TRUE),
-                         (%s,'Mantenimiento','EXPENSE',TRUE),(%s,'Transporte','EXPENSE',TRUE),
-                         (%s,'Administración','EXPENSE',TRUE),(%s,'Intereses y financiación','EXPENSE',TRUE),
-                         (%s,'Otros gastos','EXPENSE',TRUE)
-                       ON CONFLICT (business_id,category_type,name) DO NOTHING""",
-                    tuple([business["id"]]*13),
-                )
-                cursor.execute(
-                    """
-                    INSERT INTO audit_events(business_id,actor_user_id,entity_type,entity_id,action,after_data,request_id)
-                    VALUES
-                      (%s,%s,'businesses',%s,'INSERT',
-                       jsonb_build_object('id',%s,'name',%s,'currency','COP','timezone','America/Bogota'),%s),
-                      (%s,%s,'business_memberships',%s,'INSERT',
-                       jsonb_build_object('business_id',%s,'user_id',%s,'role','OWNER'),%s)
-                    """,
-                    (
-                        business["id"], identity["user_id"], business["id"], business["id"], name, request_id,
-                        business["id"], identity["user_id"], identity["user_id"], business["id"], identity["user_id"], request_id,
-                    ),
-                )
-                cursor.execute(
-                    "SELECT id,full_name,email FROM app_users WHERE id=%s AND is_active=TRUE",
-                    (identity["user_id"],),
-                )
-                user = cursor.fetchone()
-                cursor.execute(
-                    """
-                    SELECT b.id AS business_id,b.name AS business_name,m.role
-                    FROM business_memberships m
-                    JOIN businesses b ON b.id=m.business_id
-                    WHERE m.user_id=%s
-                    ORDER BY CASE WHEN m.role='OWNER' THEN 0 ELSE 1 END,b.name
-                    """,
-                    (identity["user_id"],),
-                )
-                businesses = [
-                    {"id": str(row["business_id"]), "name": row["business_name"], "role": str(row["role"])}
-                    for row in cursor.fetchall()
-                ]
-    except psycopg.Error as exc:
-        raise HTTPException(status_code=503, detail="Could not create the new business") from exc
-
-    token = issue_token(user["id"], business["id"], "OWNER")
-    return {
-        "access_token": token,
-        "token_type": "bearer",
-        "user": {"id": str(user["id"]), "full_name": user["full_name"], "email": user["email"], "role": "OWNER"},
-        "business": {"id": str(business["id"]), "name": business["name"], "currency": "COP", "timezone": "America/Bogota"},
-        "businesses": businesses,
     }
 
 
