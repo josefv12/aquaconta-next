@@ -1088,7 +1088,7 @@ function App() {
       })
       .catch(() => { if (!cancelled) setMonthlyTrend([]); });
     return () => { cancelled = true; };
-  }, [token, reportMonthSelection]);
+  }, [token]);
 
   if (!session) return <AuthPage onAuthenticated={handleAuthenticated} />;
 
