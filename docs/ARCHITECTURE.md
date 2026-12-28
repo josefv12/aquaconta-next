@@ -27,9 +27,10 @@ Es propietario de ingresos, gastos, categorías financieras, terceros, cuentas p
 - Ninguna operación de AquaConta escribe en endpoints de Biofloc.
 - La sincronización no convierte automáticamente cada evento operativo en efectivo ni duplica compras de inventario.
 - Los costos de inventario se reconocen al consumirse, según los datos operativos que Biofloc informa.
-- El inventario se consulta mediante `/api/v1/productos/stock` y se conserva en AquaConta como snapshot de solo lectura (`inventory_stock`).
-- AquaConta muestra existencias y stock mínimo, pero no crea, edita ni elimina productos o movimientos de inventario.
-- Cada sincronización completa reemplaza lógicamente el snapshot por upsert de identificadores estables; los productos ausentes quedan marcados como eliminados en la fuente, sin borrar el historial.
+- El inventario se consulta mediante `/api/v1/productos/stock`; las compras, los tipos de movimiento y los movimientos inmutables también se sincronizan como snapshots de solo lectura.
+- AquaConta muestra existencias y stock mínimo, y calcula su valor a partir de costos de entrada/salida solo cuando la cantidad reconstruida concilia con el stock actual.
+- AquaConta no crea, edita ni elimina productos o movimientos de inventario.
+- Cada colección se actualiza mediante upsert de identificadores estables. Los registros ausentes se marcan como eliminados solo cuando la colección se recuperó completa; si faltan análisis de costos de lotes, se conserva el último snapshot conocido y la ejecución se marca parcial.
 - La fecha de sincronización se muestra para que el usuario identifique la antigüedad de las existencias.
 
 ## Reglas financieras
@@ -47,7 +48,7 @@ Es propietario de ingresos, gastos, categorías financieras, terceros, cuentas p
 ## Informes financieros
 
 - Estado de resultados por causación: ingresos, costos productivos, gastos operativos y financieros.
-- Balance de situación: muestra efectivo, bancos, cartera, cuentas por pagar y préstamos identificados. Se marca como incompleto mientras no exista valoración financiera de inventarios, activos fijos y patrimonio inicial.
+- Balance de situación: muestra efectivo, bancos, cartera, inventario valorizado cuando los movimientos concilian, cuentas por pagar, préstamos y patrimonio registrado. Se marca como incompleto cuando faltan activos fijos u otros componentes patrimoniales o no se puede conciliar el inventario.
 - Flujo de efectivo: concilia saldo inicial, cobros, aportes, desembolsos de préstamos, pagos y saldo final; las transferencias entre cuentas propias no se cuentan como ingreso ni gasto.
 - Indicadores disponibles se calculan únicamente con datos reales y se identifican cuando su base está incompleta.
 
