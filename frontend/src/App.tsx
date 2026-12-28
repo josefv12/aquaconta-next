@@ -61,7 +61,7 @@ type DashboardData = {
   liabilities?: { accounts_payable: string; outstanding_loans: string; total_debt: string; current_loan_principal_due_12_months: string; current_liabilities: string };
   working_capital?: string | null;
   cycles?: { active_count: number; active: { code: string; tank_external_id?: number | null; sowing_date?: string | null; estimated_harvest_date?: string | null; state: string }[] };
-  production?: { active_cycles_accumulated_cost: string; accumulated_costs_complete: boolean; monthly_biofloc_cost: string; monthly_costs_complete: boolean };
+  production?: { active_cycles_accumulated_cost: string; accumulated_costs_complete: boolean; monthly_biofloc_cost: string; monthly_costs_complete: boolean; unassigned_production_costs?: { id:string; transaction_date:string; description:string; amount:string; category_name:string; status:string; third_party_name:string|null }[] };
   period?: { month: string; cutoff: string; is_closed: boolean };
   current_as_of?: string;
   monthly_total_expenses?: string | null;
@@ -1189,6 +1189,15 @@ function App() {
               <div className="balance-foot">Disponible hoy y saldo histórico se calculan con sus respectivas fechas de corte.</div>
             </section>
           </div>
+
+          {Boolean(dashboard?.production?.unassigned_production_costs?.length) && <section className="panel vouchers-list-panel" style={{marginTop:"18px"}}>
+            <div className="panel-heading"><div><h2>Costos productivos sin asignar</h2><p>Estos movimientos bloquean la presentación de un resultado definitivo.</p></div><span className="period-label">{dashboard?.production?.unassigned_production_costs?.length ?? 0} PENDIENTES</span></div>
+            {dashboard?.production?.unassigned_production_costs?.map(item=><div className="balance-row" key={item.id}>
+              <span>{item.transaction_date} · {item.category_name} · {item.description}</span>
+              <strong>{formatCOP(item.amount)}</strong>
+            </div>)}
+            <p className="template-footnote">Asocia cada gasto a un ciclo o regístralo como gasto compartido y distribúyelo. No se ha cambiado ningún movimiento automáticamente.</p>
+          </section>}
 
           <section className="panel balance-panel" style={{marginTop:"18px"}}>
             <div className="panel-heading">
