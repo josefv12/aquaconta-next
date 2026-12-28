@@ -2182,8 +2182,10 @@ def cycle_financial_summary(
         projection=projections.get(code)
         direct_cost=cost_snapshots.get(row["source_external_id"],{})
         projected=None
-        biofloc_finances=direct_cost.get("finanzas") or {}
         cost_detail=direct_cost.get("cost_detail") or {}
+        # Biofloc exposes finance completeness inside the dedicated cost ledger.
+        # Keep the top-level fallback for older synchronized snapshots.
+        biofloc_finances=cost_detail.get("finanzas") or direct_cost.get("finanzas") or {}
         detail_rows=cost_detail.get("detalle") or []
         reconciliation_rows=cost_detail.get("conciliacion_biofloc") or []
         try:
