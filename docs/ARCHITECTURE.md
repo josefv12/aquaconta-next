@@ -4,6 +4,13 @@
 
 AquaConta Next es una herramienta de gestión financiera sencilla para una piscícola. El usuario no necesita conocimientos contables y no trabaja con códigos de cuentas, débitos, créditos ni comprobantes contables.
 
+## Modelo de empresa y acceso
+
+- Una instalación corresponde a una sola empresa.
+- Se permiten varios usuarios de esa empresa con roles y permisos distintos.
+- No existe selector ni creación de empresas adicionales desde la aplicación.
+- `business_id` se conserva internamente como límite de integridad y propiedad de datos; no representa una funcionalidad multiempresa expuesta.
+
 ## Límites de dominio
 
 ### Biofloc ERP
@@ -36,6 +43,13 @@ Es propietario de ingresos, gastos, categorías financieras, terceros, cuentas p
 - Los gastos generales se distribuyen en partes iguales entre ciclos activos en la fecha de asignación.
 - Las distribuciones históricas se conservan y no se recalculan por cambios posteriores en ciclos activos.
 - Las proyecciones financieras están fuera del alcance funcional actual; cualquier registro histórico se conserva, pero no se consulta ni se expone en la API.
+
+## Informes financieros
+
+- Estado de resultados por causación: ingresos, costos productivos, gastos operativos y financieros.
+- Balance de situación: muestra efectivo, bancos, cartera, cuentas por pagar y préstamos identificados. Se marca como incompleto mientras no exista valoración financiera de inventarios, activos fijos y patrimonio inicial.
+- Flujo de efectivo: concilia saldo inicial, cobros, aportes, desembolsos de préstamos, pagos y saldo final; las transferencias entre cuentas propias no se cuentan como ingreso ni gasto.
+- Indicadores disponibles se calculan únicamente con datos reales y se identifican cuando su base está incompleta.
 
 ## Perspectivas por ciclo
 
