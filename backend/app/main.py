@@ -3980,7 +3980,9 @@ def simple_finance_dashboard(
         )
         period_cutoff = min(period_month_end, today)
         period_summary_result = simple_finance_summary(month=month, as_of=period_cutoff, identity=identity)
-        current_cycle_data = cycle_financial_summary(year=today.year, month=today.month, as_of=today, identity=identity)
+        current_cycle_data = (
+            cycle_financial_summary(year=today.year, month=today.month, as_of=today, identity=identity)
+        )
         cycle_data = current_cycle_data if (period_start.year, period_start.month) == (today.year, today.month) else cycle_financial_summary(
             year=period_start.year, month=period_start.month, as_of=period_cutoff, identity=identity
         )
