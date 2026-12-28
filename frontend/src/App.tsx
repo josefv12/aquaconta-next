@@ -1169,12 +1169,12 @@ function App() {
                     const maximum=Math.max(1,...monthlyTrend.flatMap(row=>[row.income,row.expense]));
                     const incomeHeight=Math.max(2,item.income/maximum*100);
                     const expenseHeight=Math.max(2,item.expense/maximum*100);
-                    return <div className="trend-month" key={index} title={`${item.label}: ingresos ${formatCOP(item.income)} · egresos totales ${formatCOP(item.expense)} · Biofloc ${formatCOP(item.biofloc)}${item.bioflocComplete ? "" : " · conciliación pendiente"}`}>
+                    return <div className="trend-month" key={index} title={`${item.label}: ingresos ${formatCOP(item.income)} · egresos totales ${formatCOP(item.expense)} · Biofloc ${formatCOP(item.biofloc)}${item.bioflocComplete ? "" : " · advertencia en origen Biofloc"}`}>
                       <div className="trend-columns"><span className="trend-bar income" style={{height:`${incomeHeight}%`}}/><span className="trend-bar expense" style={{height:`${expenseHeight}%`}}/></div>
                       <small>{item.label}</small>
                     </div>;
                   })}</div>
-                  <p className="trend-caption">Los egresos incluyen los costos directos de consumo Biofloc por fecha de aplicación. Los periodos con advertencias de origen requieren conciliación antes de interpretar el total como definitivo.</p>
+                  <p className="trend-caption">Los egresos suman los costos directos de consumo Biofloc por fecha de aplicación, evitando duplicar costos manuales asociados al mismo ciclo. El resultado del periodo solo se habilita cuando la conciliación financiera del ciclo está completa.</p>
                 </>}
               </div>
             </section>
