@@ -43,15 +43,6 @@ def test_simple_income_transaction_accepts_valid_values():
     assert transaction.cycle_external_id == "LT-0001"
 
 
-@pytest.mark.parametrize(
-    "overrides",
-    [
-        {"amount": Decimal("0")},
-        {"amount": Decimal("-1")},
-        {"transaction_type": "TRANSFER"},
-        {"description": "ab"},
-    ],
-)
 def test_immediate_transaction_requires_a_cash_account():
     payload = {
         "category_id": uuid4(),
@@ -85,6 +76,15 @@ def test_pending_obligation_cannot_select_cash_account():
         SimpleTransactionRequest(**payload)
 
 
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"amount": Decimal("0")},
+        {"amount": Decimal("-1")},
+        {"transaction_type": "TRANSFER"},
+        {"description": "ab"},
+    ],
+)
 def test_simple_transaction_rejects_invalid_values(overrides):
     payload = {
         "category_id": uuid4(),
