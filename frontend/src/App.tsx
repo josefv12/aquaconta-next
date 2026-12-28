@@ -75,6 +75,7 @@ type DashboardData = {
   operating_result?: string;
   net_result_after_financing?: string;
   cash_collections?: string;
+  cash_owner_contributions?: string;
   cash_disbursements?: string;
   net_cash_flow?: string;
 };
