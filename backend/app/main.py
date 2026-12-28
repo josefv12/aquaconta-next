@@ -3973,6 +3973,13 @@ def simple_finance_dashboard(
     cycle_data = cycle_financial_summary(
         year=period_start.year, month=period_start.month, as_of=period_cutoff, identity=identity
     )
+    current_cycle_data = (
+        cycle_data
+        if (period_start.year, period_start.month) == (today.year, today.month)
+        else cycle_financial_summary(
+            year=today.year, month=today.month, as_of=today, identity=identity
+        )
+    )
 
     try:
         with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
@@ -4082,18 +4089,21 @@ def simple_finance_dashboard(
     )
 
     cycle_rows = cycle_data.get("cycles", [])
+    current_cycle_rows = current_cycle_data.get("cycles", [])
     active_cycles = []
     started_cycles = []
     accumulated_production_cost = Decimal("0.00")
     accumulated_direct_cost = Decimal("0.00")
     accumulated_shared_cost = Decimal("0.00")
     accumulated_complete = _statement_money(
-        cycle_data.get("unassigned_production_cost")
+        current_cycle_data.get("unassigned_production_cost")
     ) == Decimal("0.00")
     for cycle in cycle_rows:
         lot = cycle.get("lot") or {}
-        if lot.get("fecha_siembra") and str(lot["fecha_siembra"])[:10] <= today.isoformat():
+        if lot.get("fecha_siembra") and str(lot["fecha_siembra"])[:10] <= period_cutoff.isoformat():
             started_cycles.append(cycle)
+    for cycle in current_cycle_rows:
+        lot = cycle.get("lot") or {}
         state_name = str((lot.get("estado") or {}).get("nombre") or "").upper()
         if state_name == "ACTIVO":
             active_cycles.append({
@@ -4189,7 +4199,7 @@ def simple_finance_dashboard(
             "accumulated_costs_complete": accumulated_complete,
             "monthly_biofloc_cost": str(monthly_biofloc_cost),
             "monthly_costs_complete": monthly_costs_complete,
-            "unassigned_production_costs": cycle_data.get("unassigned_production_costs", []),
+            "unassigned_production_costs": current_cycle_data.get("unassigned_production_costs", []),
         },
     }
 
