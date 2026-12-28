@@ -4228,6 +4228,7 @@ def _build_income_statement(
 @app.get("/api/v1/finance/statements",tags=["reports"])
 def simple_financial_statements(
     month: str,
+    as_of: date | None = None,
     identity: dict[str,str] = Depends(current_identity),
 ) -> dict[str,Any]:
     try:
@@ -4236,14 +4237,15 @@ def simple_financial_statements(
         raise HTTPException(status_code=422,detail="El mes debe tener formato AAAA-MM") from exc
     if not 2000<=period_start.year<=2200:
         raise HTTPException(status_code=422,detail="El año del periodo no es válido")
-    period_end=date(period_start.year,period_start.month,calendar.monthrange(period_start.year,period_start.month)[1])
+    month_end=date(period_start.year,period_start.month,calendar.monthrange(period_start.year,period_start.month)[1])
+    period_end=min(month_end,as_of) if as_of is not None else month_end
     previous_day=date.fromordinal(period_start.toordinal()-1)
 
     # Reuse the same production and financial calculations already used by the
     # monthly screens. The statement endpoint does not introduce a second ledger.
     current=simple_finance_summary(month=month,as_of=period_end,identity=identity)
     previous=simple_finance_summary(as_of=previous_day,identity=identity)
-    cycle_data=cycle_financial_summary(year=period_start.year,month=period_start.month,identity=identity)
+    cycle_data=cycle_financial_summary(year=period_start.year,month=period_start.month,as_of=period_end,identity=identity)
 
     purchase_match=_biofloc_purchase_match_sql("t","c")
     try:
