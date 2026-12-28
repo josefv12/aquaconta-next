@@ -55,6 +55,18 @@ type DashboardData = {
   receivable: string;
   payable: string;
   cash_balances: { cash_location: string; balance: string }[];
+  period_cash_balances?: { cash_location: string; balance: string }[];
+  cash?: { current_available: string; current_as_of: string; period_closing: string; period_as_of: string };
+  assets?: { cash_and_banks: string; accounts_receivable: string; inventory_value: string | null; inventory_valuation_complete: boolean; known_current_assets: string | null };
+  liabilities?: { accounts_payable: string; outstanding_loans: string; total_debt: string; current_loan_principal_due_12_months: string; current_liabilities: string };
+  working_capital?: string | null;
+  cycles?: { active_count: number; active: { code: string; tank_external_id?: number | null; sowing_date?: string | null; estimated_harvest_date?: string | null; state: string }[] };
+  production?: { active_cycles_accumulated_cost: string; accumulated_costs_complete: boolean; monthly_biofloc_cost: string; monthly_costs_complete: boolean; unassigned_production_costs?: { id:string; transaction_date:string; description:string; amount:string; category_name:string; status:string; third_party_name:string|null }[] };
+  period?: { month: string; cutoff: string; is_closed: boolean };
+  current_as_of?: string;
+  monthly_total_expenses?: string | null;
+  monthly_operating_result?: string | null;
+  monthly_costs_complete?: boolean;
   has_activity?: boolean;
   income?: string;
   production_cost?: string;
@@ -812,7 +824,9 @@ function SimpleReportsPage({token}:{token:string}){
   const cop=(v:string|number|null|undefined)=>v==null?"Pendiente":new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:0}).format(Number(v));
   const [year,monthNumber]=month.split("-").map(Number);
   const monthEndDay=new Date(Date.UTC(year,monthNumber,0)).getUTCDate();
-  const asOfDate=String(year)+"-"+String(monthNumber).padStart(2,"0")+"-"+String(monthEndDay).padStart(2,"0");
+  const monthEnd=String(year)+"-"+String(monthNumber).padStart(2,"0")+"-"+String(monthEndDay).padStart(2,"0");
+  const today=todayInBogota();
+  const asOfDate=month===today.slice(0,7)?today:monthEnd;
   useEffect(()=>{
     let cancelled=false;
     async function load(){
@@ -821,8 +835,8 @@ function SimpleReportsPage({token}:{token:string}){
         const headers={Authorization:"Bearer "+token};
         const [financeResponse,cycleResponse,statementsResponse]=await Promise.all([
           fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/summary?month="+month+"&as_of="+asOfDate,{headers}),
-          fetch(import.meta.env.VITE_API_URL+"/api/v1/cycles/financial-summary?year="+year+"&month="+monthNumber,{headers}),
-          fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/statements?month="+month,{headers})
+          fetch(import.meta.env.VITE_API_URL+"/api/v1/cycles/financial-summary?year="+year+"&month="+monthNumber+"&as_of="+asOfDate,{headers}),
+          fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/statements?month="+month+"&as_of="+asOfDate,{headers})
         ]);
         if(!financeResponse.ok)throw new Error("No fue posible cargar el resumen financiero.");
         if(!cycleResponse.ok)throw new Error("No fue posible cargar los resultados por ciclo.");
@@ -847,9 +861,9 @@ function SimpleReportsPage({token}:{token:string}){
     {loading?<div className="table-empty">Calculando informes con los movimientos registrados…</div>:<>
       <div className="report-section-heading"><h2>Resumen de la empresa · {month}</h2><span className="period-label">VALORES REALES</span></div>
       <div className="metrics-grid">
-        {[{label:"Ingresos reconocidos",value:income},{label:"Costos y gastos",value:bioflocCostsComplete?expense:null},{label:"Costo directo de producción Biofloc",value:bioflocCostsComplete?bioflocProductionCost:null},{label:"Gastos compartidos distribuidos",value:Number(data?.shared_expenses||0)},{label:"Resultado operativo del periodo",value:bioflocCostsComplete?income-expense:null},{label:"Por cobrar",value:Number(data?.receivable||0)},{label:"Por pagar",value:Number(data?.payable||0)},{label:"Dinero disponible",value:balance},{label:"Recaudos del mes",value:Number(data?.cash_collections||0)},{label:"Aportes del propietario",value:Number(data?.cash_owner_contributions||0)},{label:"Desembolsos de préstamos",value:Number(data?.cash_financing_inflows||0)},{label:"Pagos del mes",value:Number(data?.cash_disbursements||0)},{label:"Flujo neto de caja",value:Number(data?.net_cash_flow||0)},{label:"Capital de trabajo (sin inventarios)",value:balance+Number(data?.receivable||0)-Number(data?.payable||0)}].map(item=><article className="metric-card" key={item.label}><div className="metric-top"><span>{item.label}</span></div><strong className="metric-value">{cop(item.value)}</strong><p>{month}</p></article>)}
+        {[{label:"Ingresos reconocidos",value:income},{label:"Costos y gastos",value:bioflocCostsComplete?expense:null},{label:"Costo directo de producción Biofloc",value:bioflocCostsComplete?bioflocProductionCost:null},{label:"Gastos compartidos distribuidos",value:Number(data?.shared_expenses||0)},{label:"Resultado operativo del periodo",value:bioflocCostsComplete?income-expense:null},{label:"Por cobrar",value:Number(data?.receivable||0)},{label:"Por pagar",value:Number(data?.payable||0)},{label:"Dinero disponible",value:balance},{label:"Recaudos del mes",value:Number(data?.cash_collections||0)},{label:"Aportes del propietario",value:Number(data?.cash_owner_contributions||0)},{label:"Desembolsos de préstamos",value:Number(data?.cash_financing_inflows||0)},{label:"Pagos del mes",value:Number(data?.cash_disbursements||0)},{label:"Flujo neto de caja",value:Number(data?.net_cash_flow||0)},{label:"Capital de trabajo conocido",value:statements?.indicators?.working_capital??null}].map(item=><article className="metric-card" key={item.label}><div className="metric-top"><span>{item.label}</span></div><strong className="metric-value">{cop(item.value)}</strong><p>{month}</p></article>)}
       </div>
-      <div className="notice"><div className="notice-icon"><CircleHelp size={18}/></div><div><strong>Cómo leer estos valores</strong><p>Costos y gastos combina los gastos reconocidos en AquaConta con los costos directos consumidos en Biofloc, siempre que la conciliación productiva esté completa. Si faltan costos o asignaciones, el total y el resultado se muestran como Pendiente. Los gastos compartidos distribuidos son un desglose de gastos ya reconocidos y no se suman nuevamente. El dinero disponible corresponde a caja y bancos; no es el resultado contable. Los recaudos, pagos y flujo neto reflejan movimientos efectivos de caja del mes, incluidas las reversiones registradas; no se confunden con ingresos y gastos reconocidos por devengo. Los pagos de préstamos incluyen capital e intereses en la salida de caja, pero solo los intereses se reconocen como gasto; el abono a capital reduce la deuda. El capital de trabajo mostrado se calcula como caja + bancos + cartera por cobrar − cuentas por pagar; no incluye inventarios ni activos fijos.</p></div></div>
+      <div className="notice"><div className="notice-icon"><CircleHelp size={18}/></div><div><strong>Cómo leer estos valores</strong><p>Costos y gastos combina los gastos reconocidos en AquaConta con los costos directos consumidos en Biofloc, siempre que la conciliación productiva esté completa. Si faltan costos o asignaciones, el total y el resultado se muestran como Pendiente. Los gastos compartidos distribuidos son un desglose de gastos ya reconocidos y no se suman nuevamente. El dinero disponible corresponde a caja y bancos; no es el resultado contable. Los recaudos, pagos y flujo neto reflejan movimientos efectivos de caja del mes, incluidas las reversiones registradas; no se confunden con ingresos y gastos reconocidos por devengo. Los pagos de préstamos incluyen capital e intereses en la salida de caja, pero solo los intereses se reconocen como gasto; el abono a capital reduce la deuda. El capital de trabajo conocido usa los activos corrientes identificados (incluido inventario cuando está conciliado) menos las cuentas por pagar. No incorpora activos fijos ni clasifica aún la porción corriente de préstamos.</p></div></div>
       {unassignedCosts.length>0&&<section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Gastos productivos sin asignar</h2><p>Estos movimientos no tienen ciclo ni distribución compartida confirmada; por eso bloquean el acumulado.</p></div><span className="period-label">{cop(unassignedCosts.reduce((sum,item)=>sum+Number(item.amount),0))}</span></div><div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Fecha</th><th>Categoría</th><th>Descripción</th><th>Tercero</th><th>Valor</th><th>Estado</th></tr></thead><tbody>{unassignedCosts.map(item=><tr key={item.id}><td>{item.transaction_date}</td><td>{item.category_name}</td><td>{item.description}</td><td>{item.third_party_name??"—"}</td><td>{cop(item.amount)}</td><td>{item.status==="PAID"?"Pagado":item.status==="PARTIAL"?"Parcial":"Pendiente"}</td></tr>)}</tbody></table></div><p className="template-footnote">Clasifica cada gasto asociándolo a un ciclo o marcándolo como compartido y distribuyéndolo. No se modifica automáticamente.</p></section>}
       {statements&&<section className="panel vouchers-list-panel">
         <div className="panel-heading"><div><h2>Estados financieros</h2><p>Información real del periodo, con base en causación y movimientos de dinero.</p></div><span className="period-label">{statements.period?.month}</span></div>
@@ -894,8 +908,8 @@ function SimpleReportsPage({token}:{token:string}){
         </tbody></table></div>
         <div className="report-section-heading"><h3>Indicadores financieros disponibles</h3></div>
         <div className="report-metric-grid">
-          <article><span>Capital de trabajo conocido</span><strong>{cop(statements.indicators?.working_capital)}</strong><p>Caja + bancos + cartera − cuentas por pagar.</p></article>
-          <article><span>Liquidez corriente conocida</span><strong>{statements.indicators?.current_ratio??"No disponible"}</strong><p>Activos corrientes identificados / cuentas por pagar.</p></article>
+          <article><span>Capital de trabajo conocido</span><strong>{cop(statements.indicators?.working_capital)}</strong><p>Activos corrientes identificados − cuentas por pagar.</p></article>
+          <article><span>Liquidez corriente conocida</span><strong>{statements.indicators?.current_ratio??"No disponible"}</strong><p>Activos corrientes identificados / cuentas por pagar; no incluye la porción corriente de préstamos.</p></article>
           <article><span>Deuda identificada</span><strong>{cop(statements.indicators?.total_known_debt)}</strong><p>Préstamos y cuentas por pagar.</p></article>
         </div>
         {(statements.indicators?.fca_by_cycle??[]).length>0&&<><div className="report-section-heading"><h3>Indicadores productivos informados por Biofloc</h3></div><p className="template-footnote">Son los últimos valores recibidos en la sincronización, no una reconstrucción histórica del mes seleccionado.</p><div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Ciclo</th><th>FCA</th><th>Costo por kg</th><th>Actualizado</th></tr></thead><tbody>{statements.indicators.fca_by_cycle.map((item:any)=><tr key={item.cycle_external_id}><td>{item.cycle_external_id}</td><td>{item.fca??"—"}</td><td>{cop(item.cost_per_kg)}</td><td>{item.synced_at?new Date(item.synced_at).toLocaleString("es-CO"):"—"}</td></tr>)}</tbody></table></div></>}
@@ -926,7 +940,7 @@ function App() {
   const [token, setToken] = useState<string | null>(() => window.localStorage.getItem("aquaconta_token"));
   const [session, setSession] = useState<AuthSession | null>(null);
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
-  const [monthlyTrend, setMonthlyTrend] = useState<{label:string;income:number;expense:number}[]>([]);
+  const [monthlyTrend, setMonthlyTrend] = useState<{label:string;income:number;expense:number;biofloc:number;bioflocComplete:boolean}[]>([]);
   const [monthlyBioflocCosts, setMonthlyBioflocCosts] = useState<{amount:number;complete:boolean;reason?:string}>({amount:0,complete:false});
   const [databaseName, setDatabaseName] = useState<string>("");
 
@@ -970,53 +984,56 @@ function App() {
     setSession(null);
   }
 
-  const periodLabel = new Intl.DateTimeFormat("es-CO", { month: "long", year: "numeric", timeZone: "America/Bogota" }).format(new Date());
-  const periodParts = new Intl.DateTimeFormat("en-US", { month: "2-digit", year: "numeric", timeZone: "America/Bogota" }).formatToParts(new Date());
-  const reportYear = Number(periodParts.find(part => part.type === "year")?.value);
-  const reportMonth = Number(periodParts.find(part => part.type === "month")?.value);
+  const [reportMonthSelection, setReportMonthSelection] = useState(todayInBogota().slice(0,7));
+  const [reportYear, reportMonth] = reportMonthSelection.split("-").map(Number);
+  const currentMonthLimit = todayInBogota().slice(0,7);
   const formatCOP = (value: string | number) => new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 2 }).format(Number(value || 0));
   const dashboardIncome = Number(dashboard?.income_recognized ?? 0);
   const dashboardExpenses = Number(dashboard?.expenses_recognized ?? 0) + monthlyBioflocCosts.amount;
 
   useEffect(() => {
-    if (!token) { setDashboard(null); return; }
+    if (!token) { setDashboard(null); setMonthlyBioflocCosts({amount:0,complete:false}); return; }
     let cancelled = false;
     setDashboard(null);
-    fetch(`${import.meta.env.VITE_API_URL}/api/v1/finance/summary?month=${reportYear}-${String(reportMonth).padStart(2,"0")}`, {
+    setMonthlyBioflocCosts({amount:0,complete:false});
+    const month = `${reportYear}-${String(reportMonth).padStart(2,"0")}`;
+    fetch(`${import.meta.env.VITE_API_URL}/api/v1/finance/dashboard?month=${month}`, {
       headers: { Authorization: `Bearer ${token}` },
     })
       .then(async response => {
         if (!response.ok) throw new Error("No fue posible cargar el resumen financiero.");
-        return response.json() as Promise<{summary: Omit<DashboardData,"cash_balances">; cash_balances: DashboardData["cash_balances"]}>;
-      })
-      .then(data => { if (!cancelled) setDashboard({...data.summary,cash_balances:data.cash_balances}); })
-      .catch(() => { if (!cancelled) setDashboard(null); });
-    return () => { cancelled = true; };
-  }, [token, reportYear, reportMonth]);
-
-  useEffect(() => {
-    if (!token) { setMonthlyBioflocCosts({amount:0,complete:false}); return; }
-    setMonthlyBioflocCosts({amount:0,complete:false});
-    let cancelled = false;
-    const headers = { Authorization: `Bearer ${token}` };
-    fetch(`${import.meta.env.VITE_API_URL}/api/v1/cycles/financial-summary?year=${reportYear}&month=${reportMonth}`, {headers})
-      .then(async response => {
-        if (!response.ok) throw new Error("No fue posible conciliar los costos de producción.");
         return response.json();
       })
       .then(data => {
-        const cycles = data.cycles ?? [];
-        const unassigned = data.unassigned_production_costs ?? [];
-        const periodEnd = new Date(Date.UTC(reportYear,reportMonth,0)).toISOString().slice(0,10);
-        const relevantCycles = cycles.filter((cycle:any) => cycle.biofloc_cost_detail_valid === true || (cycle.lot?.fecha_siembra && cycle.lot.fecha_siembra <= periodEnd));
-        const hasMonthlyCosts = relevantCycles.every((cycle:any) => typeof cycle.biofloc_cost_to_month === "string");
-        const complete = hasMonthlyCosts && unassigned.length === 0 && relevantCycles.every((cycle:any) => cycle.monthly?.result_complete === true);
-        const amount = relevantCycles.reduce((sum:number,cycle:any) => sum + Number(cycle.biofloc_cost_to_month ?? 0),0);
-        const reason = unassigned.length ? "Hay gastos productivos sin asignar." : relevantCycles.find((cycle:any)=>cycle.monthly?.result_complete===false)?.monthly?.result_unavailable_reason;
-        if (!cancelled) setMonthlyBioflocCosts({amount,complete,reason});
+        if (cancelled) return;
+        const period = data.period_summary ?? {};
+        setDashboard({
+          ...period,
+          cash_balances: data.current_cash_balances ?? [],
+          period_cash_balances: data.period_cash_balances ?? [],
+          cash: data.cash,
+          assets: data.assets,
+          liabilities: data.liabilities,
+          working_capital: data.working_capital,
+          cycles: data.cycles,
+          production: data.production,
+          period: data.period,
+          current_as_of: data.current_as_of,
+          monthly_total_expenses: period.monthly_total_expenses,
+          monthly_operating_result: period.monthly_operating_result,
+          monthly_costs_complete: period.monthly_costs_complete,
+        });
+        setMonthlyBioflocCosts({
+          amount: Number(period.monthly_biofloc_production_cost ?? 0),
+          complete: period.monthly_costs_complete === true,
+          reason: period.monthly_costs_complete === true ? undefined : "Hay costos productivos o asignaciones pendientes de conciliación.",
+        });
       })
       .catch(reason => {
-        if (!cancelled) setMonthlyBioflocCosts({amount:0,complete:false,reason:reason instanceof Error?reason.message:"No fue posible conciliar los costos de producción."});
+        if (!cancelled) {
+          setDashboard(null);
+          setMonthlyBioflocCosts({amount:0,complete:false,reason:reason instanceof Error?reason.message:"No fue posible cargar el resumen financiero."});
+        }
       });
     return () => { cancelled = true; };
   }, [token, reportYear, reportMonth]);
@@ -1031,7 +1048,7 @@ function App() {
     })
       .then(async response => {
         if (!response.ok) throw new Error("No fue posible cargar el historial mensual.");
-        return response.json() as Promise<{periods:{month:string;income:string;expense:string}[]}>;
+        return response.json() as Promise<{periods:{month:string;income:string;expense:string;biofloc_expense?:string;biofloc_source_complete?:boolean}[]}>;
       })
       .then(data => {
         const rows = data.periods.map(period => {
@@ -1041,6 +1058,8 @@ function App() {
             label: new Intl.DateTimeFormat("es-CO", { month: "short", timeZone: "UTC" }).format(monthDate),
             income: Number(period.income),
             expense: Number(period.expense),
+            biofloc: Number(period.biofloc_expense ?? 0),
+            bioflocComplete: period.biofloc_source_complete !== false,
           };
         });
         if (!cancelled) setMonthlyTrend(rows);
@@ -1107,9 +1126,11 @@ function App() {
             <div>
               <div className="eyebrow"><span className="live-dot" /> PANEL FINANCIERO</div>
               <h1>Resumen financiero</h1>
-              <p className="subtitle">Una visión clara del dinero y el rendimiento de tu operación piscícola.</p>
+              <p className="subtitle">Ingresos y gastos del periodo seleccionado, junto con la situación financiera actual.</p>
             </div>
-            <span className="date-filter">{periodLabel}</span>
+            <label className="date-filter">Periodo
+              <input type="month" value={reportMonthSelection} max={currentMonthLimit} onChange={event=>{if(event.target.value)setReportMonthSelection(event.target.value);}} aria-label="Seleccionar periodo del resumen financiero"/>
+            </label>
           </div>
 
           <div className="notice">
@@ -1122,12 +1143,16 @@ function App() {
 
           <div className="metrics-grid">
             {[
-              { title: "Ingresos del periodo", value: dashboard ? formatCOP(dashboard.income_recognized) : "—", hint: "Ingresos registrados", icon: ArrowDownLeft, kind: "mint" },
-              { title: "Egresos del periodo", value: dashboard ? monthlyBioflocCosts.complete ? formatCOP(dashboardExpenses) : "Pendiente" : "—", hint: monthlyBioflocCosts.complete ? "Gastos AquaConta + consumo Biofloc conciliado" : "Pendiente de conciliar costos productivos", icon: ArrowUpRight, kind: "rose" },
-              { title: "Dinero disponible", value: dashboard ? formatCOP(dashboard.cash_balances.reduce((sum,account) => sum + Number(account.balance),0)) : "—", hint: "Saldo real de caja y banco", icon: Wallet, kind: "blue" },
-              { title: "Resultado del periodo", value: dashboard ? monthlyBioflocCosts.complete ? formatCOP(dashboardIncome-dashboardExpenses) : "Pendiente" : "—", hint: monthlyBioflocCosts.complete ? "Ingresos menos costos y gastos conciliados" : (monthlyBioflocCosts.reason ?? "Pendiente de conciliar costos productivos"), icon: BarChart3, kind: "gold" },
-              { title: "Por cobrar", value: dashboard ? formatCOP(dashboard.receivable) : "—", hint: "Cartera pendiente de recaudo", icon: ArrowDownLeft, kind: "blue" },
-              { title: "Por pagar", value: dashboard ? formatCOP(dashboard.payable) : "—", hint: "Obligaciones pendientes de pago", icon: ArrowUpRight, kind: "rose" },
+              { title: "Ingresos del periodo", value: dashboard ? formatCOP(dashboard.income_recognized) : "—", hint: "Reconocidos por causación", icon: ArrowDownLeft, kind: "mint" },
+              { title: "Egresos del periodo", value: dashboard ? monthlyBioflocCosts.complete ? formatCOP(dashboardExpenses) : "Pendiente" : "—", hint: monthlyBioflocCosts.complete ? "AquaConta + consumo Biofloc conciliado" : "Costos productivos pendientes de conciliación", icon: ArrowUpRight, kind: "rose" },
+              { title: "Resultado del periodo", value: dashboard ? monthlyBioflocCosts.complete ? formatCOP(dashboardIncome-dashboardExpenses) : "Pendiente" : "—", hint: monthlyBioflocCosts.complete ? "Ingresos menos costos y gastos" : (monthlyBioflocCosts.reason ?? "Pendiente de conciliar costos productivos"), icon: BarChart3, kind: "gold" },
+              { title: "Disponible hoy", value: dashboard ? formatCOP(dashboard.assets?.cash_and_banks ?? 0) : "—", hint: dashboard?.current_as_of ? `Caja y bancos al ${dashboard.current_as_of}` : "Saldo actual", icon: Wallet, kind: "blue" },
+              { title: "Cierre del periodo", value: dashboard ? formatCOP(dashboard.cash?.period_closing ?? dashboard.cash_balances.reduce((sum,account) => sum + Number(account.balance),0)) : "—", hint: dashboard?.period?.cutoff ? `Saldo al ${dashboard.period.cutoff}` : "Saldo histórico", icon: Wallet, kind: "blue" },
+              { title: "Activos corrientes conocidos", value: dashboard ? dashboard.assets?.known_current_assets == null ? "Pendiente" : formatCOP(dashboard.assets.known_current_assets) : "—", hint: dashboard?.assets?.inventory_valuation_complete ? "Caja + cartera + inventario conciliado" : "Pendiente de conciliar inventario", icon: Landmark, kind: "mint" },
+              { title: "Deuda total", value: dashboard ? formatCOP(dashboard.liabilities?.total_debt ?? 0) : "—", hint: "Cuentas por pagar + capital de préstamos", icon: ArrowUpRight, kind: "rose" },
+              { title: "Capital de trabajo conocido", value: dashboard ? dashboard.working_capital == null ? "Pendiente" : formatCOP(dashboard.working_capital) : "—", hint: "Activos corrientes − cuentas por pagar", icon: BadgeDollarSign, kind: "gold" },
+              { title: "Ciclos activos", value: dashboard ? String(dashboard.cycles?.active_count ?? 0) : "—", hint: "Lotes en producción en Biofloc", icon: Fish, kind: "blue" },
+              { title: "Costo acumulado de producción", value: dashboard ? dashboard.production?.accumulated_costs_complete ? formatCOP(dashboard.production.active_cycles_accumulated_cost) : "Pendiente" : "—", hint: "Ciclos activos · costos reconocidos a la fecha", icon: Wallet, kind: "gold" },
             ].map(({ title, value, hint, icon: Icon, kind }) => (
               <article className="metric-card" key={title}>
                 <div className="metric-top"><span>{title}</span><div className={`metric-icon ${kind}`}><Icon size={18} /></div></div>
@@ -1139,7 +1164,7 @@ function App() {
 
           <div className="lower-grid">
             <section className="panel chart-panel">
-              <div className="panel-heading"><div><h2>Registro financiero mensual</h2><p>Ingresos y gastos registrados en AquaConta</p></div><span className="muted-select">Últimos 12 meses</span></div>
+              <div className="panel-heading"><div><h2>Registro financiero mensual</h2><p>Ingresos y egresos · AquaConta + costos directos Biofloc</p></div><span className="muted-select">Últimos 12 meses</span></div>
               <div className="monthly-trend" aria-label="Ingresos y egresos de los últimos doce meses">
                 {monthlyTrend.length===0 ? <div className="empty-chart"><div className="chart-art"><BarChart3 size={27}/></div><strong>Sin historial mensual disponible</strong><p>El gráfico aparecerá cuando la API pueda consultar los periodos financieros.</p></div> : <>
                   <div className="trend-legend"><span><i className="trend-income"/>Ingresos</span><span><i className="trend-expense"/>Egresos</span></div>
@@ -1147,21 +1172,62 @@ function App() {
                     const maximum=Math.max(1,...monthlyTrend.flatMap(row=>[row.income,row.expense]));
                     const incomeHeight=Math.max(2,item.income/maximum*100);
                     const expenseHeight=Math.max(2,item.expense/maximum*100);
-                    return <div className="trend-month" key={index} title={`${item.label}: ingresos ${formatCOP(item.income)} · egresos ${formatCOP(item.expense)}`}>
+                    return <div className="trend-month" key={index} title={`${item.label}: ingresos ${formatCOP(item.income)} · egresos totales ${formatCOP(item.expense)} · Biofloc ${formatCOP(item.biofloc)}${item.bioflocComplete ? "" : " · advertencia en origen Biofloc"}`}>
                       <div className="trend-columns"><span className="trend-bar income" style={{height:`${incomeHeight}%`}}/><span className="trend-bar expense" style={{height:`${expenseHeight}%`}}/></div>
                       <small>{item.label}</small>
                     </div>;
                   })}</div>
-                  <p className="trend-caption">Ingresos y gastos registrados en AquaConta; los costos directos Biofloc se incorporan al resultado del periodo.</p>
+                  <p className="trend-caption">Los egresos suman los costos directos de consumo Biofloc por fecha de aplicación, evitando duplicar costos manuales asociados al mismo ciclo. El resultado del periodo solo se habilita cuando la conciliación financiera del ciclo está completa.</p>
                 </>}
               </div>
             </section>
             <section className="panel balance-panel">
-              <div className="panel-heading"><div><h2>Disponibilidad</h2><p>Saldos de efectivo y bancos</p></div><Wallet size={18} className="panel-icon" /></div>
+              <div className="panel-heading"><div><h2>Disponibilidad</h2><p>Saldo actual y cierre histórico</p></div><Wallet size={18} className="panel-icon" /></div>
               <div className="balance-total"><span>Disponible</span><strong>{dashboard?.cash_balances.length ? formatCOP(dashboard.cash_balances.reduce((sum,account) => sum + Number(account.balance),0)) : formatCOP(0)} <small>COP</small></strong></div>
               <div className="balance-row"><span><i className="balance-dot cash" />Caja</span><strong>{dashboard?.cash_balances.filter(a => a.cash_location === "CASH").map(a => formatCOP(a.balance)).join(" · ") || formatCOP(0)}</strong></div>
               <div className="balance-row"><span><i className="balance-dot bank" />Bancos</span><strong>{dashboard?.cash_balances.filter(a => a.cash_location === "BANK").map(a => formatCOP(a.balance)).join(" · ") || formatCOP(0)}</strong></div>
-              <div className="balance-foot">Saldos iniciales más movimientos reales registrados.</div>
+              <div className="balance-row"><span><i className="balance-dot bank" />Cierre del periodo</span><strong>{dashboard ? formatCOP(dashboard.cash?.period_closing ?? 0) : "—"}</strong></div>
+              <div className="balance-foot">Disponible hoy y saldo histórico se calculan con sus respectivas fechas de corte.</div>
+            </section>
+          </div>
+
+          {Boolean(dashboard?.production?.unassigned_production_costs?.length) && <section className="panel vouchers-list-panel" style={{marginTop:"18px"}}>
+            <div className="panel-heading"><div><h2>Costos productivos sin asignar</h2><p>Estos movimientos bloquean la presentación de un resultado definitivo.</p></div><span className="period-label">{dashboard?.production?.unassigned_production_costs?.length ?? 0} PENDIENTES</span></div>
+            {dashboard?.production?.unassigned_production_costs?.map(item=><div className="balance-row" key={item.id}>
+              <span>{item.transaction_date} · {item.category_name} · {item.description}</span>
+              <strong>{formatCOP(item.amount)}</strong>
+            </div>)}
+            <p className="template-footnote">Asocia cada gasto a un ciclo o regístralo como gasto compartido y distribúyelo. No se ha cambiado ningún movimiento automáticamente.</p>
+          </section>}
+
+          <section className="panel balance-panel" style={{marginTop:"18px"}}>
+            <div className="panel-heading">
+              <div><h2>Ciclos productivos activos</h2><p>Producción que actualmente mantiene actividad financiera</p></div>
+              <span className="period-label">{dashboard?.cycles?.active_count ?? 0} ACTIVOS</span>
+            </div>
+            {!dashboard?.cycles?.active.length ? <p className="template-footnote">No hay ciclos activos sincronizados desde Biofloc.</p> : dashboard.cycles.active.map(cycle => (
+              <div className="balance-row" key={cycle.code}>
+                <span><i className="balance-dot cash" />{cycle.code}{cycle.tank_external_id ? ` · Estanque ${cycle.tank_external_id}` : ""}</span>
+                <strong>{cycle.estimated_harvest_date ? `Cosecha ${cycle.estimated_harvest_date}` : cycle.sowing_date ?? "En producción"}</strong>
+              </div>
+            ))}
+            <div className="balance-foot">Los ciclos se identifican por su estado ACTIVO en el inventario espejo de Biofloc. Los costos acumulados se muestran por separado.</div>
+          </section>
+
+          <div className="lower-grid" style={{marginTop:"18px"}}>
+            <section className="panel balance-panel">
+              <div className="panel-heading"><div><h2>Activos identificados</h2><p>Componentes del activo corriente disponible</p></div><Landmark size={18} className="panel-icon"/></div>
+              <div className="balance-row"><span>Efectivo y bancos</span><strong>{dashboard ? formatCOP(dashboard.assets?.cash_and_banks ?? 0) : "—"}</strong></div>
+              <div className="balance-row"><span>Cuentas por cobrar</span><strong>{dashboard ? formatCOP(dashboard.assets?.accounts_receivable ?? 0) : "—"}</strong></div>
+              <div className="balance-row"><span>Inventario valorizado</span><strong>{dashboard ? dashboard.assets?.inventory_value == null ? "Pendiente" : formatCOP(dashboard.assets.inventory_value) : "—"}</strong></div>
+              <div className="balance-foot">El total solo se presenta cuando el inventario puede conciliarse con el historial de movimientos de Biofloc.</div>
+            </section>
+            <section className="panel balance-panel">
+              <div className="panel-heading"><div><h2>Obligaciones identificadas</h2><p>Deuda y vencimientos conocidos</p></div><ArrowUpRight size={18} className="panel-icon"/></div>
+              <div className="balance-row"><span>Cuentas por pagar</span><strong>{dashboard ? formatCOP(dashboard.liabilities?.accounts_payable ?? 0) : "—"}</strong></div>
+              <div className="balance-row"><span>Capital pendiente de préstamos</span><strong>{dashboard ? formatCOP(dashboard.liabilities?.outstanding_loans ?? 0) : "—"}</strong></div>
+              <div className="balance-row"><span>Capital de préstamos con vencimiento en 12 meses</span><strong>{dashboard ? formatCOP(dashboard.liabilities?.current_loan_principal_due_12_months ?? 0) : "—"}</strong></div>
+              <div className="balance-foot">La deuda total incluye cuentas por pagar y capital pendiente de préstamos. La porción corriente se informa por separado; la clasificación completa de pasivos sigue pendiente.</div>
             </section>
           </div>
 

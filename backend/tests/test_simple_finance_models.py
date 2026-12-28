@@ -350,7 +350,7 @@ def test_cycle_summary_settlement_query_parameters_match_sql_placeholder_order()
         'settlement_rows=cursor.fetchall()', 1
     )[0]
     assert "m.movement_date<=%s" in settlement_query
-    assert '(date(year,month,calendar.monthrange(year,month)[1]),date(year,month,calendar.monthrange(year,month)[1]),date(year,month,calendar.monthrange(year,month)[1]),identity["business_id"],date(year,month,calendar.monthrange(year,month)[1]),date(year,month,calendar.monthrange(year,month)[1]))' in settlement_query
+    assert '(period_end,period_end,period_end,identity["business_id"],period_end,period_end)' in settlement_query
 
 
 def test_finance_transaction_list_supports_page_specific_filters():
@@ -550,7 +550,8 @@ def test_cycle_summary_allocation_cutoff_includes_entire_selected_month():
 
     source = inspect.getsource(cycle_financial_summary)
     assert "date_trunc('month',(r.payload->>'fecha')::date)::date<=%s" in source
-    assert "AND (r.payload->>'fecha')::date<=%s" not in source
+    assert "AND (r.payload->>'fecha')::date<=%s" in source
+    assert "period_end=min(month_end,as_of)" in source
 
 
 def test_simple_finance_summary_supports_historical_cutoff_without_current_paid_amounts():
@@ -972,7 +973,7 @@ def test_cycle_and_budget_reports_preserve_historical_reversed_allocations():
 
     assert "b.status='REVERSED'" in cycle_source
     assert "source_transaction.status='CANCELLED'" in cycle_source
-    assert "date_trunc('month',(r.payload->>'fecha')::date)::date + INTERVAL '1 month'" in cycle_source
+    assert "source_transaction.cancelled_at::date>%s" in cycle_source
     assert "batch.status='REVERSED'" in budget_source
     assert "source_transaction.status='CANCELLED'" in budget_source
     assert "date_trunc('month',(expense.payload->>'fecha')::date)::date + INTERVAL '1 month'" in budget_source
@@ -1146,6 +1147,8 @@ def test_finance_trend_uses_one_query_and_returns_twelve_months(monkeypatch):
         "month": "2026-12",
         "income": "30000",
         "expense": "151945",
+        "biofloc_expense": "0.00",
+        "biofloc_source_complete": True,
     }
 
 def test_manual_shared_expense_allocation_refreshes_live_source_before_reallocation():
@@ -1295,7 +1298,7 @@ def test_cycle_financial_summary_excludes_shared_allocations_after_source_expens
     assert "source_transaction.id::text=r.source_external_id" in allocation_query
     assert "source_transaction.status<>'CANCELLED'" in allocation_query
     assert "b.status='REVERSED'" in allocation_query
-    assert "source_transaction.cancelled_at::date >= (date_trunc('month',(r.payload->>'fecha')::date)::date + INTERVAL '1 month')::date" in allocation_query
+    assert "source_transaction.cancelled_at::date>%s" in allocation_query
 
 def test_loan_payment_requests_are_idempotent_and_protect_extra_principal_retries():
     import inspect
@@ -1447,3 +1450,58 @@ def test_biofloc_purchase_exclusion_does_not_remove_cash_flow_disbursements():
     # Inventory purchases are excluded only from accrual expense recognition;
     # the cash movement query remains based on the actual payment movements.
     assert "cash_disbursements" in source and "purchase_match" in source
+
+
+def test_finance_dashboard_separates_current_and_historical_cash_and_exposes_balance_metrics():
+    import inspect
+    from app.main import simple_finance_dashboard
+
+    source = inspect.getsource(simple_finance_dashboard)
+    assert "current_summary_result = simple_finance_summary(as_of=today" in source
+    assert "period_summary_result = simple_finance_summary(" in source
+    assert '"current_cash_balances"' in source
+    assert '"period_cash_balances"' in source
+    assert '"known_current_assets"' in source
+    assert '"total_debt"' in source
+    assert '"working_capital"' in source
+    assert '"active_count"' in source
+    assert '"active_cycles_accumulated_cost"' in source
+    assert "current_cycle_data = (" in source
+    assert "year=today.year, month=today.month, as_of=today" in source
+    assert '"unassigned_production_costs": current_cycle_data.get("unassigned_production_costs", [])' in source
+
+
+def test_finance_trend_includes_biofloc_consumption_by_local_application_month():
+    import inspect
+    from app.main import simple_finance_trend
+
+    source = inspect.getsource(simple_finance_trend)
+    assert "biofloc_totals AS" in source
+    assert "cost_detail" in source
+    assert "America/Bogota" in source
+    assert "biofloc_expense" in source
+    assert "biofloc_source_complete" in source
+
+
+def test_cycle_financial_summary_respects_optional_date_cutoff_for_current_month():
+    import inspect
+    from app.main import cycle_financial_summary
+
+    source = inspect.getsource(cycle_financial_summary)
+    assert "as_of: date | None = None" in source
+    assert "period_end=min(month_end,as_of)" in source
+    assert "t.transaction_date<=%s" in source
+    assert "detail_date<=period_end" in source
+
+
+def test_financial_statements_and_dashboard_share_the_same_reporting_cutoff():
+    import inspect
+    from app.main import simple_finance_dashboard, simple_financial_statements
+
+    statement_source = inspect.getsource(simple_financial_statements)
+    dashboard_source = inspect.getsource(simple_finance_dashboard)
+    assert "as_of: date | None = None" in statement_source
+    assert "period_end=min(month_end,as_of)" in statement_source
+    assert "as_of=period_end" in statement_source
+    assert "as_of=period_cutoff" in dashboard_source
+    assert "current_summary_result = simple_finance_summary(as_of=today" in dashboard_source

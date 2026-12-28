@@ -1752,11 +1752,14 @@ def biofloc_cycles(identity: dict[str, str] = Depends(current_identity)) -> dict
 def cycle_financial_summary(
     year: int,
     month: int,
+    as_of: date | None = None,
     identity: dict[str, str] = Depends(current_identity),
 ) -> dict[str, Any]:
     if not 2000 <= year <= 2200 or not 1 <= month <= 12:
         raise HTTPException(status_code=422,detail="Invalid reporting period")
     period_month=date(year,month,1)
+    month_end=date(year,month,calendar.monthrange(year,month)[1])
+    period_end=min(month_end,as_of) if as_of is not None else month_end
     try:
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
@@ -1790,12 +1793,13 @@ def cycle_financial_summary(
                     JOIN financial_categories c ON c.id=t.category_id
                     WHERE t.business_id=%s AND t.cycle_external_id IS NOT NULL
                       AND NOT (t.transaction_type='EXPENSE' AND ({cycle_purchase_match}))
-                      AND (t.status<>'CANCELLED' OR t.cancelled_at::date>=(%s::date + INTERVAL '1 month')::date)
+                      AND (t.status<>'CANCELLED' OR t.cancelled_at::date>%s)
                       AND date_trunc('month',t.transaction_date)::date<=%s
+                      AND t.transaction_date<=%s
                     GROUP BY t.cycle_external_id,date_trunc('month',t.transaction_date)::date
                     ORDER BY t.cycle_external_id,period_month
                     """,
-                    (identity["business_id"],period_month,period_month),
+                    (identity["business_id"],period_end,period_month,period_end),
                 )
                 financial_rows=cursor.fetchall()
                 cursor.execute(
@@ -1808,8 +1812,9 @@ def cycle_financial_summary(
                     WHERE t.business_id=%s AND t.transaction_type='EXPENSE'
                       AND t.cycle_external_id IS NULL
                       AND c.name IN ('Alimento','Alevinos','Insumos de biofloc','Energía','Mano de obra','Sanidad y manejo','Mantenimiento','Transporte','Administración','Otros gastos')
-                      AND (t.status<>'CANCELLED' OR t.cancelled_at::date>=(%s::date + INTERVAL '1 month')::date)
+                      AND (t.status<>'CANCELLED' OR t.cancelled_at::date>%s)
                       AND date_trunc('month',t.transaction_date)::date<=%s
+                      AND t.transaction_date<=%s
                       AND NOT EXISTS (
                         SELECT 1 FROM integration_source_records r
                         JOIN expense_allocation_batches b ON b.source_record_id=r.id
@@ -1855,7 +1860,7 @@ def cycle_financial_summary(
                              AND matching.amount=t.amount
                              AND matching.status<>'CANCELLED')=1
                     """,
-                    (period_month,identity["business_id"],period_month,period_month),
+                    (period_month,identity["business_id"],period_end,period_month,period_end),
                 )
                 unassigned_row=cursor.fetchone()
                 unassigned_production_cost=unassigned_row["amount"]
@@ -1869,8 +1874,9 @@ def cycle_financial_summary(
                     WHERE t.business_id=%s AND t.transaction_type='EXPENSE'
                       AND t.cycle_external_id IS NULL
                       AND c.name IN ('Alimento','Alevinos','Insumos de biofloc','Energía','Mano de obra','Sanidad y manejo','Mantenimiento','Transporte','Administración','Otros gastos')
-                      AND (t.status<>'CANCELLED' OR t.cancelled_at::date>=(%s::date + INTERVAL '1 month')::date)
+                      AND (t.status<>'CANCELLED' OR t.cancelled_at::date>%s)
                       AND date_trunc('month',t.transaction_date)::date<=%s
+                      AND t.transaction_date<=%s
                       AND NOT EXISTS (
                         SELECT 1 FROM integration_source_records r
                         JOIN expense_allocation_batches b ON b.source_record_id=r.id
@@ -1917,7 +1923,7 @@ def cycle_financial_summary(
                              AND matching.status<>'CANCELLED')=1
                     ORDER BY t.transaction_date,t.created_at
                     """,
-                    (identity["business_id"],period_month,period_month),
+                    (identity["business_id"],period_end,period_month,period_end),
                 )
                 unassigned_production_cost_items=cursor.fetchall()
                 cursor.execute(
@@ -1964,7 +1970,7 @@ def cycle_financial_summary(
                       AND t.transaction_date<=%s
                     GROUP BY t.cycle_external_id,t.transaction_type
                     """,
-                    (date(year,month,calendar.monthrange(year,month)[1]),date(year,month,calendar.monthrange(year,month)[1]),date(year,month,calendar.monthrange(year,month)[1]),identity["business_id"],date(year,month,calendar.monthrange(year,month)[1]),date(year,month,calendar.monthrange(year,month)[1])),
+                    (period_end,period_end,period_end,identity["business_id"],period_end,period_end),
                 )
                 settlement_rows=cursor.fetchall()
                 cursor.execute(
@@ -1984,17 +1990,16 @@ def cycle_financial_summary(
                         b.status='POSTED'
                         OR (
                           b.status='REVERSED' AND source_transaction.status='CANCELLED'
-                          AND source_transaction.cancelled_at::date >=
-                            (date_trunc('month',(r.payload->>'fecha')::date)::date + INTERVAL '1 month')::date
+                          AND source_transaction.cancelled_at::date>%s
                         )
                       )
                       AND r.source_system='AQUACONTA' AND r.source_entity='expenses'
-                      AND (source_transaction.status<>'CANCELLED' OR
-                           source_transaction.cancelled_at::date >= (date_trunc('month',(r.payload->>'fecha')::date)::date + INTERVAL '1 month')::date)
+                      AND (source_transaction.status<>'CANCELLED' OR source_transaction.cancelled_at::date>%s)
                       AND date_trunc('month',(r.payload->>'fecha')::date)::date<=%s
+                      AND (r.payload->>'fecha')::date<=%s
                     GROUP BY a.cycle_external_id,date_trunc('month',(r.payload->>'fecha')::date)::date
                     """,
-                    (identity["business_id"],period_month),
+                    (identity["business_id"],period_end,period_end,period_month,period_end),
                 )
                 allocation_rows=cursor.fetchall()
     except psycopg.Error as exc:
@@ -2112,7 +2117,6 @@ def cycle_financial_summary(
         biofloc_cost_to_period=Decimal("0.00")
         biofloc_cost_to_month=Decimal("0.00")
         if cost_detail_valid:
-            period_end=date(year,month,calendar.monthrange(year,month)[1])
             for detail_item in detail_rows:
                 try:
                     detail_date=_biofloc_detail_local_date(detail_item.get("fecha",""))
@@ -2129,7 +2133,7 @@ def cycle_financial_summary(
                     break
                 if detail_date<=period_end:
                     biofloc_cost_to_period+=detail_amount
-                if detail_date.year==year and detail_date.month==month:
+                if detail_date.year==year and detail_date.month==month and detail_date<=period_end:
                     biofloc_cost_to_month+=detail_amount
         # Recognize reconciled source costs in the cycle's cost totals even if
         # the source marks overall profitability incomplete. Never publish a final
@@ -2165,9 +2169,25 @@ def cycle_financial_summary(
             "biofloc_cost_detail_rows":len(detail_rows),
             "biofloc_unallocated_tank_cost":str(cost_detail.get("costos_estanque_no_asignados",direct_cost.get("costos_estanque_no_asignados","0"))),
         })
-    return {"period":{"year":year,"month":month},"cycles":result,"count":len(result),
-            "unassigned_production_cost":str(unassigned_production_cost),
-            "unassigned_production_cost_month":str(unassigned_production_cost_month)}
+    return {
+        "period":{"year":year,"month":month,"as_of":period_end.isoformat()},
+        "cycles":result,
+        "count":len(result),
+        "unassigned_production_cost":str(unassigned_production_cost),
+        "unassigned_production_cost_month":str(unassigned_production_cost_month),
+        "unassigned_production_costs":[
+            {
+                "id":str(item["id"]),
+                "transaction_date":item["transaction_date"].isoformat(),
+                "description":item["description"],
+                "amount":str(item["amount"]),
+                "category_name":item["category_name"],
+                "status":item["status"],
+                "third_party_name":item["third_party_name"],
+            }
+            for item in unassigned_production_cost_items
+        ],
+    }
 
 
 @app.get("/api/v1/finance/shared-expenses",tags=["simple-finance"])
@@ -3609,13 +3629,52 @@ def simple_finance_trend(
                            AND (t.status<>'CANCELLED' OR t.cancelled_at::date >=
                              (date_trunc('month',t.transaction_date)::date + interval '1 month')::date)
                          GROUP BY 1
+                       ), biofloc_totals AS (
+                         SELECT date_trunc('month', ((detail->>'fecha')::timestamptz AT TIME ZONE 'America/Bogota'))::date AS month_start,
+                           COALESCE(SUM((detail->>'costo_total')::numeric),0)::numeric(18,2) AS biofloc_expense,
+                           BOOL_AND(COALESCE((
+                             COALESCE(
+                               r.payload->'cost_detail'->'finanzas'->>'costos_completos',
+                               r.payload->'finanzas'->>'costos_completos'
+                             )
+                           )::boolean,TRUE)) AS source_costs_complete
+                         FROM integration_source_records r
+                         CROSS JOIN LATERAL jsonb_array_elements(
+                           COALESCE(r.payload->'cost_detail'->'detalle','[]'::jsonb)
+                         ) detail
+                         WHERE r.business_id=%s AND r.source_system='BIOFLOC_ERP'
+                           AND r.source_entity='cycle_costs' AND r.source_deleted_at IS NULL
+                           AND ((detail->>'fecha')::timestamptz AT TIME ZONE 'America/Bogota')::date
+                             >= date_trunc('month', %s::date) - interval '11 months'
+                           AND ((detail->>'fecha')::timestamptz AT TIME ZONE 'America/Bogota')::date
+                             < date_trunc('month', %s::date) + interval '1 month'
+                           AND ((detail->>'fecha')::timestamptz AT TIME ZONE 'America/Bogota')::date <= CURRENT_DATE
+                           AND NOT EXISTS (
+                             SELECT 1
+                             FROM financial_transactions manual
+                             JOIN financial_categories manual_category ON manual_category.id=manual.category_id
+                             WHERE manual.business_id=r.business_id
+                               AND manual.cycle_external_id=r.payload->'lote'->>'codigo'
+                               AND manual.transaction_type='EXPENSE'
+                               AND manual_category.name IN ('Alimento','Alevinos','Insumos de biofloc')
+                               AND date_trunc('month',manual.transaction_date)::date =
+                                 date_trunc('month', ((detail->>'fecha')::timestamptz AT TIME ZONE 'America/Bogota'))::date
+                               AND manual.transaction_date<=CURRENT_DATE
+                               AND (manual.status<>'CANCELLED' OR manual.cancelled_at::date>CURRENT_DATE)
+                           )
+                         GROUP BY 1
                        )
                        SELECT to_char(m.month_start,'YYYY-MM') AS month,
                          COALESCE(t.income,0)::numeric(18,2) AS income,
-                         COALESCE(t.expense,0)::numeric(18,2) AS expense
-                       FROM months m LEFT JOIN totals t USING(month_start)
+                         (COALESCE(t.expense,0)+COALESCE(b.biofloc_expense,0))::numeric(18,2) AS expense,
+                         COALESCE(b.biofloc_expense,0)::numeric(18,2) AS biofloc_expense,
+                         COALESCE(b.source_costs_complete,TRUE) AS biofloc_source_complete
+                       FROM months m
+                       LEFT JOIN totals t USING(month_start)
+                       LEFT JOIN biofloc_totals b USING(month_start)
                        ORDER BY m.month_start""",
-                    (month_start, month_start, identity["business_id"], month_start, month_start),
+                    (month_start, month_start, identity["business_id"], month_start, month_start,
+                     identity["business_id"], month_start, month_start),
                 )
                 periods = cursor.fetchall()
     except psycopg.Error:
@@ -3625,7 +3684,13 @@ def simple_finance_trend(
         )
         raise HTTPException(status_code=503, detail="No fue posible calcular el historial financiero")
     return {"periods": [
-        {"month": row["month"], "income": str(row["income"]), "expense": str(row["expense"])}
+        {
+            "month": row["month"],
+            "income": str(row["income"]),
+            "expense": str(row["expense"]),
+            "biofloc_expense": str(row.get("biofloc_expense", Decimal("0.00"))),
+            "biofloc_source_complete": bool(row.get("biofloc_source_complete", True)),
+        }
         for row in periods
     ]}
 
@@ -3885,6 +3950,265 @@ def _calculate_inventory_valuation(
     }
 
 
+
+@app.get("/api/v1/finance/dashboard", tags=["reports"])
+def simple_finance_dashboard(
+    month: str,
+    identity: dict[str, str] = Depends(current_identity),
+) -> dict[str, Any]:
+    """Return one reconciled dashboard payload with current and historical cash separated."""
+    try:
+        period_start = date.fromisoformat(f"{month}-01")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="El mes debe tener formato AAAA-MM") from exc
+    if not 2000 <= period_start.year <= 2200:
+        raise HTTPException(status_code=422, detail="El año del periodo no es válido")
+
+    today = datetime.now(ZoneInfo("America/Bogota")).date()
+    period_month_end = date(
+        period_start.year,
+        period_start.month,
+        calendar.monthrange(period_start.year, period_start.month)[1],
+    )
+    period_cutoff = min(period_month_end, today)
+    period_summary_result = simple_finance_summary(
+        month=month, as_of=period_cutoff, identity=identity
+    )
+    current_summary_result = simple_finance_summary(as_of=today, identity=identity)
+    cycle_data = cycle_financial_summary(
+        year=period_start.year, month=period_start.month, as_of=period_cutoff, identity=identity
+    )
+    current_cycle_data = (
+        cycle_data
+        if (period_start.year, period_start.month) == (today.year, today.month)
+        else cycle_financial_summary(
+            year=today.year, month=today.month, as_of=today, identity=identity
+        )
+    )
+
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """SELECT payload FROM integration_source_records
+                       WHERE business_id=%s AND source_system='BIOFLOC_ERP'
+                         AND source_entity='inventory_stock' AND source_deleted_at IS NULL""",
+                    (identity["business_id"],),
+                )
+                inventory_stock_rows = [row["payload"] for row in cursor.fetchall()]
+                cursor.execute(
+                    """SELECT payload FROM integration_source_records
+                       WHERE business_id=%s AND source_system='BIOFLOC_ERP'
+                         AND source_entity='inventory_movement_types' AND source_deleted_at IS NULL""",
+                    (identity["business_id"],),
+                )
+                inventory_type_rows = [row["payload"] for row in cursor.fetchall()]
+                cursor.execute(
+                    """SELECT payload FROM integration_source_records
+                       WHERE business_id=%s AND source_system='BIOFLOC_ERP'
+                         AND source_entity='inventory_movements' AND source_deleted_at IS NULL""",
+                    (identity["business_id"],),
+                )
+                inventory_movement_rows = [row["payload"] for row in cursor.fetchall()]
+                cursor.execute(
+                    """SELECT l.id,l.principal_amount,l.annual_interest_rate,l.start_date,
+                              l.installments_count,l.grace_period_months,l.grace_interest_pending,
+                              l.outstanding_balance,l.status,
+                              COALESCE(ARRAY_AGG(DISTINCT p.installment_number)
+                                FILTER (WHERE p.installment_number IS NOT NULL),ARRAY[]::integer[]) AS paid_installments
+                       FROM simple_loans l
+                       LEFT JOIN simple_loan_payments p ON p.loan_id=l.id
+                         AND p.payment_date<=%s
+                         AND (p.reversal_cash_movement_id IS NULL OR NOT EXISTS (
+                           SELECT 1 FROM simple_cash_movements rev
+                           WHERE rev.id=p.reversal_cash_movement_id AND rev.movement_date<=%s
+                         ))
+                       WHERE l.business_id=%s AND l.start_date<=%s
+                       GROUP BY l.id""",
+                    (today, today, identity["business_id"], today),
+                )
+                loan_rows = cursor.fetchall()
+    except psycopg.Error as exc:
+        logger.exception(
+            "simple_finance_dashboard database failure business_id=%s month=%s",
+            identity.get("business_id"), month,
+        )
+        raise HTTPException(status_code=503, detail="No fue posible calcular el resumen financiero") from exc
+
+    inventory = _calculate_inventory_valuation(
+        inventory_stock_rows, inventory_type_rows, inventory_movement_rows, today
+    )
+    current_summary = current_summary_result["summary"]
+    period_summary = period_summary_result["summary"]
+    current_cash_balances = current_summary_result["cash_balances"]
+    period_cash_balances = period_summary_result["cash_balances"]
+    current_cash = sum(
+        (_statement_money(row["balance"]) for row in current_cash_balances),
+        Decimal("0.00"),
+    )
+    period_cash = sum(
+        (_statement_money(row["balance"]) for row in period_cash_balances),
+        Decimal("0.00"),
+    )
+    receivable = _statement_money(current_summary.get("receivable"))
+    payable = _statement_money(current_summary.get("payable"))
+    inventory_value = (
+        _statement_money(inventory["value"]) if inventory["complete"] else None
+    )
+
+    outstanding_loans = Decimal("0.00")
+    current_loan_principal = Decimal("0.00")
+    next_twelve_months = add_calendar_months(today, 12)
+    for loan in loan_rows:
+        if str(loan.get("status") or "").upper() != "ACTIVE":
+            continue
+        outstanding_loans += _statement_money(loan.get("outstanding_balance"))
+        schedule = build_loan_schedule(
+            loan, {int(number) for number in (loan.get("paid_installments") or [])}
+        )
+        current_loan_principal += sum(
+            (
+                _statement_money(item["principal_amount"])
+                for item in schedule
+                if date.fromisoformat(item["due_date"]) <= next_twelve_months
+            ),
+            Decimal("0.00"),
+        )
+    outstanding_loans = outstanding_loans.quantize(Decimal("0.01"))
+    current_loan_principal = min(
+        current_loan_principal, outstanding_loans
+    ).quantize(Decimal("0.01"))
+
+    known_current_assets = (
+        current_cash + receivable + (inventory_value or Decimal("0.00"))
+    ).quantize(Decimal("0.01"))
+    total_debt = (payable + outstanding_loans).quantize(Decimal("0.01"))
+    # Match the known-working-capital definition used by financial statements:
+    # identified current assets less accounts payable. Loan capital due within
+    # twelve months is exposed separately because the reports do not yet classify
+    # every loan component into current/non-current liabilities.
+    current_liabilities = payable
+    working_capital = (
+        (known_current_assets - current_liabilities).quantize(Decimal("0.01"))
+        if inventory_value is not None else None
+    )
+
+    cycle_rows = cycle_data.get("cycles", [])
+    current_cycle_rows = current_cycle_data.get("cycles", [])
+    active_cycles = []
+    started_cycles = []
+    accumulated_production_cost = Decimal("0.00")
+    accumulated_direct_cost = Decimal("0.00")
+    accumulated_shared_cost = Decimal("0.00")
+    accumulated_complete = _statement_money(
+        current_cycle_data.get("unassigned_production_cost")
+    ) == Decimal("0.00")
+    for cycle in cycle_rows:
+        lot = cycle.get("lot") or {}
+        if lot.get("fecha_siembra") and str(lot["fecha_siembra"])[:10] <= period_cutoff.isoformat():
+            started_cycles.append(cycle)
+    for cycle in current_cycle_rows:
+        lot = cycle.get("lot") or {}
+        state_name = str((lot.get("estado") or {}).get("nombre") or "").upper()
+        if state_name == "ACTIVO":
+            active_cycles.append({
+                "cycle_external_id": cycle.get("source_id") or lot.get("codigo"),
+                "code": lot.get("codigo") or cycle.get("cycle_external_id") or "Ciclo",
+                "tank_external_id": lot.get("estanque_id"),
+                "sowing_date": lot.get("fecha_siembra"),
+                "estimated_harvest_date": lot.get("fecha_estimada_cosecha"),
+                "state": state_name,
+            })
+            accumulated = cycle.get("accumulated") or {}
+            accumulated_direct_cost += _statement_money(accumulated.get("production_cost"))
+            accumulated_shared_cost += _statement_money(accumulated.get("allocated_shared_expenses"))
+            accumulated_production_cost += (
+                _statement_money(accumulated.get("production_cost"))
+                + _statement_money(accumulated.get("allocated_shared_expenses"))
+            )
+            if accumulated.get("result_complete") is not True:
+                accumulated_complete = False
+
+    monthly_biofloc_cost = Decimal("0.00")
+    monthly_costs_complete = (
+        _statement_money(cycle_data.get("unassigned_production_cost_month"))
+        == Decimal("0.00")
+    )
+    for cycle in started_cycles:
+        monthly = cycle.get("monthly") or {}
+        reason = str(cycle.get("biofloc_costs_reason") or "")
+        if cycle.get("biofloc_cost_detail_valid") is True and reason not in {
+            "AQUACONTA_MANUAL_PRODUCTION_COST_REVIEW",
+            "AQUACONTA_UNASSIGNED_PRODUCTION_COST_REVIEW",
+        }:
+            monthly_biofloc_cost += _statement_money(cycle.get("biofloc_cost_to_month"))
+        if monthly.get("result_complete") is not True:
+            monthly_costs_complete = False
+    monthly_biofloc_cost = monthly_biofloc_cost.quantize(Decimal("0.01"))
+    monthly_total_expenses = (
+        _statement_money(period_summary.get("expenses_recognized"))
+        + monthly_biofloc_cost
+    ).quantize(Decimal("0.01"))
+    monthly_income = _statement_money(period_summary.get("income_recognized"))
+    monthly_result = (
+        (monthly_income - monthly_total_expenses).quantize(Decimal("0.01"))
+        if monthly_costs_complete else None
+    )
+
+    return {
+        "period": {
+            "month": month,
+            "cutoff": period_cutoff.isoformat(),
+            "is_closed": period_cutoff == period_month_end,
+        },
+        "current_as_of": today.isoformat(),
+        "period_summary": {
+            **{key: str(value) if isinstance(value, Decimal) else value
+               for key, value in period_summary.items()},
+            "monthly_biofloc_production_cost": str(monthly_biofloc_cost),
+            "monthly_total_expenses": str(monthly_total_expenses) if monthly_costs_complete else None,
+            "monthly_operating_result": str(monthly_result) if monthly_result is not None else None,
+            "monthly_costs_complete": monthly_costs_complete,
+        },
+        "current_cash_balances": current_cash_balances,
+        "period_cash_balances": period_cash_balances,
+        "cash": {
+            "current_available": str(current_cash),
+            "current_as_of": today.isoformat(),
+            "period_closing": str(period_cash),
+            "period_as_of": period_cutoff.isoformat(),
+        },
+        "assets": {
+            "cash_and_banks": str(current_cash),
+            "accounts_receivable": str(receivable),
+            "inventory_value": str(inventory_value) if inventory_value is not None else None,
+            "inventory_valuation_complete": bool(inventory["complete"]),
+            "known_current_assets": str(known_current_assets) if inventory_value is not None else None,
+        },
+        "liabilities": {
+            "accounts_payable": str(payable),
+            "outstanding_loans": str(outstanding_loans),
+            "total_debt": str(total_debt),
+            "current_loan_principal_due_12_months": str(current_loan_principal),
+            "current_liabilities": str(current_liabilities),
+        },
+        "working_capital": str(working_capital) if working_capital is not None else None,
+        "cycles": {
+            "active_count": len(active_cycles),
+            "active": active_cycles,
+        },
+        "production": {
+            "active_cycles_accumulated_cost": str(accumulated_production_cost.quantize(Decimal("0.01"))),
+            "active_cycles_accumulated_direct_cost": str(accumulated_direct_cost.quantize(Decimal("0.01"))),
+            "active_cycles_accumulated_shared_cost": str(accumulated_shared_cost.quantize(Decimal("0.01"))),
+            "accumulated_costs_complete": accumulated_complete,
+            "monthly_biofloc_cost": str(monthly_biofloc_cost),
+            "monthly_costs_complete": monthly_costs_complete,
+            "unassigned_production_costs": current_cycle_data.get("unassigned_production_costs", []),
+        },
+    }
+
+
 def _build_income_statement(
     category_rows: list[dict[str, Any]],
     biofloc_cost: Decimal,
@@ -3936,6 +4260,7 @@ def _build_income_statement(
 @app.get("/api/v1/finance/statements",tags=["reports"])
 def simple_financial_statements(
     month: str,
+    as_of: date | None = None,
     identity: dict[str,str] = Depends(current_identity),
 ) -> dict[str,Any]:
     try:
@@ -3944,14 +4269,15 @@ def simple_financial_statements(
         raise HTTPException(status_code=422,detail="El mes debe tener formato AAAA-MM") from exc
     if not 2000<=period_start.year<=2200:
         raise HTTPException(status_code=422,detail="El año del periodo no es válido")
-    period_end=date(period_start.year,period_start.month,calendar.monthrange(period_start.year,period_start.month)[1])
+    month_end=date(period_start.year,period_start.month,calendar.monthrange(period_start.year,period_start.month)[1])
+    period_end=min(month_end,as_of) if as_of is not None else month_end
     previous_day=date.fromordinal(period_start.toordinal()-1)
 
     # Reuse the same production and financial calculations already used by the
     # monthly screens. The statement endpoint does not introduce a second ledger.
     current=simple_finance_summary(month=month,as_of=period_end,identity=identity)
     previous=simple_finance_summary(as_of=previous_day,identity=identity)
-    cycle_data=cycle_financial_summary(year=period_start.year,month=period_start.month,identity=identity)
+    cycle_data=cycle_financial_summary(year=period_start.year,month=period_start.month,as_of=period_end,identity=identity)
 
     purchase_match=_biofloc_purchase_match_sql("t","c")
     try:
