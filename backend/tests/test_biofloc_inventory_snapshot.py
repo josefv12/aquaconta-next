@@ -194,6 +194,7 @@ def test_biofloc_purchase_snapshot_is_refreshed_with_inventory_sync():
     assert 'get_collection("/api/v1/compras/")' in source
     assert 'get_collection("/api/v1/tipos-movimiento-inventario/")' in source
     assert 'get_collection("/api/v1/movimientos-inventario/")' in source
+    assert "_calculate_inventory_valuation" in source
     assert '("purchases",purchases)' in source
     assert '("inventory_movements",inventory_movements)' in source
     assert 'if entity in {"inventory_movement_types","inventory_movements"} and not inventory_movement_snapshot_complete:' in source
