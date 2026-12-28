@@ -184,3 +184,14 @@ def test_biofloc_inventory_snapshot_uses_product_id_as_stable_reference():
     from app.main import _biofloc_source_record_id
 
     assert _biofloc_source_record_id("inventory_stock", {"producto_id": 19}) == 19
+
+
+def test_biofloc_purchase_snapshot_is_refreshed_with_inventory_sync():
+    import inspect
+    from app.main import _sync_biofloc_impl, _biofloc_source_record_id
+
+    source = inspect.getsource(_sync_biofloc_impl)
+    assert 'get_collection("/api/v1/compras/")' in source
+    assert '("purchases",purchases)' in source
+    assert "'purchases'" in source
+    assert _biofloc_source_record_id("purchases", {"id": 77, "total": "150000"}) == 77
