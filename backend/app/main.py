@@ -3628,6 +3628,19 @@ def simple_finance_trend(
                            AND ((detail->>'fecha')::timestamptz AT TIME ZONE 'America/Bogota')::date
                              < date_trunc('month', %s::date) + interval '1 month'
                            AND ((detail->>'fecha')::timestamptz AT TIME ZONE 'America/Bogota')::date <= CURRENT_DATE
+                           AND NOT EXISTS (
+                             SELECT 1
+                             FROM financial_transactions manual
+                             JOIN financial_categories manual_category ON manual_category.id=manual.category_id
+                             WHERE manual.business_id=r.business_id
+                               AND manual.cycle_external_id=r.payload->'lote'->>'codigo'
+                               AND manual.transaction_type='EXPENSE'
+                               AND manual_category.name IN ('Alimento','Alevinos','Insumos de biofloc')
+                               AND date_trunc('month',manual.transaction_date)::date =
+                                 date_trunc('month', ((detail->>'fecha')::timestamptz AT TIME ZONE 'America/Bogota'))::date
+                               AND manual.transaction_date<=CURRENT_DATE
+                               AND (manual.status<>'CANCELLED' OR manual.cancelled_at::date>CURRENT_DATE)
+                           )
                          GROUP BY 1
                        )
                        SELECT to_char(m.month_start,'YYYY-MM') AS month,
@@ -3976,7 +3989,6 @@ def simple_finance_dashboard(
                               COALESCE(ARRAY_AGG(DISTINCT p.installment_number)
                                 FILTER (WHERE p.installment_number IS NOT NULL),ARRAY[]::integer[]) AS paid_installments
                        FROM simple_loans l
-                       LEFT JOIN simple_cash_movements reversal ON FALSE
                        LEFT JOIN simple_loan_payments p ON p.loan_id=l.id
                          AND p.payment_date<=%s
                          AND (p.reversal_cash_movement_id IS NULL OR NOT EXISTS (
@@ -4053,6 +4065,8 @@ def simple_finance_dashboard(
     active_cycles = []
     started_cycles = []
     accumulated_production_cost = Decimal("0.00")
+    accumulated_direct_cost = Decimal("0.00")
+    accumulated_shared_cost = Decimal("0.00")
     accumulated_complete = _statement_money(
         cycle_data.get("unassigned_production_cost")
     ) == Decimal("0.00")
@@ -4071,7 +4085,12 @@ def simple_finance_dashboard(
                 "state": state_name,
             })
             accumulated = cycle.get("accumulated") or {}
-            accumulated_production_cost += _statement_money(accumulated.get("production_cost"))
+            accumulated_direct_cost += _statement_money(accumulated.get("production_cost"))
+            accumulated_shared_cost += _statement_money(accumulated.get("allocated_shared_expenses"))
+            accumulated_production_cost += (
+                _statement_money(accumulated.get("production_cost"))
+                + _statement_money(accumulated.get("allocated_shared_expenses"))
+            )
             if accumulated.get("result_complete") is not True:
                 accumulated_complete = False
 
@@ -4140,6 +4159,8 @@ def simple_finance_dashboard(
         },
         "production": {
             "active_cycles_accumulated_cost": str(accumulated_production_cost.quantize(Decimal("0.01"))),
+            "active_cycles_accumulated_direct_cost": str(accumulated_direct_cost.quantize(Decimal("0.01"))),
+            "active_cycles_accumulated_shared_cost": str(accumulated_shared_cost.quantize(Decimal("0.01"))),
             "accumulated_costs_complete": accumulated_complete,
             "monthly_biofloc_cost": str(monthly_biofloc_cost),
             "monthly_costs_complete": monthly_costs_complete,
