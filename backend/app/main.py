@@ -4055,7 +4055,11 @@ def simple_finance_dashboard(
         current_cash + receivable + (inventory_value or Decimal("0.00"))
     ).quantize(Decimal("0.01"))
     total_debt = (payable + outstanding_loans).quantize(Decimal("0.01"))
-    current_liabilities = (payable + current_loan_principal).quantize(Decimal("0.01"))
+    # Match the known-working-capital definition used by financial statements:
+    # identified current assets less accounts payable. Loan capital due within
+    # twelve months is exposed separately because the reports do not yet classify
+    # every loan component into current/non-current liabilities.
+    current_liabilities = payable
     working_capital = (
         (known_current_assets - current_liabilities).quantize(Decimal("0.01"))
         if inventory_value is not None else None
@@ -4101,7 +4105,12 @@ def simple_finance_dashboard(
     )
     for cycle in started_cycles:
         monthly = cycle.get("monthly") or {}
-        monthly_biofloc_cost += _statement_money(cycle.get("biofloc_cost_to_month"))
+        reason = str(cycle.get("biofloc_costs_reason") or "")
+        if cycle.get("biofloc_cost_detail_valid") is True and reason not in {
+            "AQUACONTA_MANUAL_PRODUCTION_COST_REVIEW",
+            "AQUACONTA_UNASSIGNED_PRODUCTION_COST_REVIEW",
+        }:
+            monthly_biofloc_cost += _statement_money(cycle.get("biofloc_cost_to_month"))
         if monthly.get("result_complete") is not True:
             monthly_costs_complete = False
     monthly_biofloc_cost = monthly_biofloc_cost.quantize(Decimal("0.01"))
