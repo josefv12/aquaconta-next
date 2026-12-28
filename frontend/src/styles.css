@@ -604,3 +604,47 @@ h1,h2,p{margin-top:0}h1{font:700 27px Manrope,sans-serif;letter-spacing:-.8px;ma
 .report-expense-fill.financial{background:#8f85d6}
 @media(max-width:850px){.report-charts-grid{grid-template-columns:1fr}}
 @media(max-width:760px){.report-period-control{align-items:stretch;flex-direction:column;width:100%}.report-period-control select,.report-period-control input{width:100%}.report-chart-panel{padding:14px}.report-history-bars{grid-auto-columns:minmax(43px,1fr)}}
+
+/* Estados financieros: presentación tipo reporte ejecutivo. */
+.financial-statements-panel{padding:22px 24px 25px;border:1px solid #2b4033;background:linear-gradient(155deg,#101e16 0%,#0d1912 72%);box-shadow:0 14px 38px rgba(0,0,0,.12)}
+.financial-statements-panel>.panel-heading{align-items:center;padding:0 0 18px;margin:0 0 20px;border-bottom:1px solid #293d30}
+.financial-statements-panel>.panel-heading h2{font-size:16px;letter-spacing:-.25px;color:#e2eee5}
+.financial-statements-panel>.panel-heading p{margin-top:5px;color:#829789;font-size:10px}
+.financial-statements-panel>.panel-heading>.period-label{padding:6px 10px;border:1px solid #304638;border-radius:6px;background:#14251a;color:#9db7a3;font-size:9px;letter-spacing:.08em}
+.statement-section-heading{margin:25px 0 12px;padding:0 0 10px;border-bottom:1px solid #2b4033}
+.statement-section-heading h3{display:flex;align-items:center;gap:9px;color:#e2eee5;font-size:13px;font-weight:750;letter-spacing:.01em}
+.statement-section-heading h3:before{content:"";display:block;width:3px;height:16px;border-radius:3px;background:#65a77a}
+.statement-section-heading .posted-tag,.statement-section-heading .nature-tag{font-size:9px;letter-spacing:.02em}
+.statement-table{width:100%;min-width:0;margin:0;border-collapse:separate;border-spacing:0;table-layout:fixed}
+.statement-table tbody tr{background:transparent;transition:background .15s ease}
+.statement-table tbody tr:hover{background:rgba(89,139,101,.055)}
+.statement-table td{padding:11px 14px;border-bottom:1px solid rgba(58,81,65,.48);color:#b6c7ba;font-size:11px;line-height:1.45}
+.statement-table td:first-child{width:70%;color:#aebfb2}
+.statement-table td:last-child{text-align:right;color:#dce9df;font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
+.statement-table tr:last-child td{border-bottom:0}
+.statement-table .statement-group-row td{padding:13px 14px 7px;border-bottom:0;color:#7eaa89;font-size:9px;font-weight:800;letter-spacing:.11em;text-transform:uppercase}
+.statement-table .statement-group-row td:last-child{color:transparent}
+.statement-table .statement-subtotal-row td{background:rgba(44,76,52,.16);color:#d3e3d6;font-weight:700;border-top:1px solid rgba(73,111,80,.18)}
+.statement-table .statement-subtotal-row td:last-child{color:#dcefe0}
+.statement-table .statement-grand-total td{padding-top:15px;padding-bottom:15px;background:linear-gradient(90deg,rgba(52,101,65,.22),rgba(52,101,65,.08));border-top:1px solid #3a6546;border-bottom:1px solid #3a6546;color:#e4f3e7;font-size:12px;font-weight:800}
+.statement-table .statement-grand-total td:first-child{border-left:3px solid #6fb383}
+.statement-table .statement-grand-total td:last-child{color:#a9dfb5;font-size:13px}
+.income-statement-table tr:first-child td:last-child{color:#9ed4aa}
+.balance-sheet-table .statement-group-row:first-child td{padding-top:7px}
+.cash-flow-table .statement-subtotal-row td{background:rgba(42,91,65,.2)}
+.cash-flow-table .statement-grand-total td:last-child{color:#a9dfb5}
+.financial-statements-panel .voucher-table-wrap{margin-top:0;overflow:visible}
+.financial-statements-panel .template-footnote{margin:10px 2px 15px;color:#819789;font-size:9px;line-height:1.65}
+.financial-statements-panel .statement-section-heading+.voucher-table-wrap{margin-top:0}
+.financial-statements-panel .statement-indicators-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:12px}
+.financial-statements-panel .statement-indicators-grid article{padding:17px 16px;border:1px solid #2d4535;border-radius:9px;background:linear-gradient(145deg,#14251a,#101c15);gap:8px}
+.financial-statements-panel .statement-indicators-grid article span{font-size:9px;color:#91a797}
+.financial-statements-panel .statement-indicators-grid article strong{font-size:18px;color:#dcebe0;font-variant-numeric:tabular-nums}
+.financial-statements-panel .statement-indicators-grid article p{font-size:9px;line-height:1.5;color:#809486}
+@media(max-width:760px){
+ .financial-statements-panel{padding:16px 12px}
+ .financial-statements-panel>.panel-heading{align-items:flex-start}
+ .statement-table td{padding:10px 8px;font-size:10px}
+ .statement-table td:first-child{width:62%}
+ .financial-statements-panel .statement-indicators-grid{grid-template-columns:1fr}
+}
