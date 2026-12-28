@@ -864,7 +864,7 @@ function SimpleReportsPage({token}:{token:string}){
           <tr><td><strong>Resultado neto</strong></td><td><strong>{cop(statements.income_statement?.net_profit)}</strong></td></tr>
         </tbody></table></div>
         {!statements.income_statement?.costs_complete&&<p className="template-footnote">El resultado no se presenta como definitivo: {statements.income_statement?.incomplete_reason??"faltan costos productivos conciliados."}</p>}
-        <div className="report-section-heading"><h3>Balance de situación financiera</h3><span className={statements.balance_sheet?.inventory_valuation_complete?"posted-tag":"nature-tag"}>{statements.balance_sheet?.inventory_valuation_complete?"Inventario conciliado":"Información parcial"}</span></div>
+        <div className="report-section-heading"><h3>Balance de situación financiera</h3><span className="nature-tag">{statements.balance_sheet?.inventory_valuation_complete?"Balance parcial · inventario conciliado":"Balance parcial · inventario pendiente"}</span></div>
         <div className="voucher-table-wrap"><table className="template-table voucher-table"><tbody>
           <tr><td>Efectivo y bancos</td><td>{cop(statements.balance_sheet?.cash_and_banks)}</td></tr>
           <tr><td>Cuentas por cobrar</td><td>{cop(statements.balance_sheet?.accounts_receivable)}</td></tr>
@@ -880,7 +880,7 @@ function SimpleReportsPage({token}:{token:string}){
           <tr><td>Diferencia por conciliar</td><td>{cop(statements.balance_sheet?.balance_difference)}</td></tr>
           <tr><td>Productos con existencias sin valoración</td><td>{statements.balance_sheet?.products_with_stock_without_financial_valuation??0}</td></tr>
         </tbody></table></div>
-        <p className="template-footnote">Este balance todavía no se considera completo. {statements.balance_sheet?.missing_components?.join(" ")}</p>
+        <p className="template-footnote">Este balance todavía no se considera completo. {statements.balance_sheet?.missing_components?.join(" ")}</p><p className="template-footnote">{statements.balance_sheet?.note}</p>
         <div className="report-section-heading"><h3>Flujo de efectivo</h3><span className={statements.cash_flow?.reconciled?"posted-tag":"nature-tag"}>{statements.cash_flow?.reconciled?"Conciliado":"Revisar conciliación"}</span></div>
         <div className="voucher-table-wrap"><table className="template-table voucher-table"><tbody>
           <tr><td>Saldo inicial de caja y bancos</td><td>{cop(statements.cash_flow?.opening_cash_and_banks)}</td></tr>
