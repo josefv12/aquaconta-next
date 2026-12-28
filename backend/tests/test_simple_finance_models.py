@@ -1146,6 +1146,7 @@ def test_finance_trend_uses_one_query_and_returns_twelve_months(monkeypatch):
     assert result["periods"][-1] == {
         "month": "2026-12",
         "income": "30000",
+        "owner_contributions": "0.00",
         "expense": "151945",
         "biofloc_expense": "0.00",
         "biofloc_source_complete": True,
