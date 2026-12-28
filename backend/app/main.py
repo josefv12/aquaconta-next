@@ -1516,6 +1516,12 @@ def _biofloc_source_record_id(entity: str, payload: dict[str, Any]) -> Any:
     return None
 
 
+def _biofloc_finances_from_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """Read finance flags from current and legacy Biofloc cost snapshot shapes."""
+    cost_detail = snapshot.get("cost_detail") or {}
+    return cost_detail.get("finanzas") or snapshot.get("finanzas") or {}
+
+
 def _biofloc_source_costs_complete(finances: dict[str, Any]) -> bool:
     """Respect an explicit incomplete-cost status reported by Biofloc."""
     return finances.get("costos_completos") is not False
@@ -2183,9 +2189,7 @@ def cycle_financial_summary(
         direct_cost=cost_snapshots.get(row["source_external_id"],{})
         projected=None
         cost_detail=direct_cost.get("cost_detail") or {}
-        # Biofloc exposes finance completeness inside the dedicated cost ledger.
-        # Keep the top-level fallback for older synchronized snapshots.
-        biofloc_finances=cost_detail.get("finanzas") or direct_cost.get("finanzas") or {}
+        biofloc_finances=_biofloc_finances_from_snapshot(direct_cost)
         detail_rows=cost_detail.get("detalle") or []
         reconciliation_rows=cost_detail.get("conciliacion_biofloc") or []
         try:
