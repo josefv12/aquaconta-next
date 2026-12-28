@@ -648,3 +648,56 @@ h1,h2,p{margin-top:0}h1{font:700 27px Manrope,sans-serif;letter-spacing:-.8px;ma
  .statement-table td:first-child{width:62%}
  .financial-statements-panel .statement-indicators-grid{grid-template-columns:1fr}
 }
+
+/* Lectura didáctica y semántica de los estados financieros. */
+.financial-statements-panel{background:radial-gradient(ellipse at 4% 0%,rgba(51,105,68,.12),transparent 34%),linear-gradient(155deg,#112017 0%,#0d1912 76%);border-color:#304738}
+.financial-statements-panel>.panel-heading h2{display:flex;align-items:center;gap:9px;font-size:16px;color:#e8f2e9}
+.financial-statements-panel>.panel-heading h2:before{content:"";width:25px;height:25px;display:inline-block;border-radius:8px;background:#1b3826;border:1px solid #315b3c;box-shadow:inset 0 0 0 5px rgba(93,159,110,.08)}
+.financial-statements-panel>.panel-heading p{font-size:10px;line-height:1.55;max-width:620px}
+.statement-section-heading{align-items:center;gap:12px;margin-top:29px;padding:0 2px 12px;border-bottom:1px solid #2c4434}
+.statement-section-heading>div{min-width:0}
+.statement-section-heading h3{font-size:13px;letter-spacing:.005em}
+.statement-section-heading h3:before{width:4px;height:19px;background:linear-gradient(#7bc38b,#43875a)}
+.statement-section-hint{margin:5px 0 0 13px;color:#849b8a;font-size:9px;line-height:1.5}
+.statement-table tbody tr{position:relative}
+.statement-table td{padding:12px 15px;font-size:10px;line-height:1.5}
+.statement-table td:first-child{color:#b8c9bc}
+.statement-table td:first-child small{display:block;margin-top:2px;color:#789080;font-size:8px;font-weight:500}
+.statement-table td:last-child{font-size:11px;font-weight:700;letter-spacing:.005em}
+.statement-table .statement-positive-row td:last-child{color:#82d49a}
+.statement-table .statement-positive-row td:first-child{color:#c0d8c5}
+.statement-table .statement-negative-row td:last-child{color:#e58b84}
+.statement-table .statement-negative-row td:first-child{color:#d2b8b4}
+.statement-table .statement-positive-row:hover{background:rgba(63,145,86,.075)}
+.statement-table .statement-negative-row:hover{background:rgba(179,79,72,.075)}
+.statement-table .statement-subtotal-row td{padding-top:13px;padding-bottom:13px}
+.statement-table .statement-subtotal-row.statement-positive-row td:last-child{color:#91dda4}
+.statement-table .statement-subtotal-row.statement-negative-row td:last-child{color:#ed958d}
+.statement-table .statement-grand-total td{padding-top:16px;padding-bottom:16px}
+.statement-table .statement-grand-total.statement-negative-row{background:linear-gradient(90deg,rgba(133,53,49,.19),rgba(133,53,49,.055))}
+.statement-table .statement-grand-total.statement-negative-row td{border-color:#68413d}
+.statement-table .statement-grand-total.statement-negative-row td:first-child{border-left-color:#d47c75}
+.statement-table .statement-grand-total.statement-negative-row td:last-child{color:#f09a91}
+.statement-table .statement-grand-total.statement-positive-row{background:linear-gradient(90deg,rgba(48,119,68,.2),rgba(48,119,68,.055))}
+.statement-table .statement-grand-total.statement-positive-row td{border-color:#3a6546}
+.statement-table .statement-grand-total.statement-positive-row td:first-child{border-left-color:#76c58a}
+.statement-table .statement-grand-total.statement-positive-row td:last-child{color:#a4e2b2}
+.statement-table .statement-group-row td{padding-top:17px;padding-bottom:7px;color:#8fb99a;font-size:9px;letter-spacing:.12em}
+.statement-table .statement-group-row:nth-of-type(2) td{color:#d18d86}
+.statement-table .statement-group-row:nth-of-type(3) td{color:#a8a0d8}
+.statement-indicators-grid article{position:relative;overflow:hidden}
+.statement-indicators-grid article:before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:3px;border-radius:0 3px 3px 0;background:#5eae76}
+.statement-indicators-grid article.statement-indicator-negative:before{background:#cf7770}
+.statement-indicators-grid article.statement-indicator-positive strong{color:#8bd49d}
+.statement-indicators-grid article.statement-indicator-negative strong{color:#e58b84}
+.statement-indicators-grid article strong{font-size:19px;letter-spacing:-.4px}
+.statement-indicators-grid article p{line-height:1.6}
+.financial-statements-panel .template-footnote{padding:9px 11px;margin:11px 0 17px;border-left:2px solid #3e6548;border-radius:0 6px 6px 0;background:rgba(35,67,44,.16);color:#91a696;font-size:9px;line-height:1.65}
+.financial-statements-panel .statement-section-heading .posted-tag{color:#9de0ad;background:#173523;border-color:#315e3d}
+.financial-statements-panel .statement-section-heading .nature-tag{color:#e1bd83;background:#382d1b;border-color:#5b482a}
+@media(max-width:760px){
+ .statement-section-heading{align-items:flex-start}
+ .statement-section-hint{max-width:270px}
+ .statement-table td{padding:10px 8px}
+ .statement-table td:last-child{font-size:10px}
+}
