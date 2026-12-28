@@ -3632,7 +3632,12 @@ def simple_finance_trend(
                        ), biofloc_totals AS (
                          SELECT date_trunc('month', ((detail->>'fecha')::timestamptz AT TIME ZONE 'America/Bogota'))::date AS month_start,
                            COALESCE(SUM((detail->>'costo_total')::numeric),0)::numeric(18,2) AS biofloc_expense,
-                           BOOL_AND(COALESCE((r.payload->'finanzas'->>'costos_completos')::boolean,TRUE)) AS source_costs_complete
+                           BOOL_AND(COALESCE((
+                             COALESCE(
+                               r.payload->'cost_detail'->'finanzas'->>'costos_completos',
+                               r.payload->'finanzas'->>'costos_completos'
+                             )
+                           )::boolean,TRUE)) AS source_costs_complete
                          FROM integration_source_records r
                          CROSS JOIN LATERAL jsonb_array_elements(
                            COALESCE(r.payload->'cost_detail'->'detalle','[]'::jsonb)
