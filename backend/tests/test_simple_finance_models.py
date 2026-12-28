@@ -1507,3 +1507,25 @@ def test_financial_statements_and_dashboard_share_the_same_reporting_cutoff():
     assert "as_of=period_end" in statement_source
     assert "as_of=period_cutoff" in dashboard_source
     assert "current_summary_result = simple_finance_summary(as_of=today" in dashboard_source
+
+
+def test_operating_revenue_counts_only_fish_sales_across_financial_views():
+    import inspect
+    from app.main import (
+        simple_finance_summary,
+        cycle_financial_summary,
+        simple_financial_statements,
+        _build_income_statement,
+    )
+
+    summary_source = inspect.getsource(simple_finance_summary)
+    cycle_source = inspect.getsource(cycle_financial_summary)
+    statements_source = inspect.getsource(simple_financial_statements)
+    income_builder_source = inspect.getsource(_build_income_statement)
+
+    assert "c.name='Venta de pescado'" in summary_source
+    assert "c.name='Venta de pescado'" in cycle_source
+    assert "c.name='Venta de pescado'" in statements_source
+    assert 'name=="Venta de pescado"' in income_builder_source
+    assert "c.name<>'Aportes del propietario'" not in summary_source
+    assert "c.name<>'Aportes del propietario'" not in cycle_source
