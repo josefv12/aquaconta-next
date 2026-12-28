@@ -91,3 +91,13 @@ def test_biofloc_finance_flags_keep_legacy_top_level_fallback():
     assert _biofloc_finances_from_snapshot(snapshot) == {
         "costos_completos": False
     }
+
+
+def test_cycle_financial_projections_are_not_exposed_by_the_api():
+    from app.main import app
+
+    projection_routes = [
+        route for route in app.routes
+        if getattr(route, "path", None) == "/api/v1/cycles/{cycle_external_id}/projection"
+    ]
+    assert projection_routes == []
