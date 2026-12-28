@@ -43,7 +43,7 @@ def test_single_business_membership_is_selected_automatically():
     assert select_business_membership([membership]) is membership
 
 
-def test_multiple_business_memberships_require_explicit_selection():
+def test_multiple_business_memberships_are_rejected_for_single_company_installation():
     memberships = [
         {"business_id": "business-a", "business_name": "Empresa A", "role": "OWNER"},
         {"business_id": "business-b", "business_name": "Empresa B", "role": "ADMIN"},
@@ -51,12 +51,4 @@ def test_multiple_business_memberships_require_explicit_selection():
     with pytest.raises(HTTPException) as error:
         select_business_membership(memberships)
     assert error.value.status_code == 409
-    assert error.value.detail["code"] == "BUSINESS_SELECTION_REQUIRED"
-    assert [item["id"] for item in error.value.detail["businesses"]] == ["business-a", "business-b"]
-
-
-def test_business_selection_rejects_membership_from_another_tenant():
-    memberships = [{"business_id": "business-a", "business_name": "Empresa A", "role": "OWNER"}]
-    with pytest.raises(HTTPException) as error:
-        select_business_membership(memberships, "business-b")
-    assert error.value.status_code == 403
+    assert "una sola empresa" in error.value.detail.lower()
