@@ -632,7 +632,7 @@ def financial_documents_aging(
                       JOIN financial_categories c ON c.id=t.category_id
                       WHERE t.business_id=%s
                         AND t.transaction_type IN ('INCOME','EXPENSE')
-                        AND (t.transaction_type<>'INCOME' OR c.name='Venta de pescado')
+                        AND (t.transaction_type<>'INCOME' OR c.name IN ('Venta de pescado','Venta de tilapia'))
                         AND t.transaction_date<=%s
                         AND (t.status<>'CANCELLED' OR t.cancelled_at::date>%s)
                     )
@@ -1778,14 +1778,14 @@ def cycle_financial_summary(
                 cursor.execute(
                     f"""
                     SELECT t.cycle_external_id,date_trunc('month',t.transaction_date)::date AS period_month,
-                           SUM(CASE WHEN t.transaction_type='INCOME' AND c.name='Venta de pescado' THEN t.amount ELSE 0 END)::numeric(18,2) AS income,
+                           SUM(CASE WHEN t.transaction_type='INCOME' AND c.name IN ('Venta de pescado','Venta de tilapia') THEN t.amount ELSE 0 END)::numeric(18,2) AS income,
                            SUM(CASE WHEN t.transaction_type='EXPENSE' AND c.name IN
                              ('Alimento','Alevinos','Insumos de biofloc','Energía','Mano de obra','Sanidad y manejo')
                              THEN t.amount ELSE 0 END)::numeric(18,2) AS production_cost,
                            SUM(CASE WHEN t.transaction_type='EXPENSE' AND c.name NOT IN
                              ('Alimento','Alevinos','Insumos de biofloc','Energía','Mano de obra','Sanidad y manejo')
                              THEN t.amount ELSE 0 END)::numeric(18,2) AS operating_expenses,
-                           (SUM(CASE WHEN t.transaction_type='INCOME' AND c.name='Venta de pescado' THEN t.amount ELSE 0 END)
+                           (SUM(CASE WHEN t.transaction_type='INCOME' AND c.name IN ('Venta de pescado','Venta de tilapia') THEN t.amount ELSE 0 END)
                             -SUM(CASE WHEN t.transaction_type='EXPENSE' THEN t.amount ELSE 0 END))::numeric(18,2) AS operating_result,
                            COALESCE(ARRAY_AGG(DISTINCT c.name) FILTER (WHERE t.transaction_type='EXPENSE' AND c.name IN
                              ('Alimento','Alevinos','Insumos de biofloc','Energía','Mano de obra','Sanidad y manejo','Mantenimiento','Transporte','Administración','Otros gastos')),ARRAY[]::text[]) AS production_cost_categories
@@ -1965,7 +1965,7 @@ def cycle_financial_summary(
                         AND m.movement_type=t.transaction_type AND m.movement_date<=%s
                     ) payments ON TRUE
                     WHERE t.business_id=%s AND t.cycle_external_id IS NOT NULL
-                      AND (t.transaction_type<>'INCOME' OR c.name='Venta de pescado')
+                      AND (t.transaction_type<>'INCOME' OR c.name IN ('Venta de pescado','Venta de tilapia'))
                       AND (t.status<>'CANCELLED' OR t.cancelled_at::date>%s)
                       AND t.transaction_date<=%s
                     GROUP BY t.cycle_external_id,t.transaction_type
@@ -3637,7 +3637,7 @@ def simple_finance_trend(
                        ), totals AS (
                          SELECT date_trunc('month', t.transaction_date)::date AS month_start,
                            COALESCE(SUM(CASE
-                             WHEN t.transaction_type='INCOME' AND c.name='Venta de pescado'
+                             WHEN t.transaction_type='INCOME' AND c.name IN ('Venta de pescado','Venta de tilapia')
                              THEN t.amount ELSE 0 END),0)::numeric(18,2) AS income,
                            COALESCE(SUM(CASE
                              WHEN t.transaction_type='INCOME' AND c.name='Aportes del propietario'
@@ -3740,7 +3740,7 @@ def simple_finance_summary(
             with connection.cursor() as cursor:
                 cursor.execute(
                     f"""SELECT
-                         COALESCE(SUM(CASE WHEN transaction_type='INCOME' AND c.name='Venta de pescado' THEN amount ELSE 0 END),0) AS income_recognized,
+                         COALESCE(SUM(CASE WHEN transaction_type='INCOME' AND c.name IN ('Venta de pescado','Venta de tilapia') THEN amount ELSE 0 END),0) AS income_recognized,
                          COALESCE(SUM(CASE WHEN transaction_type='EXPENSE' AND NOT ({purchase_match}) THEN amount ELSE 0 END),0) AS expenses_recognized,
                          COALESCE(SUM(CASE WHEN transaction_type='INCOME' AND c.name<>'Aportes del propietario' THEN
                            amount-CASE WHEN %s::date IS NULL THEN paid_amount ELSE COALESCE((
@@ -4283,7 +4283,7 @@ def _build_income_statement(
         amount=_statement_money(row.get("amount"))
         name=str(row.get("name") or "")
         category_type=str(row.get("category_type") or "")
-        if category_type=="INCOME" and name=="Venta de pescado":
+        if category_type=="INCOME" and name in {"Venta de pescado","Venta de tilapia"}:
             income+=amount
         elif category_type=="EXPENSE":
             if name in production_names:
@@ -4385,7 +4385,7 @@ def simple_financial_statements(
                         WHERE c.category_type='INCOME' AND c.name='Aportes del propietario'
                       ),0)::numeric(18,2) AS owner_contributions,
                       COALESCE(SUM(t.amount) FILTER (
-                        WHERE c.category_type='INCOME' AND c.name='Venta de pescado'
+                        WHERE c.category_type='INCOME' AND c.name IN ('Venta de pescado','Venta de tilapia')
                       ),0)::numeric(18,2) AS recognized_income,
                       COALESCE(SUM(t.amount) FILTER (
                         WHERE c.category_type='EXPENSE' AND NOT ({purchase_match})
