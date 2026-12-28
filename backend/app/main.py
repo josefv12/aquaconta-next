@@ -4023,15 +4023,31 @@ def simple_financial_statements(
                 opening_row=cursor.fetchone()
                 cursor.execute(
                     """
-                    SELECT COUNT(*)::integer AS products_with_stock
-                    FROM integration_source_records
+                    SELECT payload FROM integration_source_records
                     WHERE business_id=%s AND source_system='BIOFLOC_ERP'
                       AND source_entity='inventory_stock' AND source_deleted_at IS NULL
-                      AND COALESCE((payload->>'stock_actual')::numeric,0)>0
                     """,
                     (identity["business_id"],),
                 )
-                inventory_row=cursor.fetchone()
+                inventory_stock_rows=[row["payload"] for row in cursor.fetchall()]
+                cursor.execute(
+                    """
+                    SELECT payload FROM integration_source_records
+                    WHERE business_id=%s AND source_system='BIOFLOC_ERP'
+                      AND source_entity='inventory_movement_types' AND source_deleted_at IS NULL
+                    """,
+                    (identity["business_id"],),
+                )
+                inventory_movement_type_rows=[row["payload"] for row in cursor.fetchall()]
+                cursor.execute(
+                    """
+                    SELECT payload FROM integration_source_records
+                    WHERE business_id=%s AND source_system='BIOFLOC_ERP'
+                      AND source_entity='inventory_movements' AND source_deleted_at IS NULL
+                    """,
+                    (identity["business_id"],),
+                )
+                inventory_movement_rows=[row["payload"] for row in cursor.fetchall()]
                 cursor.execute(
                     """
                     SELECT
@@ -4092,7 +4108,11 @@ def simple_financial_statements(
     receivable=_statement_money(current_summary.get("receivable"))
     payable=_statement_money(current_summary.get("payable"))
     loan_debt=_statement_money(loan_row["outstanding_debt"])
-    known_current_assets=(closing_cash+receivable).quantize(Decimal("0.01"))
+    inventory_valuation=_calculate_inventory_valuation(
+        inventory_stock_rows,inventory_movement_type_rows,inventory_movement_rows,period_end
+    )
+    inventory_value=_statement_money(inventory_valuation["value"]) if inventory_valuation["complete"] else Decimal("0.00")
+    known_current_assets=(closing_cash+receivable+inventory_value).quantize(Decimal("0.01"))
     known_liabilities=(payable+loan_debt).quantize(Decimal("0.01"))
     opening_balances=_statement_money(opening_row["opening_balances"])
     owner_contributions_total=_statement_money(balance_totals["owner_contributions"])
@@ -4117,7 +4137,7 @@ def simple_financial_statements(
     balance_difference=(
         known_current_assets-known_liabilities-registered_equity
     ).quantize(Decimal("0.01")) if registered_equity is not None else None
-    products_with_stock=int(inventory_row["products_with_stock"] or 0)
+    products_with_stock=int(inventory_valuation["products_with_stock"])
     current_liabilities=payable
     working_capital=(known_current_assets-current_liabilities).quantize(Decimal("0.01"))
     current_ratio=(known_current_assets/current_liabilities).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP) if current_liabilities>0 else None
@@ -4153,6 +4173,9 @@ def simple_financial_statements(
             "as_of":period_end.isoformat(),
             "cash_and_banks":str(closing_cash),
             "accounts_receivable":str(receivable),
+            "inventory_value":str(inventory_value) if inventory_valuation["complete"] else None,
+            "inventory_valuation_complete":inventory_valuation["complete"],
+            "inventory_movement_count":inventory_valuation["movement_count"],
             "known_current_assets":str(known_current_assets),
             "accounts_payable":str(payable),
             "outstanding_loans":str(loan_debt),
@@ -4162,15 +4185,16 @@ def simple_financial_statements(
             "retained_earnings":str(retained_earnings) if retained_earnings is not None else None,
             "registered_equity":str(registered_equity) if registered_equity is not None else None,
             "balance_difference":str(balance_difference) if balance_difference is not None else None,
-            "products_with_stock_without_financial_valuation":products_with_stock,
+            "products_with_stock":products_with_stock,
+            "products_with_stock_without_financial_valuation":int(inventory_valuation["products_without_valuation"]),
             "status":"INCOMPLETE",
             "missing_components":[
-                *(["Inventario valorizado: "+str(products_with_stock)+" productos tienen existencias en Biofloc, pero el espejo actual no recibe su costo valorizado."] if products_with_stock>0 else []),
+                *(["Inventario: no se pudo conciliar la valoración a partir del historial de movimientos de Biofloc."] if not inventory_valuation["complete"] else []),
                 "Activos fijos y otros activos no están registrados en el modelo financiero actual.",
                 "La porción corriente y no corriente de los préstamos aún no está separada.",
                 *(["El patrimonio y los resultados acumulados no pueden cerrarse mientras falten costos productivos históricos conciliados."] if retained_earnings is None else []),
             ],
-            "note":"El patrimonio registrado se calcula con saldos iniciales, aportes del propietario y resultados acumulados conciliados. La diferencia mostrada no se fuerza a cero ni se presenta como un saldo contable ficticio.",
+            "note":"El inventario se valora con entradas y salidas históricas de Biofloc y solo se incorpora cuando las cantidades concilian con el stock actual y todos los movimientos tienen costo. El patrimonio registrado se calcula con saldos iniciales, aportes del propietario y resultados acumulados conciliados. La diferencia no se fuerza a cero.",
         },
         "cash_flow":{
             "opening_cash_and_banks":str(previous_cash),
