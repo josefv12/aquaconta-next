@@ -869,7 +869,7 @@ function SimpleReportsPage({token}:{token:string}){
           <tr><td>Gastos operativos</td><td>{cop(statements.income_statement?.operating_expenses)}</td></tr>
           <tr><td>Resultado operativo</td><td>{cop(statements.income_statement?.operating_profit)}</td></tr>
           <tr><td>Gastos financieros</td><td>{cop(statements.income_statement?.financial_expenses)}</td></tr>
-          <tr><td>**Resultado neto**</td><td>**{cop(statements.income_statement?.net_profit)}**</td></tr>
+          <tr><td><strong>Resultado neto</strong></td><td><strong>{cop(statements.income_statement?.net_profit)}</strong></td></tr>
         </tbody></table></div>
         {!statements.income_statement?.costs_complete&&<p className="template-footnote">El resultado no se presenta como definitivo: {statements.income_statement?.incomplete_reason??"faltan costos productivos conciliados."}</p>}
         <div className="report-section-heading"><h3>Balance de situación financiera</h3><span className="nature-tag">Información parcial</span></div>
