@@ -1043,7 +1043,7 @@ function App() {
     if (!token) { setMonthlyTrend([]); return; }
     setMonthlyTrend([]);
     let cancelled = false;
-    const endMonth = reportMonthSelection === "all" ? currentMonthLimit : `${reportYear}-${String(reportMonth).padStart(2,"0")}`;
+    const endMonth = reportMonthSelection === "all" ? "all" : `${reportYear}-${String(reportMonth).padStart(2,"0")}`;
     fetch(`${import.meta.env.VITE_API_URL}/api/v1/finance/trend?end_month=${endMonth}`, {
       headers: { Authorization: `Bearer ${token}` },
     })
@@ -1056,7 +1056,7 @@ function App() {
           const [year, month] = period.month.split("-").map(Number);
           const monthDate = new Date(Date.UTC(year, month - 1, 1));
           return {
-            label: new Intl.DateTimeFormat("es-CO", { month: "short", timeZone: "UTC" }).format(monthDate),
+            label: reportMonthSelection === "all" ? new Intl.DateTimeFormat("es-CO", { month: "short", year: "2-digit", timeZone: "UTC" }).format(monthDate) : new Intl.DateTimeFormat("es-CO", { month: "short", timeZone: "UTC" }).format(monthDate),
             income: Number(period.income),
             expense: Number(period.expense),
             biofloc: Number(period.biofloc_expense ?? 0),
@@ -1067,7 +1067,7 @@ function App() {
       })
       .catch(() => { if (!cancelled) setMonthlyTrend([]); });
     return () => { cancelled = true; };
-  }, [token, reportYear, reportMonth]);
+  }, [token, reportMonthSelection]);
 
   if (!session) return <AuthPage onAuthenticated={handleAuthenticated} />;
 
@@ -1169,8 +1169,8 @@ function App() {
           <div className="lower-grid">
             <section className="panel chart-panel">
               <div className="panel-heading"><div><h2>Registro financiero mensual</h2><p>Ingresos y egresos · AquaConta + costos directos Biofloc</p></div><span className="muted-select">{reportMonthSelection==="all"?"Historial disponible":"Últimos 12 meses"}</span></div>
-              <div className="monthly-trend" aria-label="Ingresos y egresos de los últimos doce meses">
-                {monthlyTrend.length===0 ? <div className="empty-chart"><div className="chart-art"><BarChart3 size={27}/></div><strong>Sin historial mensual disponible</strong><p>El gráfico aparecerá cuando la API pueda consultar los periodos financieros.</p></div> : <>
+              <div className="monthly-trend" aria-label={reportMonthSelection==="all"?"Ingresos y egresos de todo el historial":"Ingresos y egresos de los últimos doce meses"}>
+                {monthlyTrend.length===0 ? <div className="empty-chart"><div className="chart-art"><BarChart3 size={27}/></div><strong>Sin historial mensual disponible</strong><p>El gráfico aparecerá cuando la API pueda consultar los periodos financieros del rango seleccionado.</p></div> : <>
                   <div className="trend-legend"><span><i className="trend-income"/>Ingresos</span><span><i className="trend-expense"/>Egresos</span></div>
                   <div className="trend-bars">{monthlyTrend.map((item,index)=>{
                     const maximum=Math.max(1,...monthlyTrend.flatMap(row=>[row.income,row.expense]));
