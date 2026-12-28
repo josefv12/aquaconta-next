@@ -267,3 +267,18 @@ def test_inventory_movement_incompleteness_marks_biofloc_sync_partial():
     assert status == "PARTIAL"
     assert warning
     assert "valoración de existencias queda pendiente" in warning
+
+
+def test_inventory_valuation_preserves_subunit_stock_precision():
+    from datetime import date
+    from app.main import _calculate_inventory_valuation
+
+    result = _calculate_inventory_valuation(
+        [{"producto_id": 8, "stock_actual": "0.005"}],
+        [{"id": 1, "afecta_stock": 1}],
+        [{"id": 1, "producto_id": 8, "tipo_movimiento_id": 1, "cantidad": "0.005", "costo_total": "1.00", "fecha_hora": "2026-12-01T10:00:00Z"}],
+        date(2026, 12, 31),
+    )
+
+    assert result["complete"] is True
+    assert result["value"] == "1.00"
