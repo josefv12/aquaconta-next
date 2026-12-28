@@ -1590,7 +1590,10 @@ def _sync_biofloc_impl(identity: dict[str, str]) -> dict[str, Any]:
                 pass
         raise HTTPException(status_code=502,detail="Biofloc synchronization failed; inspect the integration history") from exc
 
-    sync_status,sync_warning=_biofloc_sync_status(cycle_costs_snapshot_complete)
+    sync_status,sync_warning=_biofloc_sync_status(
+        cycle_costs_snapshot_complete,
+        inventory_movement_snapshot_complete,
+    )
     return {
         "status":sync_status,
         "warning":sync_warning,
