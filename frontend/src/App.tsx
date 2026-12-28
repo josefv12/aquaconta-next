@@ -835,6 +835,7 @@ function SimpleBudgetsPage({token}:{token:string}){
 }
 function SimpleReportsPage({token}:{token:string}){
   const [month,setMonth]=useState(todayInBogota().slice(0,7));
+  const [trend,setTrend]=useState<{month:string;income:string;expense:string;biofloc_expense:string;owner_contributions:string;biofloc_source_complete:boolean}[]>([]);
   const [data,setData]=useState<{income_recognized:string;expenses_recognized:string;receivable:string;payable:string;shared_expenses?:string;cash_collections?:string;cash_owner_contributions?:string;cash_financing_inflows?:string;cash_disbursements?:string;net_cash_flow?:string}|null>(null);
   const [dashboardSnapshot,setDashboardSnapshot]=useState<any>(null);
   const [statements,setStatements]=useState<any>(null);
@@ -844,45 +845,48 @@ function SimpleReportsPage({token}:{token:string}){
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState("");
   const cop=(v:string|number|null|undefined)=>v==null?"Pendiente":new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:0}).format(Number(v));
-  const [year,monthNumber]=month.split("-").map(Number);
+  const today=todayInBogota();
+  const reportMonth=month==="all"?today.slice(0,7):month;
+  const [year,monthNumber]=reportMonth.split("-").map(Number);
   const monthEndDay=new Date(Date.UTC(year,monthNumber,0)).getUTCDate();
   const monthEnd=String(year)+"-"+String(monthNumber).padStart(2,"0")+"-"+String(monthEndDay).padStart(2,"0");
-  const today=todayInBogota();
-  const asOfDate=month===today.slice(0,7)?today:monthEnd;
+  const asOfDate=reportMonth===today.slice(0,7)?today:monthEnd;
+  const periodLabel=month==="all"?"Todo el historial":new Intl.DateTimeFormat("es-CO",{month:"long",year:"numeric",timeZone:"UTC"}).format(new Date(Date.UTC(year,monthNumber-1,1)));
   useEffect(()=>{
     let cancelled=false;
     async function load(){
-      setLoading(true);setError("");setData(null);setDashboardSnapshot(null);setStatements(null);setCash([]);setCycles([]);setUnassignedCosts([]);
+      setLoading(true);setError("");setData(null);setDashboardSnapshot(null);setStatements(null);setCash([]);setCycles([]);setUnassignedCosts([]);setTrend([]);
       try{
         const headers={Authorization:"Bearer "+token};
-        const [dashboardResponse,cycleResponse,statementsResponse]=await Promise.all([
+        const [dashboardResponse,cycleResponse,statementsResponse,trendResponse]=await Promise.all([
           fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/dashboard?month="+month,{headers}),
           fetch(import.meta.env.VITE_API_URL+"/api/v1/cycles/financial-summary?year="+year+"&month="+monthNumber+"&as_of="+asOfDate,{headers}),
-          fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/statements?month="+month+"&as_of="+asOfDate,{headers})
+          fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/statements?month="+month+"&as_of="+asOfDate,{headers}),
+          fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/trend?end_month=all",{headers})
         ]);
         if(!dashboardResponse.ok)throw new Error("No fue posible cargar el resumen financiero unificado.");
         if(!cycleResponse.ok)throw new Error("No fue posible cargar los resultados por ciclo.");
         if(!statementsResponse.ok)throw new Error("No fue posible cargar los estados financieros.");
-        const [dashboard,cycleData,statementData]=await Promise.all([dashboardResponse.json(),cycleResponse.json(),statementsResponse.json()]);
-        if(!cancelled){setDashboardSnapshot(dashboard);setData(dashboard.period_summary??{});setCash(dashboard.period_cash_balances??[]);setCycles(cycleData.cycles??[]);setUnassignedCosts(cycleData.unassigned_production_costs??[]);setStatements(statementData);}
+        const [dashboard,cycleData,statementData,trendData]=await Promise.all([dashboardResponse.json(),cycleResponse.json(),statementsResponse.json(),trendResponse.ok?trendResponse.json():Promise.resolve({periods:[]})]);
+        if(!cancelled){setDashboardSnapshot(dashboard);setData(dashboard.period_summary??{});setCash(dashboard.period_cash_balances??[]);setCycles(cycleData.cycles??[]);setUnassignedCosts(cycleData.unassigned_production_costs??[]);setStatements(statementData);setTrend(trendData.periods??[]);}
       }catch(reason){if(!cancelled)setError(reason instanceof Error?reason.message:"Error de conexión.");}
       finally{if(!cancelled)setLoading(false);}
     }
     void load();
     return ()=>{cancelled=true;};
-  },[token,month,year,monthNumber]);
+  },[token,month,year,monthNumber,asOfDate]);
   const income=Number(data?.income_recognized||0),financialExpense=Number(data?.expenses_recognized||0);
   const bioflocCostsComplete=Boolean(data)&&dashboardSnapshot?.period_summary?.monthly_costs_complete===true;
   const bioflocProductionCost=Number(dashboardSnapshot?.period_summary?.monthly_biofloc_production_cost??0);
   const expense=financialExpense+bioflocProductionCost;
   const balance=cash.reduce((sum,item)=>sum+Number(item.balance),0);
   return <section className="vouchers-page">
-    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> ANÁLISIS</div><h1>Informes financieros</h1><p className="subtitle">Resultados reales mensuales, acumulados e históricos de la operación piscícola.</p></div><label>Mes de corte <input type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label></div>
+    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> ANÁLISIS</div><h1>Informes financieros</h1><p className="subtitle">Resultados reales mensuales, acumulados e históricos de la operación piscícola.</p></div><label className="report-period-control">Periodo de consulta <select value={month==="all"?"all":"month"} onChange={e=>setMonth(e.target.value==="all"?"all":today.slice(0,7))}><option value="month">Elegir mes</option><option value="all">Todo el historial</option></select>{month!=="all"&&<input type="month" value={month} onChange={e=>setMonth(e.target.value)}/>}</label></div>
     {error&&<div className="inline-error">{error}</div>}
     {loading?<div className="table-empty">Calculando informes con los movimientos registrados…</div>:<>
-      <div className="report-section-heading"><h2>Resumen de la empresa · {month}</h2><span className="period-label">VALORES REALES</span></div>
+      <div className="report-section-heading"><h2>Resumen de la empresa · {periodLabel}</h2><span className="period-label">VALORES REALES</span></div>
       <div className="metrics-grid">
-        {[{label:"Ingresos reconocidos",value:income},{label:"Costos y gastos",value:bioflocCostsComplete?expense:null},{label:"Costo directo de producción Biofloc",value:bioflocCostsComplete?bioflocProductionCost:null},{label:"Gastos compartidos distribuidos",value:Number(data?.shared_expenses||0)},{label:"Resultado operativo del periodo",value:bioflocCostsComplete?income-expense:null},{label:"Por cobrar",value:Number(data?.receivable||0)},{label:"Por pagar",value:Number(data?.payable||0)},{label:"Saldo de caja al cierre",value:balance},{label:"Disponible actual",value:dashboardSnapshot?.cash?.current_available==null?null:Number(dashboardSnapshot.cash.current_available)},{label:"Recaudos del mes",value:Number(data?.cash_collections||0)},{label:"Aportes del propietario",value:Number(data?.cash_owner_contributions||0)},{label:"Desembolsos de préstamos",value:Number(data?.cash_financing_inflows||0)},{label:"Pagos del mes",value:Number(data?.cash_disbursements||0)},{label:"Flujo neto de caja",value:Number(data?.net_cash_flow||0)},{label:"Capital de trabajo conocido",value:statements?.indicators?.working_capital??null}].map(item=><article className="metric-card" key={item.label}><div className="metric-top"><span>{item.label}</span></div><strong className="metric-value">{cop(item.value)}</strong><p>{month}</p></article>)}
+        {[{label:"Ingresos reconocidos",value:income},{label:"Costos y gastos",value:bioflocCostsComplete?expense:null},{label:"Costo directo de producción Biofloc",value:bioflocCostsComplete?bioflocProductionCost:null},{label:"Gastos compartidos distribuidos",value:Number(data?.shared_expenses||0)},{label:"Resultado operativo del periodo",value:bioflocCostsComplete?income-expense:null},{label:"Por cobrar",value:Number(data?.receivable||0)},{label:"Por pagar",value:Number(data?.payable||0)},{label:"Saldo de caja al cierre",value:balance},{label:"Disponible actual",value:dashboardSnapshot?.cash?.current_available==null?null:Number(dashboardSnapshot.cash.current_available)},{label:"Recaudos del mes",value:Number(data?.cash_collections||0)},{label:"Aportes del propietario",value:Number(data?.cash_owner_contributions||0)},{label:"Desembolsos de préstamos",value:Number(data?.cash_financing_inflows||0)},{label:"Pagos del mes",value:Number(data?.cash_disbursements||0)},{label:"Flujo neto de caja",value:Number(data?.net_cash_flow||0)},{label:"Capital de trabajo conocido",value:statements?.indicators?.working_capital??null}].map(item=><article className="metric-card" key={item.label}><div className="metric-top"><span>{item.label}</span></div><strong className="metric-value">{cop(item.value)}</strong><p>{periodLabel}</p></article>)}
       </div>
       <div className="notice"><div className="notice-icon"><CircleHelp size={18}/></div><div><strong>Cómo leer estos valores</strong><p>Costos y gastos combina los gastos reconocidos en AquaConta con los costos directos consumidos en Biofloc, siempre que la conciliación productiva esté completa. Si faltan costos o asignaciones, el total y el resultado se muestran como Pendiente. Los gastos compartidos distribuidos son un desglose de gastos ya reconocidos y no se suman nuevamente. El saldo de caja al cierre corresponde al corte del mes seleccionado; el disponible actual es el saldo de caja y bancos a la fecha de hoy. Ninguno de los dos es el resultado contable. Los recaudos, pagos y flujo neto reflejan movimientos efectivos de caja del mes, incluidas las reversiones registradas; no se confunden con ingresos y gastos reconocidos por devengo. Los pagos de préstamos incluyen capital e intereses en la salida de caja, pero solo los intereses se reconocen como gasto; el abono a capital reduce la deuda. El capital de trabajo conocido usa los activos corrientes identificados (incluido inventario cuando está conciliado) menos las cuentas por pagar. No incorpora activos fijos ni clasifica aún la porción corriente de préstamos.</p></div></div>
       {unassignedCosts.length>0&&<section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Gastos productivos sin asignar</h2><p>Estos movimientos no tienen ciclo ni distribución compartida confirmada; por eso bloquean el acumulado.</p></div><span className="period-label">{cop(unassignedCosts.reduce((sum,item)=>sum+Number(item.amount),0))}</span></div><div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Fecha</th><th>Categoría</th><th>Descripción</th><th>Tercero</th><th>Valor</th><th>Estado</th></tr></thead><tbody>{unassignedCosts.map(item=><tr key={item.id}><td>{item.transaction_date}</td><td>{item.category_name}</td><td>{item.description}</td><td>{item.third_party_name??"—"}</td><td>{cop(item.amount)}</td><td>{item.status==="PAID"?"Pagado":item.status==="PARTIAL"?"Parcial":"Pendiente"}</td></tr>)}</tbody></table></div><p className="template-footnote">Clasifica cada gasto asociándolo a un ciclo o marcándolo como compartido y distribuyéndolo. No se modifica automáticamente.</p></section>}
@@ -937,7 +941,7 @@ function SimpleReportsPage({token}:{token:string}){
       </section>}
       <div className="report-section-heading"><h2>Resultados por ciclo productivo</h2><span className="period-label">{cycles.length} CICLOS</span></div>
       {cycles.length===0?<div className="table-empty"><strong>No hay ciclos sincronizados para consultar.</strong><p>Los informes por ciclo aparecerán cuando Biofloc tenga lotes disponibles y sincronizados.</p></div>:cycles.map((cycle:any)=><section className="panel vouchers-list-panel" key={cycle.cycle_external_id}>
-        <div className="panel-heading"><div><h2>{cycle.cycle_external_id}</h2><p>Perspectivas financieras al cierre de {month}</p></div><span className="period-label">CICLO PRODUCTIVO</span></div>
+        <div className="panel-heading"><div><h2>{cycle.cycle_external_id}</h2><p>Perspectivas financieras · {periodLabel}</p></div><span className="period-label">CICLO PRODUCTIVO</span></div>
         <div className="report-metric-grid">
           <article><span>Acumulado · resultado después de compartidos</span><strong>{cycle.accumulated?.result_complete===false?"Pendiente":cop(cycle.accumulated?.result_after_shared_allocations)}</strong><p>{cycle.accumulated?.result_complete===false?"Faltan costos productivos conciliados.":"Desde el inicio del ciclo hasta el mes seleccionado"}</p></article>
           <article><span>Mes · resultado después de compartidos</span><strong>{cycle.monthly?.result_complete===false?"Pendiente":cop(cycle.monthly?.result_after_shared_allocations)}</strong><p>{cycle.monthly?.result_complete===false?"Faltan costos productivos conciliados.":"Solo movimientos del mes seleccionado"}</p></article>
@@ -948,7 +952,7 @@ function SimpleReportsPage({token}:{token:string}){
         </tbody></table></div>
         <p className="template-footnote">Costo directo consumido de Biofloc: {cop(cycle.biofloc_direct_cost)}. Se incorpora al costo del ciclo únicamente cuando el detalle de consumo concilia con el total y no hay costos productivos manuales pendientes de revisar.</p>
       </section>)}
-      <p className="template-footnote">El acumulado incluye registros desde el inicio del ciclo hasta el mes seleccionado. El mensual contiene únicamente los movimientos del mes elegido. Los ciclos finalizados permanecen disponibles para consulta histórica.</p>
+      <p className="template-footnote">El acumulado incluye registros desde el inicio del ciclo hasta el corte consultado. El mensual contiene únicamente los movimientos del mes de corte. Los ciclos finalizados permanecen disponibles para consulta histórica.</p>
     </>}
   </section>;
 }
