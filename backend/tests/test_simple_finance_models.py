@@ -1168,14 +1168,12 @@ def test_simple_finance_get_endpoints_do_not_create_defaults():
     assert "INSERT INTO SIMPLE_CASH_ACCOUNTS" not in inspect.getsource(simple_finance_summary).upper()
 
 
-def test_new_business_provisions_simple_finance_defaults():
-    import inspect
-    from app.main import create_business
+def test_additional_business_creation_endpoint_is_not_exposed():
+    from app.main import app
 
-    source = inspect.getsource(create_business)
-    assert "INSERT INTO simple_cash_accounts" in source
-    assert "INSERT INTO financial_categories" in source
-    assert "tuple([business[\"id\"]]*13)" in source
+    paths = {getattr(route, "path", None) for route in app.routes}
+    assert "/api/v1/businesses" not in paths
+    assert "/api/v1/auth/switch-business" not in paths
 
 
 
