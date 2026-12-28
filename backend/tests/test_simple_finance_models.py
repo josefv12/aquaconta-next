@@ -1394,6 +1394,7 @@ def test_legacy_financial_endpoints_are_not_exposed_in_public_api_schema():
         "/api/v1/reports/cycles",
         "/api/v1/budgets",
         "/api/v1/loans",
+        "/api/v1/integrations/biofloc/expenses",
     ]
     for path in retired:
         assert path not in paths
