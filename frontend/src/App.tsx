@@ -614,6 +614,22 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
     {label:"Balance neto",value:cop(operatingMovements.reduce((sum,m)=>sum+cashEffect(m),0))},
     {label:"Movimientos realizados",value:String(cashMovements.length)}
   ];
+  const monthlyCashTrend = (() => {
+    const totals = new Map<string,{income:number;expense:number}>();
+    for (const movement of cashMovements) {
+      if (isTransferMovement(movement)) continue;
+      const key = String(movement.movement_date).slice(0,7);
+      if (!/^\\d{4}-\\d{2}$/.test(key)) continue;
+      const row = totals.get(key) ?? {income:0,expense:0};
+      const amount = Number(movement.amount || 0);
+      if (movement.movement_type === "INCOME") row.income += amount;
+      else row.expense += amount;
+      totals.set(key,row);
+    }
+    return [...totals.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([key,row])=>({
+      key,label:new Intl.DateTimeFormat("es-CO",{month:"short",year:"2-digit",timeZone:"UTC"}).format(new Date(key+"-01T12:00:00Z")),...row
+    }));
+  })();
   const activeSales=visibleTransactions.filter(t=>t.status!=="CANCELLED");
   const openAmount=visibleTransactions.reduce((sum,t)=>sum+Math.max(0,Number(t.pending_amount)),0);
   const originalAmount=visibleTransactions.reduce((sum,t)=>sum+Number(t.amount||0),0);
@@ -641,6 +657,9 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
     <div className="notice"><div className="notice-icon"><Wallet size={19}/></div><div><strong>{filter==="INCOME"?"Aquí se registran únicamente las cuentas pendientes de cobro.":filter==="EXPENSE"?"Aquí se registran únicamente las cuentas pendientes de pago.":"Aquí solo aparecen movimientos de dinero que ya entró o salió."}</strong><p>{filter?"Cuando se realice el cobro o pago, el movimiento aparecerá automáticamente en Movimientos y actualizará Caja o Banco.":"Las obligaciones pendientes se registran en Cuentas por cobrar o Cuentas por pagar, no aquí."}</p></div><span className="notice-tag">GESTIÓN SIMPLE</span></div>
     {error&&<div className="inline-error">{error}</div>}{notice&&<div className="notice"><div className="notice-icon"><Activity size={18}/></div><div><strong>{notice}</strong></div></div>}
     <div className="metrics-grid">{pageMoneyCards.map(card=><article className="metric-card" key={card.label}><div className="metric-top"><span>{card.label}</span></div><strong className="metric-value">{card.value}</strong><p>{month||"Todos los periodos"}</p></article>)}</div>
+    {!filter&&!salesOnly&&!openSharedExpense&&<section className="panel movement-chart-panel"><div className="panel-heading"><div><h2>Entradas y salidas mensuales</h2><p>Movimientos de dinero realizados · sin traslados entre caja y banco</p></div><span className="muted-select">{month?month:"Todo el historial"}</span></div>
+      {loading?<div className="empty-chart">Cargando movimientos…</div>:monthlyCashTrend.length===0?<div className="empty-chart"><strong>Sin movimientos para graficar</strong><p>Cuando registres entradas o salidas, aparecerán aquí por mes.</p></div>:<div className="monthly-trend"><div className="trend-legend"><span><i className="trend-income"/>Entradas</span><span><i className="trend-expense"/>Salidas</span></div><div className="trend-bars">{monthlyCashTrend.map(item=>{const maximum=Math.max(1,...monthlyCashTrend.flatMap(row=>[row.income,row.expense]));return <div className="trend-month" key={item.key} title={item.label+": entradas "+cop(item.income)+" · salidas "+cop(item.expense)}><div className="trend-columns"><span className="trend-bar income" style={{height:item.income>0?Math.max(2,item.income/maximum*100)+"%":"0%",display:item.income>0?"block":"none"}}/><span className="trend-bar expense" style={{height:item.expense>0?Math.max(2,item.expense/maximum*100)+"%":"0%",display:item.expense>0?"block":"none"}}/></div><small>{item.label}</small></div>;})}</div><p className="trend-caption">Incluye cobros, ventas cobradas, aportes del propietario y pagos realizados. Los traslados entre Caja y Banco no se consideran entradas ni salidas consolidadas.</p></div>}
+    </section>
     {filter&&aging&&<section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Antigüedad de cartera</h2><p>Clasificación por días de vencimiento · corte de hoy</p></div><span className="period-label">{filter==="INCOME"?"POR COBRAR":"POR PAGAR"}</span></div><div className="metrics-grid">{([{key:"NOT_OVERDUE",label:"Sin vencer"},{key:"1_30",label:"1–30 días"},{key:"31_60",label:"31–60 días"},{key:"61_90",label:"61–90 días"},{key:"OVER_90",label:"Más de 90 días"},{key:"WITHOUT_DUE_DATE",label:"Sin vencimiento"}] as const).map(item=><article className="metric-card" key={item.key}><div className="metric-top"><span>{item.label}</span></div><strong className="metric-value">{cop(aging[item.key]?.balance??"0")}</strong><p>{aging[item.key]?.document_count??0} documentos</p></article>)}</div><p className="template-footnote">La antigüedad usa la fecha de vencimiento registrada en cada documento. Los documentos sin vencimiento se muestran por separado y no se consideran vencidos.</p></section>}
     {showForm&&<section className="panel voucher-form-panel"><div className="panel-heading"><div><h2>{editing?"Corregir movimiento":salesOnly?"Registrar venta de pescado":filter==="INCOME"?"Nueva cuenta por cobrar":filter==="EXPENSE"?"Nueva cuenta por pagar":"Nuevo movimiento de dinero"}</h2><p>{editing?"Actualiza los datos. El cambio quedará registrado en el historial de auditoría.":!filter&&!salesOnly&&!openSharedExpense?"Este ingreso o gasto ya se realizó. Se registrará directamente en Caja o Banco.":"Registra una obligación pendiente; aparecerá en esta cartera hasta que se cobre o pague."}</p></div></div>
       <form onSubmit={save} className="voucher-form">
@@ -987,7 +1006,7 @@ function App() {
   }
 
   const [reportMonthSelection, setReportMonthSelection] = useState(todayInBogota().slice(0,7));
-  const [reportYear, reportMonth] = (reportMonthSelection === "all" ? todayInBogota().slice(0,7) : reportMonthSelection).split("-").map(Number);
+  const [reportYear, reportMonth] = reportMonthSelection.split("-").map(Number);
   const currentMonthLimit = todayInBogota().slice(0,7);
   const formatCOP = (value: string | number) => new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 2 }).format(Number(value || 0));
   const dashboardIncome = Number(dashboard?.income_recognized ?? 0);
@@ -1044,22 +1063,21 @@ function App() {
     if (!token) { setMonthlyTrend([]); return; }
     setMonthlyTrend([]);
     let cancelled = false;
-    const endMonth = reportMonthSelection === "all" ? "all" : `${reportYear}-${String(reportMonth).padStart(2,"0")}`;
+    const endMonth = currentMonthLimit;
     fetch(`${import.meta.env.VITE_API_URL}/api/v1/finance/trend?end_month=${endMonth}`, {
       headers: { Authorization: `Bearer ${token}` },
     })
       .then(async response => {
         if (!response.ok) throw new Error("No fue posible cargar el historial mensual.");
-        return response.json() as Promise<{periods:{month:string;income:string;owner_contributions?:string;expense:string;biofloc_expense?:string;biofloc_source_complete?:boolean}[]}>;
+        return response.json() as Promise<{periods:{month:string;income:string;expense:string;biofloc_expense?:string;biofloc_source_complete?:boolean}[]}>;
       })
       .then(data => {
         const rows = data.periods.map(period => {
           const [year, month] = period.month.split("-").map(Number);
           const monthDate = new Date(Date.UTC(year, month - 1, 1));
           return {
-            label: reportMonthSelection === "all" ? new Intl.DateTimeFormat("es-CO", { month: "short", year: "2-digit", timeZone: "UTC" }).format(monthDate) : new Intl.DateTimeFormat("es-CO", { month: "short", timeZone: "UTC" }).format(monthDate),
+            label: new Intl.DateTimeFormat("es-CO", { month: "short", timeZone: "UTC" }).format(monthDate),
             income: Number(period.income),
-            ownerContributions: Number(period.owner_contributions ?? 0),
             expense: Number(period.expense),
             biofloc: Number(period.biofloc_expense ?? 0),
             bioflocComplete: period.biofloc_source_complete !== false,
@@ -1069,7 +1087,7 @@ function App() {
       })
       .catch(() => { if (!cancelled) setMonthlyTrend([]); });
     return () => { cancelled = true; };
-  }, [token, reportMonthSelection]);
+  }, [token, currentMonthLimit]);
 
   if (!session) return <AuthPage onAuthenticated={handleAuthenticated} />;
 
@@ -1174,14 +1192,13 @@ function App() {
               <div className="panel-heading"><div><h2>Registro financiero mensual</h2><p>Ingresos operacionales y egresos · AquaConta + costos directos Biofloc</p></div><span className="muted-select">{reportMonthSelection==="all"?"Historial disponible":"Últimos 12 meses"}</span></div>
               <div className="monthly-trend" aria-label={reportMonthSelection==="all"?"Ingresos y egresos de todo el historial":"Ingresos y egresos de los últimos doce meses"}>
                 {monthlyTrend.length===0 ? <div className="empty-chart"><div className="chart-art"><BarChart3 size={27}/></div><strong>Sin historial mensual disponible</strong><p>El gráfico aparecerá cuando la API pueda consultar los periodos financieros del rango seleccionado.</p></div> : <>
-                  <div className="trend-legend"><span><i className="trend-income"/>Ingresos operacionales</span><span><i className="trend-owner"/>Aportes</span><span><i className="trend-expense"/>Egresos</span></div>
+                  <div className="trend-legend"><span><i className="trend-income"/>Ingresos</span><span><i className="trend-expense"/>Egresos</span></div>
                   <div className="trend-bars">{monthlyTrend.map((item,index)=>{
-                    const maximum=Math.max(1,...monthlyTrend.flatMap(row=>[row.income,row.ownerContributions,row.expense]));
+                    const maximum=Math.max(1,...monthlyTrend.flatMap(row=>[row.income,row.expense]));
                     const incomeHeight=item.income>0?Math.max(2,item.income/maximum*100):0;
                     const expenseHeight=item.expense>0?Math.max(2,item.expense/maximum*100):0;
-                    const ownerHeight=item.ownerContributions>0?Math.max(2,item.ownerContributions/maximum*100):0;
-                    return <div className="trend-month" key={index} title={`${item.label}: ingresos operacionales ${formatCOP(item.income)} · aportes ${formatCOP(item.ownerContributions)} · egresos totales ${formatCOP(item.expense)} · Biofloc ${formatCOP(item.biofloc)}${item.bioflocComplete ? "" : " · advertencia en origen Biofloc"}`}>
-                      <div className="trend-columns"><span className="trend-bar income" style={{height:`${incomeHeight}%`,display:item.income>0?"block":"none"}}/><span className="trend-bar owner" style={{height:`${ownerHeight}%`,display:item.ownerContributions>0?"block":"none"}}/><span className="trend-bar expense" style={{height:`${expenseHeight}%`,display:item.expense>0?"block":"none"}}/></div>
+                    return <div className="trend-month" key={index} title={`${item.label}: ingresos ${formatCOP(item.income)} · egresos totales ${formatCOP(item.expense)} · Biofloc ${formatCOP(item.biofloc)}${item.bioflocComplete ? "" : " · advertencia en origen Biofloc"}`}>
+                      <div className="trend-columns"><span className="trend-bar income" style={{height:`${incomeHeight}%`,display:item.income>0?"block":"none"}}/><span className="trend-bar expense" style={{height:`${expenseHeight}%`,display:item.expense>0?"block":"none"}}/></div>
                       <small>{item.label}</small>
                     </div>;
                   })}</div>
