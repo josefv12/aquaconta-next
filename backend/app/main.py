@@ -3603,7 +3603,7 @@ def simple_finance_trend(
         month_start = date.today().replace(day=1) if all_history else date.fromisoformat(f"{end_month or date.today().strftime('%Y-%m')}-01")
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="El mes debe tener formato AAAA-MM o usar all") from exc
-    window_start_sql = "date_trunc('month', %s::date)" if all_history else "{window_start_sql}"
+    window_start_sql = "date_trunc('month', %s::date)" if all_history else "date_trunc('month', %s::date) - interval '11 months'"
     try:
         with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
