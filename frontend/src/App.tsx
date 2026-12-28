@@ -1006,7 +1006,7 @@ function App() {
   }
 
   const [reportMonthSelection, setReportMonthSelection] = useState(todayInBogota().slice(0,7));
-  const [reportYear, reportMonth] = reportMonthSelection.split("-").map(Number);
+  const [reportYear, reportMonth] = (reportMonthSelection === "all" ? todayInBogota().slice(0,7) : reportMonthSelection).split("-").map(Number);
   const currentMonthLimit = todayInBogota().slice(0,7);
   const formatCOP = (value: string | number) => new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 2 }).format(Number(value || 0));
   const dashboardIncome = Number(dashboard?.income_recognized ?? 0);
@@ -1063,21 +1063,22 @@ function App() {
     if (!token) { setMonthlyTrend([]); return; }
     setMonthlyTrend([]);
     let cancelled = false;
-    const endMonth = currentMonthLimit;
+    const endMonth = reportMonthSelection === "all" ? "all" : `${reportYear}-${String(reportMonth).padStart(2,"0")}`;
     fetch(`${import.meta.env.VITE_API_URL}/api/v1/finance/trend?end_month=${endMonth}`, {
       headers: { Authorization: `Bearer ${token}` },
     })
       .then(async response => {
         if (!response.ok) throw new Error("No fue posible cargar el historial mensual.");
-        return response.json() as Promise<{periods:{month:string;income:string;expense:string;biofloc_expense?:string;biofloc_source_complete?:boolean}[]}>;
+        return response.json() as Promise<{periods:{month:string;income:string;owner_contributions?:string;expense:string;biofloc_expense?:string;biofloc_source_complete?:boolean}[]}>;
       })
       .then(data => {
         const rows = data.periods.map(period => {
           const [year, month] = period.month.split("-").map(Number);
           const monthDate = new Date(Date.UTC(year, month - 1, 1));
           return {
-            label: new Intl.DateTimeFormat("es-CO", { month: "short", timeZone: "UTC" }).format(monthDate),
+            label: reportMonthSelection === "all" ? new Intl.DateTimeFormat("es-CO", { month: "short", year: "2-digit", timeZone: "UTC" }).format(monthDate) : new Intl.DateTimeFormat("es-CO", { month: "short", timeZone: "UTC" }).format(monthDate),
             income: Number(period.income),
+            ownerContributions: Number(period.owner_contributions ?? 0),
             expense: Number(period.expense),
             biofloc: Number(period.biofloc_expense ?? 0),
             bioflocComplete: period.biofloc_source_complete !== false,
@@ -1087,7 +1088,7 @@ function App() {
       })
       .catch(() => { if (!cancelled) setMonthlyTrend([]); });
     return () => { cancelled = true; };
-  }, [token, currentMonthLimit]);
+  }, [token, reportMonthSelection]);
 
   if (!session) return <AuthPage onAuthenticated={handleAuthenticated} />;
 
@@ -1189,16 +1190,17 @@ function App() {
 
           <div className="lower-grid">
             <section className="panel chart-panel">
-              <div className="panel-heading"><div><h2>Registro financiero mensual</h2><p>Ingresos operacionales y egresos · AquaConta + costos directos Biofloc</p></div><span className="muted-select">Últimos 12 meses</span></div>
-              <div className="monthly-trend" aria-label="Ingresos y egresos de los últimos doce meses">
-                {monthlyTrend.length===0 ? <div className="empty-chart"><div className="chart-art"><BarChart3 size={27}/></div><strong>Sin historial mensual disponible</strong><p>El gráfico muestra los últimos doce meses de actividad financiera.</p></div> : <>
-                  <div className="trend-legend"><span><i className="trend-income"/>Ingresos</span><span><i className="trend-expense"/>Egresos</span></div>
+              <div className="panel-heading"><div><h2>Registro financiero mensual</h2><p>Ingresos operacionales y egresos · AquaConta + costos directos Biofloc</p></div><span className="muted-select">{reportMonthSelection==="all"?"Historial disponible":"Últimos 12 meses"}</span></div>
+              <div className="monthly-trend" aria-label={reportMonthSelection==="all"?"Ingresos y egresos de todo el historial":"Ingresos y egresos de los últimos doce meses"}>
+                {monthlyTrend.length===0 ? <div className="empty-chart"><div className="chart-art"><BarChart3 size={27}/></div><strong>Sin historial mensual disponible</strong><p>El gráfico aparecerá cuando la API pueda consultar los periodos financieros del rango seleccionado.</p></div> : <>
+                  <div className="trend-legend"><span><i className="trend-income"/>Ingresos operacionales</span><span><i className="trend-owner"/>Aportes</span><span><i className="trend-expense"/>Egresos</span></div>
                   <div className="trend-bars">{monthlyTrend.map((item,index)=>{
-                    const maximum=Math.max(1,...monthlyTrend.flatMap(row=>[row.income,row.expense]));
+                    const maximum=Math.max(1,...monthlyTrend.flatMap(row=>[row.income,row.ownerContributions,row.expense]));
                     const incomeHeight=item.income>0?Math.max(2,item.income/maximum*100):0;
+                    const ownerHeight=item.ownerContributions>0?Math.max(2,item.ownerContributions/maximum*100):0;
                     const expenseHeight=item.expense>0?Math.max(2,item.expense/maximum*100):0;
-                    return <div className="trend-month" key={index} title={`${item.label}: ingresos ${formatCOP(item.income)} · egresos totales ${formatCOP(item.expense)} · Biofloc ${formatCOP(item.biofloc)}${item.bioflocComplete ? "" : " · advertencia en origen Biofloc"}`}>
-                      <div className="trend-columns"><span className="trend-bar income" style={{height:`${incomeHeight}%`,display:item.income>0?"block":"none"}}/><span className="trend-bar expense" style={{height:`${expenseHeight}%`,display:item.expense>0?"block":"none"}}/></div>
+                    return <div className="trend-month" key={index} title={`${item.label}: ingresos operacionales ${formatCOP(item.income)} · aportes ${formatCOP(item.ownerContributions)} · egresos totales ${formatCOP(item.expense)} · Biofloc ${formatCOP(item.biofloc)}${item.bioflocComplete ? "" : " · advertencia en origen Biofloc"}`}>
+                      <div className="trend-columns"><span className="trend-bar income" style={{height:`${incomeHeight}%`,display:item.income>0?"block":"none"}}/><span className="trend-bar owner" style={{height:`${ownerHeight}%`,display:item.ownerContributions>0?"block":"none"}}/><span className="trend-bar expense" style={{height:`${expenseHeight}%`,display:item.expense>0?"block":"none"}}/></div>
                       <small>{item.label}</small>
                     </div>;
                   })}</div>
