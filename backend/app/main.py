@@ -3742,7 +3742,7 @@ def simple_finance_summary(
                     f"""SELECT
                          COALESCE(SUM(CASE WHEN transaction_type='INCOME' AND c.name='Venta de pescado' THEN amount ELSE 0 END),0) AS income_recognized,
                          COALESCE(SUM(CASE WHEN transaction_type='EXPENSE' AND NOT ({purchase_match}) THEN amount ELSE 0 END),0) AS expenses_recognized,
-                         COALESCE(SUM(CASE WHEN transaction_type='INCOME' AND c.name='Venta de pescado' THEN
+                         COALESCE(SUM(CASE WHEN transaction_type='INCOME' AND c.name<>'Aportes del propietario' THEN
                            amount-CASE WHEN %s::date IS NULL THEN paid_amount ELSE COALESCE((
                              SELECT SUM(m.amount) FROM simple_cash_movements m
                              WHERE m.business_id=financial_transactions.business_id
@@ -3829,7 +3829,7 @@ def simple_finance_summary(
                     """SELECT
                          COALESCE(SUM(m.amount) FILTER (
                            WHERE m.movement_type='INCOME' AND m.transaction_id IS NOT NULL
-                             AND c.name='Venta de pescado'
+                             AND COALESCE(c.name,'')<>'Aportes del propietario'
                          ),0)::numeric(18,2) AS cash_collections,
                          COALESCE(SUM(m.amount) FILTER (
                            WHERE m.movement_type='INCOME' AND m.transaction_id IS NOT NULL
