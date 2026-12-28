@@ -3611,7 +3611,7 @@ def simple_finance_trend(
                 cursor.execute(
                     f"""WITH months AS (
                          SELECT generate_series(
-                           date_trunc('month', %s::date) - interval '11 months',
+                           {window_start_sql},
                            date_trunc('month', %s::date),
                            interval '1 month'
                          )::date AS month_start
@@ -3626,7 +3626,7 @@ def simple_finance_trend(
                          JOIN financial_categories c ON c.id=t.category_id
                          WHERE t.business_id=%s
                            AND NOT (t.transaction_type='EXPENSE' AND ({purchase_match}))
-                           AND t.transaction_date >= date_trunc('month', %s::date) - interval '11 months'
+                           AND t.transaction_date >= {window_start_sql}
                            AND t.transaction_date < date_trunc('month', %s::date) + interval '1 month'
                            AND (t.status<>'CANCELLED' OR t.cancelled_at::date >=
                              (date_trunc('month',t.transaction_date)::date + interval '1 month')::date)
@@ -3647,7 +3647,7 @@ def simple_finance_trend(
                          WHERE r.business_id=%s AND r.source_system='BIOFLOC_ERP'
                            AND r.source_entity='cycle_costs' AND r.source_deleted_at IS NULL
                            AND ((detail->>'fecha')::timestamptz AT TIME ZONE 'America/Bogota')::date
-                             >= date_trunc('month', %s::date) - interval '11 months'
+                             >= {window_start_sql}
                            AND ((detail->>'fecha')::timestamptz AT TIME ZONE 'America/Bogota')::date
                              < date_trunc('month', %s::date) + interval '1 month'
                            AND ((detail->>'fecha')::timestamptz AT TIME ZONE 'America/Bogota')::date <= CURRENT_DATE
