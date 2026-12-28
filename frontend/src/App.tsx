@@ -1188,6 +1188,20 @@ function App() {
             </section>
           </div>
 
+          <section className="panel balance-panel" style={{marginTop:"18px"}}>
+            <div className="panel-heading">
+              <div><h2>Ciclos productivos activos</h2><p>Producción que actualmente mantiene actividad financiera</p></div>
+              <span className="period-label">{dashboard?.cycles?.active_count ?? 0} ACTIVOS</span>
+            </div>
+            {!dashboard?.cycles?.active.length ? <p className="template-footnote">No hay ciclos activos sincronizados desde Biofloc.</p> : dashboard.cycles.active.map(cycle => (
+              <div className="balance-row" key={cycle.code}>
+                <span><i className="balance-dot cash" />{cycle.code}{cycle.tank_external_id ? ` · Estanque ${cycle.tank_external_id}` : ""}</span>
+                <strong>{cycle.estimated_harvest_date ? `Cosecha ${cycle.estimated_harvest_date}` : cycle.sowing_date ?? "En producción"}</strong>
+              </div>
+            ))}
+            <div className="balance-foot">Los ciclos se identifican por su estado ACTIVO en el inventario espejo de Biofloc. Los costos acumulados se muestran por separado.</div>
+          </section>
+
           <div className="footer-note"><span>© 2026 AquaConta</span><span>Gestión financiera piscícola · COP · America/Bogota</span></div>
           </>}
         </div>
