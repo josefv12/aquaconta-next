@@ -1468,14 +1468,11 @@ def _sync_biofloc_impl(identity: dict[str, str]) -> dict[str, Any]:
         )
         inventory_type_ids={str(item.get("id")) for item in inventory_movement_types if item.get("id") is not None}
         inventory_movement_snapshot_complete=(
-            not stock_has_quantity
-            or (
-                bool(inventory_movements)
-                and all(
-                    str(item.get("tipo_movimiento_id")) in inventory_type_ids
-                    and item.get("costo_total") is not None
-                    for item in inventory_movements
-                )
+            (not stock_has_quantity or bool(inventory_movements))
+            and all(
+                str(item.get("tipo_movimiento_id")) in inventory_type_ids
+                and item.get("costo_total") is not None
+                for item in inventory_movements
             )
         )
         source_sets=[
@@ -3812,6 +3809,72 @@ def simple_finance_summary(
 
 def _statement_money(value: Any) -> Decimal:
     return Decimal(str(value or "0")).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
+
+
+def _calculate_inventory_valuation(
+    stock_rows: list[dict[str,Any]],
+    movement_type_rows: list[dict[str,Any]],
+    movement_rows: list[dict[str,Any]],
+    as_of: date,
+) -> dict[str,Any]:
+    """Value inventory from Biofloc's immutable weighted-average inventory movements."""
+    stock_by_product={
+        str(row.get("producto_id")):_statement_money(row.get("stock_actual"))
+        for row in stock_rows if row.get("producto_id") is not None
+    }
+    affects_by_type={
+        str(row.get("id")):int(row.get("afecta_stock"))
+        for row in movement_type_rows
+        if row.get("id") is not None and str(row.get("afecta_stock")) in {"-1","1"}
+    }
+    ordered=[]
+    complete=True
+    for row in movement_rows:
+        try:
+            movement_type=affects_by_type.get(str(row.get("tipo_movimiento_id")))
+            product_id=str(row.get("producto_id"))
+            quantity=Decimal(str(row.get("cantidad")))
+            if movement_type is None or row.get("costo_total") is None or not row.get("fecha_hora"):
+                complete=False
+                continue
+            cost_total=_statement_money(row.get("costo_total"))
+            if quantity<=0 or cost_total<0:
+                complete=False
+                continue
+            timestamp=datetime.fromisoformat(str(row["fecha_hora"]).replace("Z","+00:00"))
+            ordered.append((timestamp,int(row.get("id") or 0),product_id,quantity,movement_type,cost_total))
+        except (ValueError,TypeError,ArithmeticError):
+            complete=False
+    ordered.sort(key=lambda item:(item[0],item[1]))
+
+    current_quantity:dict[str,Decimal]={}
+    value_to_date:dict[str,Decimal]={}
+    for timestamp,_movement_id,product_id,quantity,affects_stock,cost_total in ordered:
+        current_quantity[product_id]=current_quantity.get(product_id,Decimal("0"))+quantity*affects_stock
+        if current_quantity[product_id]<0:
+            complete=False
+        if timestamp.date()<=as_of:
+            value_to_date[product_id]=value_to_date.get(product_id,Decimal("0"))+cost_total*affects_stock
+
+    for product_id,stock in stock_by_product.items():
+        calculated=current_quantity.get(product_id,Decimal("0"))
+        if abs(calculated-stock)>Decimal("0.001"):
+            complete=False
+    for product_id,calculated in current_quantity.items():
+        if product_id not in stock_by_product and abs(calculated)>Decimal("0.001"):
+            complete=False
+
+    products_with_stock=sum(1 for quantity in stock_by_product.values() if quantity>0)
+    inventory_value=sum(value_to_date.values(),Decimal("0.00")).quantize(Decimal("0.01"))
+    if inventory_value<0:
+        complete=False
+    return {
+        "complete":complete,
+        "value":str(inventory_value) if complete else None,
+        "products_with_stock":products_with_stock,
+        "products_without_valuation":products_with_stock if not complete else 0,
+        "movement_count":len(movement_rows),
+    }
 
 
 def _build_income_statement(
