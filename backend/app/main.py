@@ -2290,7 +2290,9 @@ def cycle_financial_summary(
             "biofloc_cost_detail_rows":len(detail_rows),
             "biofloc_unallocated_tank_cost":str(cost_detail.get("costos_estanque_no_asignados",direct_cost.get("costos_estanque_no_asignados","0"))),
         })
-    return {"period":{"year":year,"month":month},"cycles":result,"count":len(result)}
+    return {"period":{"year":year,"month":month},"cycles":result,"count":len(result),
+            "unassigned_production_cost":str(unassigned_production_cost),
+            "unassigned_production_cost_month":str(unassigned_production_cost_month)}
 
 
 @app.get("/api/v1/finance/shared-expenses",tags=["simple-finance"])
@@ -3987,7 +3989,6 @@ def simple_financial_statements(
                     """
                     SELECT COALESCE(SUM(
                       GREATEST(l.principal_amount-COALESCE(paid.principal_paid,0),0)
-                      + CASE WHEN l.status='ACTIVE' THEN l.grace_interest_pending ELSE 0 END
                     ),0)::numeric(18,2) AS outstanding_debt
                     FROM simple_loans l
                     LEFT JOIN LATERAL (
@@ -4028,10 +4029,7 @@ def simple_financial_statements(
         if (cycle.get("lot") or {}).get("fecha_siembra")
         and str(cycle["lot"]["fecha_siembra"])[:10]<=period_end.isoformat()
     ]
-    unassigned=sum(
-        (_statement_money((cycle.get("monthly") or {}).get("unassigned_production_cost")) for cycle in started_cycles),
-        Decimal("0.00"),
-    )
+    unassigned=_statement_money(cycle_data.get("unassigned_production_cost_month"))
     incomplete_cycles=[
         str(cycle.get("cycle_external_id") or "Ciclo sin identificador")
         for cycle in started_cycles
