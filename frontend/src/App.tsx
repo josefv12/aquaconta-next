@@ -619,7 +619,7 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
     for (const movement of cashMovements) {
       if (isTransferMovement(movement)) continue;
       const key = String(movement.movement_date).slice(0,7);
-      if (!/^\\d{4}-\\d{2}$/.test(key)) continue;
+      if (key.length !== 7 || key[4] !== "-") continue;
       const row = totals.get(key) ?? {income:0,expense:0};
       const amount = Number(movement.amount || 0);
       if (movement.movement_type === "INCOME") row.income += amount;
@@ -1189,9 +1189,9 @@ function App() {
 
           <div className="lower-grid">
             <section className="panel chart-panel">
-              <div className="panel-heading"><div><h2>Registro financiero mensual</h2><p>Ingresos operacionales y egresos · AquaConta + costos directos Biofloc</p></div><span className="muted-select">{reportMonthSelection==="all"?"Historial disponible":"Últimos 12 meses"}</span></div>
-              <div className="monthly-trend" aria-label={reportMonthSelection==="all"?"Ingresos y egresos de todo el historial":"Ingresos y egresos de los últimos doce meses"}>
-                {monthlyTrend.length===0 ? <div className="empty-chart"><div className="chart-art"><BarChart3 size={27}/></div><strong>Sin historial mensual disponible</strong><p>El gráfico aparecerá cuando la API pueda consultar los periodos financieros del rango seleccionado.</p></div> : <>
+              <div className="panel-heading"><div><h2>Registro financiero mensual</h2><p>Ingresos operacionales y egresos · AquaConta + costos directos Biofloc</p></div><span className="muted-select">Últimos 12 meses</span></div>
+              <div className="monthly-trend" aria-label="Ingresos y egresos de los últimos doce meses">
+                {monthlyTrend.length===0 ? <div className="empty-chart"><div className="chart-art"><BarChart3 size={27}/></div><strong>Sin historial mensual disponible</strong><p>El gráfico muestra los últimos doce meses de actividad financiera.</p></div> : <>
                   <div className="trend-legend"><span><i className="trend-income"/>Ingresos</span><span><i className="trend-expense"/>Egresos</span></div>
                   <div className="trend-bars">{monthlyTrend.map((item,index)=>{
                     const maximum=Math.max(1,...monthlyTrend.flatMap(row=>[row.income,row.expense]));
