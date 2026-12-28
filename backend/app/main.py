@@ -1308,6 +1308,15 @@ def sync_biofloc(identity: dict[str, str] = Depends(current_identity)) -> dict[s
         raise HTTPException(status_code=503, detail="Could not acquire the Biofloc synchronization lock") from exc
 
 
+def _biofloc_sync_status(cycle_costs_snapshot_complete: bool) -> tuple[str,str | None]:
+    if cycle_costs_snapshot_complete:
+        return "SUCCEEDED",None
+    return (
+        "PARTIAL",
+        "No se pudo recuperar el análisis de costos de uno o más lotes. Se conservó el último snapshot conocido para evitar perder el historial.",
+    )
+
+
 def _biofloc_source_record_id(entity: str, payload: dict[str, Any]) -> Any:
     """Resolve stable IDs from each Biofloc read-only source collection."""
     source_id = payload.get("id")
@@ -1516,13 +1525,14 @@ def _sync_biofloc_impl(identity: dict[str, str]) -> dict[str, Any]:
                 # AquaConta no importa ni distribuye gastos desde Biofloc.
                 # inventory_stock is a read-only snapshot; it never creates payments,
                 # inventory movements or production costs.
+                sync_status,sync_warning=_biofloc_sync_status(cycle_costs_snapshot_complete)
                 cursor.execute(
                     """
                     UPDATE integration_sync_runs
-                    SET status='SUCCEEDED',finished_at=now(),records_read=%s,records_written=%s,error_summary=NULL
+                    SET status=%s,finished_at=now(),records_read=%s,records_written=%s,error_summary=%s
                     WHERE id=%s
                     """,
-                    (records_read,records_written,run_id),
+                    (sync_status,records_read,records_written,sync_warning,run_id),
                 )
     except (httpx.HTTPError,KeyError,ValueError,psycopg.Error) as exc:
         if run_id:
@@ -1541,8 +1551,10 @@ def _sync_biofloc_impl(identity: dict[str, str]) -> dict[str, Any]:
                 pass
         raise HTTPException(status_code=502,detail="Biofloc synchronization failed; inspect the integration history") from exc
 
+    sync_status,sync_warning=_biofloc_sync_status(cycle_costs_snapshot_complete)
     return {
-        "status":"SUCCEEDED",
+        "status":sync_status,
+        "warning":sync_warning,
         "records_read":records_read,
         "records_written":records_written,
         "entities":{entity:len(items) for entity,items in source_sets},
