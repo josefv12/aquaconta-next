@@ -1431,8 +1431,6 @@ def _sync_biofloc_impl(identity: dict[str, str]) -> dict[str, Any]:
                 return payload
 
             lots=get_collection("/api/v1/lotes/")
-            # Read-only inventory snapshot; Biofloc remains the inventory owner.
-            inventory_stock=get_collection("/api/v1/productos/stock")
             purchases=get_collection("/api/v1/compras/")
             inventory_movement_types=get_collection("/api/v1/tipos-movimiento-inventario/")
             inventory_movements=get_collection("/api/v1/movimientos-inventario/")
@@ -1461,6 +1459,9 @@ def _sync_biofloc_impl(identity: dict[str, str]) -> dict[str, Any]:
                     cost_response.raise_for_status()
                     cycle_snapshot["cost_detail"]=cost_response.json()
                 cycle_costs.append(cycle_snapshot)
+            # Read stock last so it is the closest available point-in-time check
+            # against the full movement history fetched above.
+            inventory_stock=get_collection("/api/v1/productos/stock")
 
         stock_has_quantity=any(
             Decimal(str(item.get("stock_actual") or "0"))>Decimal("0")
