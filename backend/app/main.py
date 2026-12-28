@@ -2169,9 +2169,25 @@ def cycle_financial_summary(
             "biofloc_cost_detail_rows":len(detail_rows),
             "biofloc_unallocated_tank_cost":str(cost_detail.get("costos_estanque_no_asignados",direct_cost.get("costos_estanque_no_asignados","0"))),
         })
-    return {"period":{"year":year,"month":month},"cycles":result,"count":len(result),
-            "unassigned_production_cost":str(unassigned_production_cost),
-            "unassigned_production_cost_month":str(unassigned_production_cost_month)}
+    return {
+        "period":{"year":year,"month":month,"as_of":period_end.isoformat()},
+        "cycles":result,
+        "count":len(result),
+        "unassigned_production_cost":str(unassigned_production_cost),
+        "unassigned_production_cost_month":str(unassigned_production_cost_month),
+        "unassigned_production_costs":[
+            {
+                "id":str(item["id"]),
+                "transaction_date":item["transaction_date"].isoformat(),
+                "description":item["description"],
+                "amount":str(item["amount"]),
+                "category_name":item["category_name"],
+                "status":item["status"],
+                "third_party_name":item["third_party_name"],
+            }
+            for item in unassigned_production_cost_items
+        ],
+    }
 
 
 @app.get("/api/v1/finance/shared-expenses",tags=["simple-finance"])
@@ -4173,6 +4189,7 @@ def simple_finance_dashboard(
             "accumulated_costs_complete": accumulated_complete,
             "monthly_biofloc_cost": str(monthly_biofloc_cost),
             "monthly_costs_complete": monthly_costs_complete,
+            "unassigned_production_costs": cycle_data.get("unassigned_production_costs", []),
         },
     }
 
