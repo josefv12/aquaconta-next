@@ -314,7 +314,7 @@ h1,h2,p{margin-top:0}h1{font:700 27px Manrope,sans-serif;letter-spacing:-.8px;ma
 .trend-legend span{display:flex;align-items:center;gap:7px}
 .trend-legend i{display:inline-block;width:9px;height:9px;border-radius:3px}
 .trend-income{background:#2b9d82}.trend-owner{background:#8c83d8}.trend-expense{background:#d77b75}
-.trend-bars{height:145px;display:grid;grid-auto-columns:minmax(42px,1fr);grid-auto-flow:column;grid-template-columns:none;gap:clamp(4px,1vw,12px);align-items:end;border-bottom:1px solid var(--border,#e8ebef);padding:0 2px;overflow-x:auto}
+.trend-bars{height:145px;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-auto-flow:row;gap:clamp(4px,1vw,12px);align-items:end;border-bottom:1px solid var(--border,#e8ebef);padding:0 2px;overflow:hidden}
 .trend-month{height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:7px;min-width:0}
 .trend-columns{height:calc(100% - 23px);width:100%;display:flex;align-items:flex-end;justify-content:center;gap:3px}
 .trend-bar{display:block;width:min(14px,40%);min-height:2px;border-radius:4px 4px 0 0}
