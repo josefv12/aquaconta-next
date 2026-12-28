@@ -545,3 +545,12 @@ h1,h2,p{margin-top:0}h1{font:700 27px Manrope,sans-serif;letter-spacing:-.8px;ma
 .cash-reversal-panel .spin{animation:cash-reversal-spin 1s linear infinite}
 @keyframes cash-reversal-spin{to{transform:rotate(360deg)}}
 @media(max-width:720px){.cash-reversal-panel{padding:16px}.cash-reversal-original{grid-template-columns:1fr 1fr}.cash-reversal-fields{grid-template-columns:1fr}.cash-reversal-actions{flex-direction:column-reverse}.cash-reversal-actions button{width:100%}}
+
+
+/* El historial de movimientos limita la vista a diez filas y desplaza el resto. */
+.movement-ledger-table-wrap.has-vertical-scroll{max-height:560px;overflow-y:auto;overflow-x:auto;overscroll-behavior:contain;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:#54745b #142219}
+.movement-ledger-table-wrap.has-vertical-scroll thead th{position:sticky;top:0;z-index:2}
+.movement-ledger-table-wrap.has-vertical-scroll::-webkit-scrollbar{width:9px;height:9px}
+.movement-ledger-table-wrap.has-vertical-scroll::-webkit-scrollbar-track{background:#142219;border-radius:8px}
+.movement-ledger-table-wrap.has-vertical-scroll::-webkit-scrollbar-thumb{background:#54745b;border:2px solid #142219;border-radius:8px}
+.movement-ledger-table-wrap.has-vertical-scroll::-webkit-scrollbar-thumb:hover{background:#719579}
