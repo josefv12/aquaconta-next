@@ -872,6 +872,12 @@ function SimpleReportsPage({token}:{token:string}){
           <tr><td>Cuentas por pagar</td><td>{cop(statements.balance_sheet?.accounts_payable)}</td></tr>
           <tr><td>Préstamos pendientes</td><td>{cop(statements.balance_sheet?.outstanding_loans)}</td></tr>
           <tr><td>Obligaciones identificadas</td><td>{cop(statements.balance_sheet?.known_liabilities)}</td></tr>
+          <tr><td>Saldos iniciales registrados</td><td>{cop(statements.balance_sheet?.opening_balances)}</td></tr>
+          <tr><td>Aportes acumulados del propietario</td><td>{cop(statements.balance_sheet?.owner_contributions)}</td></tr>
+          <tr><td>Resultados acumulados</td><td>{cop(statements.balance_sheet?.retained_earnings)}</td></tr>
+          <tr><td>Patrimonio registrado</td><td>{cop(statements.balance_sheet?.registered_equity)}</td></tr>
+          <tr><td>Diferencia por conciliar</td><td>{cop(statements.balance_sheet?.balance_difference)}</td></tr>
+          <tr><td>Productos con existencias sin valoración</td><td>{statements.balance_sheet?.products_with_stock_without_financial_valuation??0}</td></tr>
         </tbody></table></div>
         <p className="template-footnote">Este balance todavía no se considera completo. {statements.balance_sheet?.missing_components?.join(" ")}</p>
         <div className="report-section-heading"><h3>Flujo de efectivo</h3><span className={statements.cash_flow?.reconciled?"posted-tag":"nature-tag"}>{statements.cash_flow?.reconciled?"Conciliado":"Revisar conciliación"}</span></div>
