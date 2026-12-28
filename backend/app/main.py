@@ -3636,6 +3636,9 @@ def simple_finance_trend(
                              WHEN t.transaction_type='INCOME' AND c.name<>'Aportes del propietario'
                              THEN t.amount ELSE 0 END),0)::numeric(18,2) AS income,
                            COALESCE(SUM(CASE
+                             WHEN t.transaction_type='INCOME' AND c.name='Aportes del propietario'
+                             THEN t.amount ELSE 0 END),0)::numeric(18,2) AS owner_contributions,
+                           COALESCE(SUM(CASE
                              WHEN t.transaction_type='EXPENSE' THEN t.amount ELSE 0 END),0)::numeric(18,2) AS expense
                          FROM financial_transactions t
                          JOIN financial_categories c ON c.id=t.category_id
@@ -3683,6 +3686,7 @@ def simple_finance_trend(
                        )
                        SELECT to_char(m.month_start,'YYYY-MM') AS month,
                          COALESCE(t.income,0)::numeric(18,2) AS income,
+                         COALESCE(t.owner_contributions,0)::numeric(18,2) AS owner_contributions,
                          (COALESCE(t.expense,0)+COALESCE(b.biofloc_expense,0))::numeric(18,2) AS expense,
                          COALESCE(b.biofloc_expense,0)::numeric(18,2) AS biofloc_expense,
                          COALESCE(b.source_costs_complete,TRUE) AS biofloc_source_complete
@@ -3704,6 +3708,7 @@ def simple_finance_trend(
         {
             "month": row["month"],
             "income": str(row["income"]),
+            "owner_contributions": str(row.get("owner_contributions", Decimal("0.00"))),
             "expense": str(row["expense"]),
             "biofloc_expense": str(row.get("biofloc_expense", Decimal("0.00"))),
             "biofloc_source_complete": bool(row.get("biofloc_source_complete", True)),
