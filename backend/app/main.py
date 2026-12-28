@@ -3819,7 +3819,7 @@ def _calculate_inventory_valuation(
 ) -> dict[str,Any]:
     """Value inventory from Biofloc's immutable weighted-average inventory movements."""
     stock_by_product={
-        str(row.get("producto_id")):_statement_money(row.get("stock_actual"))
+        str(row.get("producto_id")):Decimal(str(row.get("stock_actual") or "0"))
         for row in stock_rows if row.get("producto_id") is not None
     }
     affects_by_type={
