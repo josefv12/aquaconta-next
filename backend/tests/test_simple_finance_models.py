@@ -1397,6 +1397,15 @@ def test_legacy_financial_endpoints_are_not_exposed_in_public_api_schema():
     ]
     for path in retired:
         assert path not in paths
+        matching_routes = [
+            route for route in app.routes
+            if getattr(route, "path", None) == path
+        ]
+        for route in matching_routes:
+            assert any(
+                dependency.call.__name__ == "legacy_finance_disabled"
+                for dependency in route.dependant.dependencies
+            )
 
     assert "/api/v1/finance/transactions" in paths
     assert "/api/v1/finance/loans" in paths
