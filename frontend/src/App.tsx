@@ -986,7 +986,7 @@ function App() {
   }
 
   const [reportMonthSelection, setReportMonthSelection] = useState(todayInBogota().slice(0,7));
-  const [reportYear, reportMonth] = reportMonthSelection.split("-").map(Number);
+  const [reportYear, reportMonth] = (reportMonthSelection === "all" ? currentMonthLimit : reportMonthSelection).split("-").map(Number);
   const currentMonthLimit = todayInBogota().slice(0,7);
   const formatCOP = (value: string | number) => new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 2 }).format(Number(value || 0));
   const dashboardIncome = Number(dashboard?.income_recognized ?? 0);
@@ -997,7 +997,7 @@ function App() {
     let cancelled = false;
     setDashboard(null);
     setMonthlyBioflocCosts({amount:0,complete:false});
-    const month = `${reportYear}-${String(reportMonth).padStart(2,"0")}`;
+    const month = reportMonthSelection === "all" ? "all" : `${reportYear}-${String(reportMonth).padStart(2,"0")}`;
     fetch(`${import.meta.env.VITE_API_URL}/api/v1/finance/dashboard?month=${month}`, {
       headers: { Authorization: `Bearer ${token}` },
     })
@@ -1037,13 +1037,13 @@ function App() {
         }
       });
     return () => { cancelled = true; };
-  }, [token, reportYear, reportMonth]);
+  }, [token, reportMonthSelection]);
 
   useEffect(() => {
     if (!token) { setMonthlyTrend([]); return; }
     setMonthlyTrend([]);
     let cancelled = false;
-    const endMonth = `${reportYear}-${String(reportMonth).padStart(2,"0")}`;
+    const endMonth = reportMonthSelection === "all" ? currentMonthLimit : `${reportYear}-${String(reportMonth).padStart(2,"0")}`;
     fetch(`${import.meta.env.VITE_API_URL}/api/v1/finance/trend?end_month=${endMonth}`, {
       headers: { Authorization: `Bearer ${token}` },
     })
@@ -1127,10 +1127,13 @@ function App() {
             <div>
               <div className="eyebrow"><span className="live-dot" /> PANEL FINANCIERO</div>
               <h1>Resumen financiero</h1>
-              <p className="subtitle">Ingresos y gastos del periodo seleccionado, junto con la situación financiera actual.</p>
+              <p className="subtitle">{reportMonthSelection==="all"?"Ingresos y egresos acumulados de todo el historial, junto con la situación financiera actual.":"Ingresos y gastos del periodo seleccionado, junto con la situación financiera actual."}</p>
             </div>
             <label className="date-filter">Periodo
-              <input type="month" value={reportMonthSelection} max={currentMonthLimit} onChange={event=>{if(event.target.value)setReportMonthSelection(event.target.value);}} aria-label="Seleccionar periodo del resumen financiero"/>
+              <select value={reportMonthSelection} onChange={event=>setReportMonthSelection(event.target.value)} aria-label="Seleccionar periodo del resumen financiero">
+                <option value="all">Todo el historial</option>
+                {Array.from({length:120},(_,index)=>{const date=new Date(Number(currentMonthLimit.slice(0,4)),Number(currentMonthLimit.slice(5,7))-1-index,1);const value=date.getFullYear()+"-"+String(date.getMonth()+1).padStart(2,"0");return <option key={value} value={value}>{date.toLocaleDateString("es-CO",{month:"long",year:"numeric"})}</option>;})}
+              </select>
             </label>
           </div>
 
@@ -1140,7 +1143,7 @@ function App() {
             <span className="notice-tag">CONFIGURACIÓN INICIAL</span>
           </div>
 
-          <div className="section-heading"><div><h2>Vista general</h2><p>Indicadores del periodo seleccionado</p></div><span className="period-label">{dashboard && (Number(dashboard.income_recognized)>0 || Number(dashboard.expenses_recognized)>0 || monthlyBioflocCosts.amount>0 || dashboard.cash_balances.some(account=>Number(account.balance)!==0)) ? "ACTIVIDAD REGISTRADA" : "SIN ACTIVIDAD EN EL PERIODO"}</span></div>
+          <div className="section-heading"><div><h2>Vista general</h2><p>{reportMonthSelection==="all"?"Indicadores acumulados de todo el historial":"Indicadores del periodo seleccionado"}</p></div><span className="period-label">{dashboard && (Number(dashboard.income_recognized)>0 || Number(dashboard.expenses_recognized)>0 || monthlyBioflocCosts.amount>0 || dashboard.cash_balances.some(account=>Number(account.balance)!==0)) ? "ACTIVIDAD REGISTRADA" : "SIN ACTIVIDAD EN EL PERIODO"}</span></div>
 
           <div className="metrics-grid">
             {[
@@ -1165,7 +1168,7 @@ function App() {
 
           <div className="lower-grid">
             <section className="panel chart-panel">
-              <div className="panel-heading"><div><h2>Registro financiero mensual</h2><p>Ingresos y egresos · AquaConta + costos directos Biofloc</p></div><span className="muted-select">Últimos 12 meses</span></div>
+              <div className="panel-heading"><div><h2>Registro financiero mensual</h2><p>Ingresos y egresos · AquaConta + costos directos Biofloc</p></div><span className="muted-select">{reportMonthSelection==="all"?"Historial disponible":"Últimos 12 meses"}</span></div>
               <div className="monthly-trend" aria-label="Ingresos y egresos de los últimos doce meses">
                 {monthlyTrend.length===0 ? <div className="empty-chart"><div className="chart-art"><BarChart3 size={27}/></div><strong>Sin historial mensual disponible</strong><p>El gráfico aparecerá cuando la API pueda consultar los periodos financieros.</p></div> : <>
                   <div className="trend-legend"><span><i className="trend-income"/>Ingresos</span><span><i className="trend-expense"/>Egresos</span></div>
