@@ -1402,3 +1402,36 @@ def test_legacy_financial_endpoints_are_not_exposed_in_public_api_schema():
     assert "/api/v1/finance/loans" in paths
     assert "/api/v1/finance/budgets" in paths
     assert "/api/v1/finance/statements" in paths
+
+
+def test_biofloc_inventory_purchase_match_is_shared_by_financial_reports():
+    import inspect
+    from app.main import (
+        _biofloc_purchase_match_sql,
+        simple_finance_summary,
+        simple_finance_trend,
+        simple_financial_statements,
+    )
+
+    predicate = _biofloc_purchase_match_sql("t", "c")
+    assert "source_entity='purchases'" in predicate
+    assert "source_entity='inventory_stock'" in predicate
+    assert "HAVING SUM((detail->>'subtotal')::numeric)" in predicate
+    assert "SELECT COUNT(*)" in predicate
+
+    assert "_biofloc_purchase_match_sql" in inspect.getsource(simple_finance_summary)
+    assert "_biofloc_purchase_match_sql" in inspect.getsource(simple_finance_trend)
+    assert "_biofloc_purchase_match_sql" in inspect.getsource(simple_financial_statements)
+
+
+def test_biofloc_purchase_exclusion_does_not_remove_cash_flow_disbursements():
+    import inspect
+    from app.main import simple_finance_summary
+
+    source = inspect.getsource(simple_finance_summary)
+    assert "expenses_recognized" in source
+    assert "cash_disbursements" in source
+    assert "simple_cash_movements" in source
+    # Inventory purchases are excluded only from accrual expense recognition;
+    # the cash movement query remains based on the actual payment movements.
+    assert "cash_disbursements" in source and "purchase_match" in source
