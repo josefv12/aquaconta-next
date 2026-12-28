@@ -1549,6 +1549,8 @@ def _sync_biofloc_impl(identity: dict[str, str]) -> dict[str, Any]:
                 for entity,_items in source_sets:
                     if entity == "cycle_costs" and not cycle_costs_snapshot_complete:
                         continue
+                    if entity in {"inventory_movement_types","inventory_movements"} and not inventory_movement_snapshot_complete:
+                        continue
                     cursor.execute(
                         """
                         UPDATE integration_source_records
