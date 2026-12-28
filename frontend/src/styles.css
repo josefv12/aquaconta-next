@@ -701,3 +701,14 @@ h1,h2,p{margin-top:0}h1{font:700 27px Manrope,sans-serif;letter-spacing:-.8px;ma
  .statement-table td{padding:10px 8px}
  .statement-table td:last-child{font-size:10px}
 }
+
+.statement-color-guide{display:flex;align-items:center;gap:8px 17px;flex-wrap:wrap;padding:10px 12px;margin:-5px 0 19px;border:1px solid #263b2d;border-radius:8px;background:rgba(12,25,17,.68)}
+.statement-color-guide span{display:inline-flex;align-items:center;gap:7px;color:#91a596;font-size:9px}
+.guide-dot{width:8px;height:8px;border-radius:50%;display:inline-block;box-shadow:0 0 0 3px rgba(255,255,255,.025)}
+.guide-green{background:#75c98a}
+.guide-red{background:#df827a}
+.guide-neutral{background:#d0a967}
+.statement-table .statement-review-row td:last-child{color:#d8b477}
+.statement-table .statement-review-row td:first-child{color:#c4b18e}
+.statement-table .statement-review-row:hover{background:rgba(190,145,73,.07)}
+@media(max-width:760px){.statement-color-guide{gap:8px 12px;padding:9px}.statement-color-guide span{font-size:8px}}
