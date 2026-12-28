@@ -617,9 +617,9 @@ def test_login_is_rate_limited_across_requests_on_disposable_postgres(monkeypatc
         ).hexdigest()
         with psycopg.connect(TEST_DATABASE_URL) as connection:
             connection.execute("DELETE FROM auth_login_attempts WHERE email_hash=%s", (email_hash,))
-            connection.execute("DELETE FROM business_memberships WHERE business_id=%s", (business_id,))
-            connection.execute("DELETE FROM app_users WHERE id=%s", (user_id,))
-            connection.execute("DELETE FROM businesses WHERE id=%s", (business_id,))
+            # Audit history is append-only and references its business. This test
+            # runs on a disposable CI database, so retain the test business,
+            # membership and user rather than deleting referenced audit history.
 
 
 def test_loan_payment_reversal_endpoint_round_trip_on_disposable_postgres(monkeypatch):
