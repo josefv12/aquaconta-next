@@ -815,6 +815,7 @@ function SimpleBudgetsPage({token}:{token:string}){
 function SimpleReportsPage({token}:{token:string}){
   const [month,setMonth]=useState(todayInBogota().slice(0,7));
   const [data,setData]=useState<{income_recognized:string;expenses_recognized:string;receivable:string;payable:string;shared_expenses?:string;cash_collections?:string;cash_owner_contributions?:string;cash_financing_inflows?:string;cash_disbursements?:string;net_cash_flow?:string}|null>(null);
+  const [dashboardSnapshot,setDashboardSnapshot]=useState<any>(null);
   const [statements,setStatements]=useState<any>(null);
   const [cash,setCash]=useState<{cash_location:string;balance:string}[]>([]);
   const [cycles,setCycles]=useState<any[]>([]);
@@ -830,19 +831,19 @@ function SimpleReportsPage({token}:{token:string}){
   useEffect(()=>{
     let cancelled=false;
     async function load(){
-      setLoading(true);setError("");setData(null);setStatements(null);setCash([]);setCycles([]);setUnassignedCosts([]);
+      setLoading(true);setError("");setData(null);setDashboardSnapshot(null);setStatements(null);setCash([]);setCycles([]);setUnassignedCosts([]);
       try{
         const headers={Authorization:"Bearer "+token};
-        const [financeResponse,cycleResponse,statementsResponse]=await Promise.all([
-          fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/summary?month="+month+"&as_of="+asOfDate,{headers}),
+        const [dashboardResponse,cycleResponse,statementsResponse]=await Promise.all([
+          fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/dashboard?month="+month,{headers}),
           fetch(import.meta.env.VITE_API_URL+"/api/v1/cycles/financial-summary?year="+year+"&month="+monthNumber+"&as_of="+asOfDate,{headers}),
           fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/statements?month="+month+"&as_of="+asOfDate,{headers})
         ]);
-        if(!financeResponse.ok)throw new Error("No fue posible cargar el resumen financiero.");
+        if(!dashboardResponse.ok)throw new Error("No fue posible cargar el resumen financiero unificado.");
         if(!cycleResponse.ok)throw new Error("No fue posible cargar los resultados por ciclo.");
         if(!statementsResponse.ok)throw new Error("No fue posible cargar los estados financieros.");
-        const [finance,cycleData,statementData]=await Promise.all([financeResponse.json(),cycleResponse.json(),statementsResponse.json()]);
-        if(!cancelled){setData(finance.summary);setCash(finance.cash_balances);setCycles(cycleData.cycles??[]);setUnassignedCosts(cycleData.unassigned_production_costs??[]);setStatements(statementData);}
+        const [dashboard,cycleData,statementData]=await Promise.all([dashboardResponse.json(),cycleResponse.json(),statementsResponse.json()]);
+        if(!cancelled){setDashboardSnapshot(dashboard);setData(dashboard.period_summary??{});setCash(dashboard.period_cash_balances??[]);setCycles(cycleData.cycles??[]);setUnassignedCosts(cycleData.unassigned_production_costs??[]);setStatements(statementData);}
       }catch(reason){if(!cancelled)setError(reason instanceof Error?reason.message:"Error de conexión.");}
       finally{if(!cancelled)setLoading(false);}
     }
@@ -850,9 +851,8 @@ function SimpleReportsPage({token}:{token:string}){
     return ()=>{cancelled=true;};
   },[token,month,year,monthNumber]);
   const income=Number(data?.income_recognized||0),financialExpense=Number(data?.expenses_recognized||0);
-  const relevantCycles=cycles.filter((cycle:any)=>cycle.biofloc_cost_detail_valid===true||(cycle.lot?.fecha_siembra&&cycle.lot.fecha_siembra<=asOfDate));
-  const bioflocCostsComplete=Boolean(data)&&unassignedCosts.length===0&&relevantCycles.every((cycle:any)=>typeof cycle.biofloc_cost_to_month==="string"&&cycle.monthly?.result_complete===true);
-  const bioflocProductionCost=relevantCycles.reduce((sum:number,cycle:any)=>sum+Number(cycle.biofloc_cost_to_month??0),0);
+  const bioflocCostsComplete=Boolean(data)&&dashboardSnapshot?.period_summary?.monthly_costs_complete===true;
+  const bioflocProductionCost=Number(dashboardSnapshot?.period_summary?.monthly_biofloc_production_cost??0);
   const expense=financialExpense+bioflocProductionCost;
   const balance=cash.reduce((sum,item)=>sum+Number(item.balance),0);
   return <section className="vouchers-page">
