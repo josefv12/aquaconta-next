@@ -4028,6 +4028,33 @@ def simple_finance_dashboard(
                     (today, today, identity["business_id"], today),
                 )
                 loan_rows = cursor.fetchall()
+                all_biofloc_cost = Decimal("0.00")
+                all_biofloc_complete = True
+                if all_periods:
+                    cursor.execute(
+                        """SELECT
+                             COALESCE(SUM((detail->>'costo_total')::numeric),0)::numeric(18,2) AS total,
+                             COALESCE(BOOL_AND(COALESCE((r.payload->'cost_detail'->'finanzas'->>'costos_completos')::boolean,TRUE)),TRUE) AS complete
+                           FROM integration_source_records r
+                           CROSS JOIN LATERAL jsonb_array_elements(COALESCE(r.payload->'cost_detail'->'detalle','[]'::jsonb)) detail
+                           WHERE r.business_id=%s AND r.source_system='BIOFLOC_ERP'
+                             AND r.source_entity='cycle_costs' AND r.source_deleted_at IS NULL
+                             AND ((detail->>'fecha')::timestamptz AT TIME ZONE 'America/Bogota')::date<=%s
+                             AND NOT EXISTS (
+                               SELECT 1 FROM financial_transactions manual
+                               JOIN financial_categories category ON category.id=manual.category_id
+                               WHERE manual.business_id=r.business_id
+                                 AND manual.cycle_external_id=r.payload->'lote'->>'codigo'
+                                 AND manual.transaction_type='EXPENSE'
+                                 AND category.name IN ('Alimento','Alevinos','Insumos de biofloc')
+                                 AND date_trunc('month',manual.transaction_date)::date=date_trunc('month',((detail->>'fecha')::timestamptz AT TIME ZONE 'America/Bogota'))::date
+                                 AND (manual.status<>'CANCELLED' OR manual.cancelled_at::date>CURRENT_DATE)
+                             )""",
+                        (identity["business_id"], today),
+                    )
+                    all_biofloc_row = cursor.fetchone()
+                    all_biofloc_cost = _statement_money(all_biofloc_row["total"])
+                    all_biofloc_complete = bool(all_biofloc_row["complete"])
     except psycopg.Error as exc:
         logger.exception(
             "simple_finance_dashboard database failure business_id=%s month=%s",
@@ -4144,6 +4171,9 @@ def simple_finance_dashboard(
             monthly_biofloc_cost += _statement_money(cycle.get("biofloc_cost_to_month"))
         if monthly.get("result_complete") is not True:
             monthly_costs_complete = False
+    if all_periods:
+        monthly_biofloc_cost = all_biofloc_cost
+        monthly_costs_complete = monthly_costs_complete and all_biofloc_complete
     monthly_biofloc_cost = monthly_biofloc_cost.quantize(Decimal("0.01"))
     monthly_total_expenses = (
         _statement_money(period_summary.get("expenses_recognized"))
