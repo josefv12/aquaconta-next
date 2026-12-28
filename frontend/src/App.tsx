@@ -986,7 +986,7 @@ function App() {
   }
 
   const [reportMonthSelection, setReportMonthSelection] = useState(todayInBogota().slice(0,7));
-  const [reportYear, reportMonth] = (reportMonthSelection === "all" ? currentMonthLimit : reportMonthSelection).split("-").map(Number);
+  const [reportYear, reportMonth] = (reportMonthSelection === "all" ? todayInBogota().slice(0,7) : reportMonthSelection).split("-").map(Number);
   const currentMonthLimit = todayInBogota().slice(0,7);
   const formatCOP = (value: string | number) => new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 2 }).format(Number(value || 0));
   const dashboardIncome = Number(dashboard?.income_recognized ?? 0);
