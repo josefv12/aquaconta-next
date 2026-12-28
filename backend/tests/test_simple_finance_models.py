@@ -1509,6 +1509,19 @@ def test_financial_statements_and_dashboard_share_the_same_reporting_cutoff():
     assert "current_summary_result = simple_finance_summary(as_of=today" in dashboard_source
 
 
+def test_financial_statements_support_full_history_with_accumulated_costs():
+    import inspect
+    from app.main import simple_financial_statements
+
+    source=inspect.getsource(simple_financial_statements)
+    assert 'all_periods=month=="all"' in source
+    assert 'period_label="all"' in source
+    assert "first_activity_date" in source
+    assert "accumulated_cycle_production" in source
+    assert "incomplete_accumulated_cycles" in source
+    assert '"all_history":all_periods' in source
+
+
 def test_operating_revenue_counts_only_fish_sales_across_financial_views():
     import inspect
     from app.main import (
