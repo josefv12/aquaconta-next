@@ -286,12 +286,14 @@ function BioflocCyclesPage({token}:{token:string}){
     try{
       const response=await fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/sync",{method:"POST",headers:{Authorization:"Bearer "+token}});
       const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible sincronizar Biofloc.");
-      setNotice("Sincronización completada: "+data.records_read+" registros leídos y "+data.records_written+" actualizados.");
+      setNotice(data.status==="PARTIAL"?"Sincronización parcial: "+(data.warning??"Hay información de costos que no pudo actualizarse; se conservó el último registro conocido."):"Sincronización completada: "+data.records_read+" registros leídos y "+data.records_written+" actualizados.");
       await load();
     }catch(reason){setError(reason instanceof Error?reason.message:"Error durante la sincronización.");}
     finally{setSyncing(false);}
   }
   const latest=runs[0];
+  const latestStatusClass=latest?.status==="SUCCEEDED"?"posted-tag":"nature-tag";
+  const latestStatusLabel=latest?.status==="SUCCEEDED"?"Sincronización correcta":latest?.status==="PARTIAL"?"Sincronización parcial":latest?.status==="FAILED"?"Sincronización fallida":latest?.status??"Sin sincronizar";
   const entityNames:Record<string,string>={lots:"Ciclos",cycle_costs:"Costos por ciclo",inventory_stock:"Inventario (espejo)"};
   const costWarning=(reason?:string|null)=>{const warnings:Record<string,string>={BIOFLOC_SOURCE_REPORTS_INCOMPLETE:"Biofloc todavía marca el cálculo global de costos como incompleto; revisa prorrateos o costos pendientes en el origen.",BIOFLOC_COST_DETAIL_MISSING:"Biofloc todavía no entregó el detalle de costos consumidos.",BIOFLOC_COST_DETAIL_RECONCILIATION_MISMATCH:"El detalle de costos no coincide con el total informado por Biofloc.",BIOFLOC_INVENTORY_RECONCILIATION_PENDING:"Hay consumos de Biofloc que no concilian con las salidas de inventario.",BIOFLOC_FEED_COST_MISSING:"Hay alimento suministrado sin costo de consumo registrado.",BIOFLOC_FINGERLING_COST_MISSING:"Hay alevinos sembrados sin costo registrado.",AQUACONTA_MANUAL_PRODUCTION_COST_REVIEW:"Hay costos productivos manuales que pueden duplicar costos de Biofloc.",AQUACONTA_UNASSIGNED_PRODUCTION_COST_REVIEW:"Hay gastos productivos sin asociar a un ciclo ni distribuir.",BIOFLOC_DIRECT_COST_NOT_RECORDED:"Biofloc todavía no registra costos directos para este ciclo.",BIOFLOC_COST_DETAIL_INVALID_DATE_OR_AMOUNT:"El detalle de costos contiene fechas o importes inválidos."};return warnings[reason??""]??"Faltan costos productivos por conciliar.";};
   const financeCard=(title:string,values:{income:string;production_cost:string;operating_expenses:string;operating_result:string;allocated_shared_expenses?:string;result_after_shared_allocations?:string;result_complete?:boolean;result_unavailable_reason?:string|null;unassigned_production_cost?:string}|null)=>{
@@ -301,8 +303,9 @@ function BioflocCyclesPage({token}:{token:string}){
   return <section className="vouchers-page">
     <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> INTEGRACIÓN OPERATIVA</div><h1>Ciclos productivos</h1><p className="subtitle">Consulta costos productivos de Biofloc y el resultado financiero por ciclo.</p></div><button className="primary-action" onClick={sync} disabled={syncing||loading} title="Traer manualmente los ciclos y costos productivos desde Biofloc ERP">{syncing?"Sincronizando ciclos y costos…":"↻ Sincronizar ciclos y costos"}</button></div>
     {notice&&<div className="success-message">{notice}</div>}{error&&<div className="inline-error">{error}</div>}
-    <section className="panel sync-status-panel"><div className="panel-heading"><div><h2>Conexión con Biofloc ERP</h2><p>Integración unidireccional y credenciales de solo lectura</p></div><span className={latest?.status==="SUCCEEDED"?"posted-tag":"nature-tag"}>{latest?.status==="SUCCEEDED"?"Sincronización correcta":latest?.status??"Sin sincronizar"}</span></div>
+    <section className="panel sync-status-panel"><div className="panel-heading"><div><h2>Conexión con Biofloc ERP</h2><p>Integración unidireccional y credenciales de solo lectura</p></div><span className={latestStatusClass}>{latestStatusLabel}</span></div>
       <div className="sync-summary"><div><span>Última ejecución</span><strong>{latest?.finished_at?new Date(latest.finished_at).toLocaleString("es-CO"):"—"}</strong></div><div><span>Registros leídos</span><strong>{latest?.records_read??"—"}</strong></div><div><span>Registros actualizados</span><strong>{latest?.records_written??"—"}</strong></div></div>
+      {latest?.error_summary&&<p className="template-footnote">{latest.error_summary}</p>}
       <div className="sync-entities">{entities.map(entity=><span key={entity.source_entity}>{entityNames[entity.source_entity]??entity.source_entity}<strong>{entity.records}</strong></span>)}</div>
     </section>
     <section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Inventario de Biofloc · solo lectura</h2><p>Existencias físicas informadas por Biofloc. No se pueden editar desde AquaConta.</p></div><span className="period-label">{inventory.length} PRODUCTOS</span></div>
