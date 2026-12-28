@@ -712,3 +712,42 @@ h1,h2,p{margin-top:0}h1{font:700 27px Manrope,sans-serif;letter-spacing:-.8px;ma
 .statement-table .statement-review-row td:first-child{color:#c4b18e}
 .statement-table .statement-review-row:hover{background:rgba(190,145,73,.07)}
 @media(max-width:760px){.statement-color-guide{gap:8px 12px;padding:9px}.statement-color-guide span{font-size:8px}}
+
+/* Separación clara entre bloques del informe: lectura por secciones. */
+.financial-statements-panel{display:flex;flex-direction:column;gap:0;padding:24px 26px 28px}
+.financial-statements-panel>.panel-heading{margin-bottom:18px;padding-bottom:17px}
+.financial-statements-panel>.statement-color-guide{margin:0 0 22px;padding:12px 15px;gap:10px 24px}
+.statement-group-card{position:relative;margin:0 0 22px;padding:19px 20px 18px;border:1px solid #2c4434;border-radius:13px;background:linear-gradient(145deg,rgba(20,38,26,.94),rgba(13,25,18,.98));box-shadow:0 8px 22px rgba(0,0,0,.10);overflow:hidden}
+.statement-group-card:before{content:"";position:absolute;left:0;top:17px;bottom:17px;width:3px;border-radius:0 4px 4px 0;background:#65aa78}
+.balance-statement-card:before{background:#74a8d4}
+.cash-flow-statement-card:before{background:#c5a36c}
+.indicators-statement-card:before{background:#9b91d2}
+.statement-group-card .statement-section-heading{margin:0 0 17px;padding:0 0 13px;border-bottom:1px solid rgba(91,120,96,.28)}
+.statement-group-card .statement-section-heading h3{font-size:14px}
+.statement-group-card .statement-section-hint{font-size:10px;line-height:1.6;margin-top:6px}
+.statement-group-card .voucher-table-wrap{margin:0;border:1px solid rgba(56,79,62,.62);border-radius:9px;background:rgba(7,17,11,.38);overflow:hidden}
+.statement-group-card .statement-table{border-collapse:separate;border-spacing:0}
+.statement-group-card .statement-table td{padding:14px 17px;font-size:11px;line-height:1.55;border-bottom:1px solid rgba(65,89,70,.32)}
+.statement-group-card .statement-table td:first-child{width:68%;font-size:11px}
+.statement-group-card .statement-table td:last-child{font-size:12px}
+.statement-group-card .statement-table .statement-group-row td{padding:15px 17px 8px;background:rgba(37,61,43,.22);font-size:9px}
+.statement-group-card .statement-table .statement-subtotal-row td{padding-top:15px;padding-bottom:15px}
+.statement-group-card .statement-table .statement-grand-total td{padding:17px;font-size:12px}
+.statement-group-card .statement-table .statement-grand-total td:last-child{font-size:14px}
+.statement-group-card .template-footnote{margin:13px 0 0;padding:11px 13px;font-size:10px;line-height:1.7}
+.statement-group-card .statement-indicators-grid{gap:14px}
+.statement-group-card .statement-indicators-grid article{min-height:120px;padding:19px 18px 17px 21px;border-radius:10px}
+.statement-group-card .statement-indicators-grid article span{font-size:10px}
+.statement-group-card .statement-indicators-grid article strong{font-size:21px}
+.statement-group-card .statement-indicators-grid article p{font-size:10px;line-height:1.65}
+.financial-statements-panel>.template-footnote{margin:0;padding:12px 14px}
+@media(max-width:760px){
+ .financial-statements-panel{padding:16px 12px}
+ .statement-group-card{margin-bottom:15px;padding:15px 11px 13px;border-radius:10px}
+ .statement-group-card .statement-section-heading{margin-bottom:13px}
+ .statement-group-card .statement-table td{padding:12px 9px;font-size:10px}
+ .statement-group-card .statement-table td:first-child{width:62%;font-size:10px}
+ .statement-group-card .statement-table td:last-child{font-size:10px}
+ .statement-group-card .statement-table .statement-grand-total td{padding:14px 9px}
+ .statement-group-card .statement-indicators-grid{grid-template-columns:1fr}
+}
