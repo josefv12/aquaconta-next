@@ -195,3 +195,63 @@ def test_biofloc_purchase_snapshot_is_refreshed_with_inventory_sync():
     assert '("purchases",purchases)' in source
     assert "'purchases'" in source
     assert _biofloc_source_record_id("purchases", {"id": 77, "total": "150000"}) == 77
+
+
+def test_inventory_valuation_reconciles_stock_and_weighted_average_movement_costs():
+    from datetime import date
+    from app.main import _calculate_inventory_valuation
+
+    result = _calculate_inventory_valuation(
+        [{"producto_id": 7, "stock_actual": "5.000"}],
+        [{"id": 1, "afecta_stock": 1}, {"id": 2, "afecta_stock": -1}],
+        [
+            {"id": 1, "producto_id": 7, "tipo_movimiento_id": 1, "cantidad": "10", "costo_total": "200", "fecha_hora": "2026-12-01T10:00:00Z"},
+            {"id": 2, "producto_id": 7, "tipo_movimiento_id": 2, "cantidad": "5", "costo_total": "100", "fecha_hora": "2026-12-10T10:00:00Z"},
+        ],
+        date(2026, 12, 31),
+    )
+
+    assert result["complete"] is True
+    assert result["value"] == "100.00"
+    assert result["products_with_stock"] == 1
+    assert result["products_without_valuation"] == 0
+
+
+def test_inventory_valuation_is_incomplete_when_stock_and_movements_do_not_reconcile():
+    from datetime import date
+    from app.main import _calculate_inventory_valuation
+
+    result = _calculate_inventory_valuation(
+        [{"producto_id": 7, "stock_actual": "6.000"}],
+        [{"id": 1, "afecta_stock": 1}],
+        [{"id": 1, "producto_id": 7, "tipo_movimiento_id": 1, "cantidad": "5", "costo_total": "100", "fecha_hora": "2026-12-01T10:00:00Z"}],
+        date(2026, 12, 31),
+    )
+
+    assert result["complete"] is False
+    assert result["value"] is None
+    assert result["products_without_valuation"] == 1
+
+
+def test_inventory_valuation_is_incomplete_when_any_movement_has_no_cost():
+    from datetime import date
+    from app.main import _calculate_inventory_valuation
+
+    result = _calculate_inventory_valuation(
+        [{"producto_id": 7, "stock_actual": "5.000"}],
+        [{"id": 1, "afecta_stock": 1}],
+        [{"id": 1, "producto_id": 7, "tipo_movimiento_id": 1, "cantidad": "5", "costo_total": None, "fecha_hora": "2026-12-01T10:00:00Z"}],
+        date(2026, 12, 31),
+    )
+
+    assert result["complete"] is False
+    assert result["value"] is None
+
+
+def test_inventory_valuation_does_not_assume_empty_snapshot_means_zero_inventory():
+    from datetime import date
+    from app.main import _calculate_inventory_valuation
+
+    result = _calculate_inventory_valuation([], [], [], date(2026, 12, 31))
+    assert result["complete"] is False
+    assert result["value"] is None
