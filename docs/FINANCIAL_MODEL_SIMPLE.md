@@ -21,6 +21,12 @@ AquaConta es una herramienta de gestión financiera para una piscícola. No requ
 - Las perspectivas por ciclo son acumulada y mensual; no se muestran proyecciones.
 - Los datos productivos siguen perteneciendo a Biofloc ERP.
 
+## Compras e inventario de Biofloc
+- Las compras de alimento, alevinos e insumos que se reflejan desde Biofloc no se reconocen como gasto de producción por el solo hecho de comprarse.
+- La sincronización conserva el registro de compras y lo concilia por fecha, producto y subtotal con la transacción de AquaConta.
+- El desembolso real permanece en el flujo de efectivo; el costo se reconoce en resultados cuando Biofloc informa el consumo conciliado por ciclo.
+- El inventario físico sigue siendo propiedad y responsabilidad operativa de Biofloc. El endpoint actual de existencias no entrega costo valorizado, por lo que el balance identifica el inventario con existencia pero sin valoración y no se declara completo.
+
 ## Informes y límites de integridad
 - El estado de resultados utiliza causación y no confunde ventas con recaudos ni gastos reconocidos con pagos.
 - El flujo de efectivo se reconstruye con movimientos fechados y excluye transferencias internas del ingreso y gasto consolidado.
