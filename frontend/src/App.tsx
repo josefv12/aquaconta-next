@@ -1180,7 +1180,7 @@ function App() {
                     const expenseHeight=item.expense>0?Math.max(2,item.expense/maximum*100):0;
                     const ownerHeight=item.ownerContributions>0?Math.max(2,item.ownerContributions/maximum*100):0;
                     return <div className="trend-month" key={index} title={`${item.label}: ingresos operacionales ${formatCOP(item.income)} · aportes ${formatCOP(item.ownerContributions)} · egresos totales ${formatCOP(item.expense)} · Biofloc ${formatCOP(item.biofloc)}${item.bioflocComplete ? "" : " · advertencia en origen Biofloc"}`}>
-                      <div className="trend-columns"><span className="trend-bar income" style={{height:`${incomeHeight}%`}}/><span className="trend-bar owner" style={{height:`${ownerHeight}%`}}/><span className="trend-bar expense" style={{height:`${expenseHeight}%`}}/></div>
+                      <div className="trend-columns"><span className="trend-bar income" style={{height:`${incomeHeight}%`,display:item.income>0?"block":"none"}}/><span className="trend-bar owner" style={{height:`${ownerHeight}%`,display:item.ownerContributions>0?"block":"none"}}/><span className="trend-bar expense" style={{height:`${expenseHeight}%`,display:item.expense>0?"block":"none"}}/></div>
                       <small>{item.label}</small>
                     </div>;
                   })}</div>
