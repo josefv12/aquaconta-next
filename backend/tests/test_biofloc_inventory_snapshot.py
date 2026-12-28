@@ -62,3 +62,32 @@ def test_biofloc_legacy_payload_without_completeness_flag_uses_detail_checks():
     from app.main import _biofloc_source_costs_complete
 
     assert _biofloc_source_costs_complete({})
+
+
+
+def test_biofloc_finance_flags_are_read_from_nested_cost_detail():
+    from app.main import _biofloc_finances_from_snapshot
+
+    snapshot = {
+        "cost_detail": {
+            "finanzas": {
+                "costos_completos": False,
+                "costos_completos_motivo": "COSTOS_INCOMPLETOS_SIN_PRORRATEOS",
+            }
+        }
+    }
+
+    assert _biofloc_finances_from_snapshot(snapshot) == {
+        "costos_completos": False,
+        "costos_completos_motivo": "COSTOS_INCOMPLETOS_SIN_PRORRATEOS",
+    }
+
+
+def test_biofloc_finance_flags_keep_legacy_top_level_fallback():
+    from app.main import _biofloc_finances_from_snapshot
+
+    snapshot = {"finanzas": {"costos_completos": False}}
+
+    assert _biofloc_finances_from_snapshot(snapshot) == {
+        "costos_completos": False
+    }
