@@ -1319,7 +1319,7 @@ def _biofloc_sync_status(
         )
     if not inventory_movement_snapshot_complete:
         warnings.append(
-            "El historial de movimientos de inventario no permite valorar todas las existencias; se conserva la información anterior."
+            "El historial de movimientos de inventario no permite conciliar cantidades y costos; la valoración de existencias queda pendiente."
         )
     if warnings:
         return "PARTIAL"," ".join(warnings)
