@@ -584,6 +584,14 @@ def test_login_is_rate_limited_across_requests_on_disposable_postgres(monkeypatc
             "INSERT INTO business_memberships(business_id,user_id,role) VALUES (%s,%s,'OWNER')",
             (business_id, user_id),
         )
+        connection.execute(
+            """
+            INSERT INTO simple_cash_accounts(
+                business_id,account_type,name,opening_balance,opening_balance_configured
+            ) VALUES (%s,'BANK','Banco de prueba',0,FALSE)
+            """,
+            (business_id,),
+        )
 
     client = TestClient(main_module.app)
     try:
