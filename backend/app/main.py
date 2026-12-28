@@ -3637,7 +3637,7 @@ def simple_finance_trend(
                        ), totals AS (
                          SELECT date_trunc('month', t.transaction_date)::date AS month_start,
                            COALESCE(SUM(CASE
-                             WHEN t.transaction_type='INCOME' AND c.name<>'Aportes del propietario'
+                             WHEN t.transaction_type='INCOME' AND c.name='Venta de pescado'
                              THEN t.amount ELSE 0 END),0)::numeric(18,2) AS income,
                            COALESCE(SUM(CASE
                              WHEN t.transaction_type='INCOME' AND c.name='Aportes del propietario'
