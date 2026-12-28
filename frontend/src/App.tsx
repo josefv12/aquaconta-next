@@ -250,7 +250,8 @@ function BioflocCyclesPage({token,activeOnly=false}:{token:string;activeOnly?:bo
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
   const money=(value:string|number|null|undefined)=>value==null?"—":new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value));
-  const visibleCycles=activeOnly?cycles.filter(item=>String(item.lot.estado?.nombre??"").toUpperCase()==="ACTIVO"):cycles;\n  const selectedCycle=cycles.find(c=>c.lot.codigo===selectedCode);
+  const visibleCycles=activeOnly?cycles.filter(item=>String(item.lot.estado?.nombre??"").toUpperCase()==="ACTIVO"):cycles;
+  const selectedCycle=cycles.find(c=>c.lot.codigo===selectedCode);
   const selectedCostDetail=selectedCycle?.costs?.cost_detail;
   const costBreakdown=[
     {label:"Insumos Biofloc",value:Number(selectedCostDetail?.biofloc_insumos??0),color:"#24579a"},
