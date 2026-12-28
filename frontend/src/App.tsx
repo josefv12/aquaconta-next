@@ -890,53 +890,53 @@ function SimpleReportsPage({token}:{token:string}){
       {unassignedCosts.length>0&&<section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Gastos productivos sin asignar</h2><p>Estos movimientos no tienen ciclo ni distribución compartida confirmada; por eso bloquean el acumulado.</p></div><span className="period-label">{cop(unassignedCosts.reduce((sum,item)=>sum+Number(item.amount),0))}</span></div><div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Fecha</th><th>Categoría</th><th>Descripción</th><th>Tercero</th><th>Valor</th><th>Estado</th></tr></thead><tbody>{unassignedCosts.map(item=><tr key={item.id}><td>{item.transaction_date}</td><td>{item.category_name}</td><td>{item.description}</td><td>{item.third_party_name??"—"}</td><td>{cop(item.amount)}</td><td>{item.status==="PAID"?"Pagado":item.status==="PARTIAL"?"Parcial":"Pendiente"}</td></tr>)}</tbody></table></div><p className="template-footnote">Clasifica cada gasto asociándolo a un ciclo o marcándolo como compartido y distribuyéndolo. No se modifica automáticamente.</p></section>}
       {statements&&<section className="panel vouchers-list-panel financial-statements-panel">
         <div className="panel-heading"><div><h2>Estados financieros</h2><p>Información real del periodo, con base en causación y movimientos de dinero.</p></div><span className="period-label">{statements.period?.month}</span></div>
-        <div className="report-section-heading statement-section-heading"><h3>Estado de resultados</h3><span className={statements.income_statement?.costs_complete?"posted-tag":"nature-tag"}>{statements.income_statement?.costs_complete?"Costos conciliados":"Resultado pendiente"}</span></div>
+        <div className="report-section-heading statement-section-heading"><div><h3>Estado de resultados</h3><p className="statement-section-hint">Muestra cuánto vendiste, cuánto costó producir y qué resultado quedó.</p></div><span className={statements.income_statement?.costs_complete?"posted-tag":"nature-tag"}>{statements.income_statement?.costs_complete?"Costos conciliados":"Resultado pendiente"}</span></div>
         <div className="voucher-table-wrap"><table className="template-table voucher-table statement-table income-statement-table"><tbody>
-          <tr className="statement-total-row"><td>Ingresos reconocidos</td><td>{cop(statements.income_statement?.revenue)}</td></tr>
-          <tr><td>Costos de producción · Biofloc y manuales</td><td>{cop(statements.income_statement?.production_cost)}</td></tr>
+          <tr className="statement-positive-row"><td>Ingresos reconocidos <small>Ventas de pescado</small></td><td>{cop(statements.income_statement?.revenue)}</td></tr>
+          <tr className="statement-negative-row"><td>Costos de producción · Biofloc y manuales</td><td>{cop(statements.income_statement?.production_cost)}</td></tr>
           <tr className="statement-subtotal-row"><td>Utilidad bruta</td><td>{cop(statements.income_statement?.gross_profit)}</td></tr>
-          <tr><td>Gastos operativos</td><td>{cop(statements.income_statement?.operating_expenses)}</td></tr>
+          <tr className="statement-negative-row"><td>Gastos operativos</td><td>{cop(statements.income_statement?.operating_expenses)}</td></tr>
           <tr className="statement-subtotal-row"><td>Resultado operativo</td><td>{cop(statements.income_statement?.operating_profit)}</td></tr>
-          <tr><td>Gastos financieros</td><td>{cop(statements.income_statement?.financial_expenses)}</td></tr>
-          <tr className="statement-grand-total"><td><strong>Resultado neto</strong></td><td><strong>{cop(statements.income_statement?.net_profit)}</strong></td></tr>
+          <tr className="statement-negative-row"><td>Gastos financieros</td><td>{cop(statements.income_statement?.financial_expenses)}</td></tr>
+          <tr className={"statement-grand-total "+(Number(statements.income_statement?.net_profit??0)>=0?"statement-positive-row":"statement-negative-row")}><td><strong>Resultado neto</strong></td><td><strong>{cop(statements.income_statement?.net_profit)}</strong></td></tr>
         </tbody></table></div>
         {!statements.income_statement?.costs_complete&&<p className="template-footnote">El resultado no se presenta como definitivo: {statements.income_statement?.incomplete_reason??"faltan costos productivos conciliados."}</p>}
-        <div className="report-section-heading statement-section-heading"><h3>Balance de situación financiera</h3><span className="nature-tag">{statements.balance_sheet?.inventory_valuation_complete?"Balance parcial · inventario conciliado":"Balance parcial · inventario pendiente"}</span></div>
+        <div className="report-section-heading statement-section-heading"><div><h3>Balance de situación financiera</h3><p className="statement-section-hint">Lo que tienes, lo que debes y el patrimonio identificado.</p></div><span className="nature-tag">{statements.balance_sheet?.inventory_valuation_complete?"Balance parcial · inventario conciliado":"Balance parcial · inventario pendiente"}</span></div>
         <div className="voucher-table-wrap"><table className="template-table voucher-table statement-table balance-sheet-table"><tbody>
           <tr className="statement-group-row"><td>Activos</td><td></td></tr>
-          <tr><td>Efectivo y bancos</td><td>{cop(statements.balance_sheet?.cash_and_banks)}</td></tr>
-          <tr><td>Cuentas por cobrar</td><td>{cop(statements.balance_sheet?.accounts_receivable)}</td></tr>
-          <tr><td>Inventario valorizado</td><td>{cop(statements.balance_sheet?.inventory_value)}</td></tr>
-          <tr><td>Activos corrientes identificados</td><td>{cop(statements.balance_sheet?.known_current_assets)}</td></tr>
+          <tr className="statement-positive-row"><td>Efectivo y bancos</td><td>{cop(statements.balance_sheet?.cash_and_banks)}</td></tr>
+          <tr className="statement-positive-row"><td>Cuentas por cobrar</td><td>{cop(statements.balance_sheet?.accounts_receivable)}</td></tr>
+          <tr className="statement-positive-row"><td>Inventario valorizado</td><td>{cop(statements.balance_sheet?.inventory_value)}</td></tr>
+          <tr className="statement-subtotal-row statement-positive-row"><td>Activos corrientes identificados</td><td>{cop(statements.balance_sheet?.known_current_assets)}</td></tr>
           <tr className="statement-group-row"><td>Pasivos</td><td></td></tr>
-          <tr><td>Cuentas por pagar</td><td>{cop(statements.balance_sheet?.accounts_payable)}</td></tr>
-          <tr><td>Préstamos pendientes</td><td>{cop(statements.balance_sheet?.outstanding_loans)}</td></tr>
-          <tr><td>Obligaciones identificadas</td><td>{cop(statements.balance_sheet?.known_liabilities)}</td></tr>
+          <tr className="statement-negative-row"><td>Cuentas por pagar</td><td>{cop(statements.balance_sheet?.accounts_payable)}</td></tr>
+          <tr className="statement-negative-row"><td>Préstamos pendientes</td><td>{cop(statements.balance_sheet?.outstanding_loans)}</td></tr>
+          <tr className="statement-subtotal-row statement-negative-row"><td>Obligaciones identificadas</td><td>{cop(statements.balance_sheet?.known_liabilities)}</td></tr>
           <tr className="statement-group-row"><td>Patrimonio</td><td></td></tr>
           <tr><td>Saldos iniciales registrados</td><td>{cop(statements.balance_sheet?.opening_balances)}</td></tr>
-          <tr><td>Aportes acumulados del propietario</td><td>{cop(statements.balance_sheet?.owner_contributions)}</td></tr>
-          <tr><td>Resultados acumulados</td><td>{cop(statements.balance_sheet?.retained_earnings)}</td></tr>
-          <tr><td>Patrimonio registrado</td><td>{cop(statements.balance_sheet?.registered_equity)}</td></tr>
+          <tr className="statement-positive-row"><td>Aportes acumulados del propietario</td><td>{cop(statements.balance_sheet?.owner_contributions)}</td></tr>
+          <tr className={Number(statements.balance_sheet?.retained_earnings??0)>=0?"statement-positive-row":"statement-negative-row"}><td>Resultados acumulados</td><td>{cop(statements.balance_sheet?.retained_earnings)}</td></tr>
+          <tr className="statement-subtotal-row statement-positive-row"><td>Patrimonio registrado</td><td>{cop(statements.balance_sheet?.registered_equity)}</td></tr>
           <tr><td>Diferencia por conciliar</td><td>{cop(statements.balance_sheet?.balance_difference)}</td></tr>
           <tr><td>Productos con existencias sin valoración</td><td>{statements.balance_sheet?.products_with_stock_without_financial_valuation??0}</td></tr>
         </tbody></table></div>
         <p className="template-footnote">Este balance todavía no se considera completo. {statements.balance_sheet?.missing_components?.join(" ")}</p><p className="template-footnote">{statements.balance_sheet?.note}</p>
-        <div className="report-section-heading statement-section-heading"><h3>Flujo de efectivo</h3><span className={statements.cash_flow?.reconciled?"posted-tag":"nature-tag"}>{statements.cash_flow?.reconciled?"Conciliado":"Revisar conciliación"}</span></div>
+        <div className="report-section-heading statement-section-heading"><div><h3>Flujo de efectivo</h3><p className="statement-section-hint">El dinero que entró y salió realmente de caja y bancos.</p></div><span className={statements.cash_flow?.reconciled?"posted-tag":"nature-tag"}>{statements.cash_flow?.reconciled?"Conciliado":"Revisar conciliación"}</span></div>
         <div className="voucher-table-wrap"><table className="template-table voucher-table statement-table cash-flow-table"><tbody>
           <tr><td>Saldo inicial de caja y bancos</td><td>{cop(statements.cash_flow?.opening_cash_and_banks)}</td></tr>
-          <tr><td>Cobros recibidos</td><td>{cop(statements.cash_flow?.collections)}</td></tr>
-          <tr><td>Aportes del propietario</td><td>{cop(statements.cash_flow?.owner_contributions)}</td></tr>
-          <tr><td>Desembolsos de préstamos</td><td>{cop(statements.cash_flow?.loan_disbursements)}</td></tr>
-          <tr><td>Pagos realizados</td><td>{cop(statements.cash_flow?.cash_disbursements)}</td></tr>
-          <tr className="statement-subtotal-row"><td>Flujo neto</td><td>{cop(statements.cash_flow?.net_cash_flow)}</td></tr>
-          <tr className="statement-grand-total"><td>Saldo final de caja y bancos</td><td>{cop(statements.cash_flow?.closing_cash_and_banks)}</td></tr>
+          <tr className="statement-positive-row"><td>Cobros recibidos <small>Incluye recaudos por ventas</small></td><td>{cop(statements.cash_flow?.collections)}</td></tr>
+          <tr className="statement-positive-row"><td>Aportes del propietario</td><td>{cop(statements.cash_flow?.owner_contributions)}</td></tr>
+          <tr className="statement-positive-row"><td>Desembolsos de préstamos</td><td>{cop(statements.cash_flow?.loan_disbursements)}</td></tr>
+          <tr className="statement-negative-row"><td>Pagos realizados</td><td>{cop(statements.cash_flow?.cash_disbursements)}</td></tr>
+          <tr className={"statement-subtotal-row "+(Number(statements.cash_flow?.net_cash_flow??0)>=0?"statement-positive-row":"statement-negative-row")}><td>Flujo neto</td><td>{cop(statements.cash_flow?.net_cash_flow)}</td></tr>
+          <tr className="statement-grand-total statement-positive-row"><td>Saldo final de caja y bancos</td><td>{cop(statements.cash_flow?.closing_cash_and_banks)}</td></tr>
           <tr><td>Diferencia de conciliación</td><td>{cop(statements.cash_flow?.reconciliation_difference)}</td></tr>
         </tbody></table></div>
-        <div className="report-section-heading statement-section-heading"><h3>Indicadores financieros disponibles</h3></div>
+        <div className="report-section-heading statement-section-heading"><div><h3>Indicadores financieros disponibles</h3><p className="statement-section-hint">Señales rápidas para entender liquidez y nivel de deuda.</p></div></div>
         <div className="report-metric-grid statement-indicators-grid">
-          <article><span>Capital de trabajo conocido</span><strong>{cop(statements.indicators?.working_capital)}</strong><p>Activos corrientes identificados − cuentas por pagar.</p></article>
+          <article className={Number(statements.indicators?.working_capital??0)>=0?"statement-indicator-positive":"statement-indicator-negative"}><span>Capital de trabajo conocido</span><strong>{cop(statements.indicators?.working_capital)}</strong><p>Activos corrientes identificados − cuentas por pagar.</p></article>
           <article><span>Liquidez corriente conocida</span><strong>{statements.indicators?.current_ratio??"No disponible"}</strong><p>Activos corrientes identificados / cuentas por pagar; no incluye la porción corriente de préstamos.</p></article>
-          <article><span>Deuda identificada</span><strong>{cop(statements.indicators?.total_known_debt)}</strong><p>Préstamos y cuentas por pagar.</p></article>
+          <article className="statement-indicator-negative"><span>Deuda identificada</span><strong>{cop(statements.indicators?.total_known_debt)}</strong><p>Préstamos y cuentas por pagar.</p></article>
         </div>
         {(statements.indicators?.fca_by_cycle??[]).length>0&&<><div className="report-section-heading"><h3>Indicadores productivos informados por Biofloc</h3></div><p className="template-footnote">Son los últimos valores recibidos en la sincronización, no una reconstrucción histórica del mes seleccionado.</p><div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Ciclo</th><th>FCA</th><th>Costo por kg</th><th>Actualizado</th></tr></thead><tbody>{statements.indicators.fca_by_cycle.map((item:any)=><tr key={item.cycle_external_id}><td>{item.cycle_external_id}</td><td>{item.fca??"—"}</td><td>{cop(item.cost_per_kg)}</td><td>{item.synced_at?new Date(item.synced_at).toLocaleString("es-CO"):"—"}</td></tr>)}</tbody></table></div></>}
       </section>}
