@@ -1466,7 +1466,9 @@ def test_finance_dashboard_separates_current_and_historical_cash_and_exposes_bal
     assert '"working_capital"' in source
     assert '"active_count"' in source
     assert '"active_cycles_accumulated_cost"' in source
-    assert '"unassigned_production_costs": cycle_data.get("unassigned_production_costs", [])' in source
+    assert "current_cycle_data = (" in source
+    assert "year=today.year, month=today.month, as_of=today" in source
+    assert '"unassigned_production_costs": current_cycle_data.get("unassigned_production_costs", [])' in source
 
 
 def test_finance_trend_includes_biofloc_consumption_by_local_application_month():
