@@ -101,3 +101,56 @@ def test_cycle_financial_projections_are_not_exposed_by_the_api():
         if getattr(route, "path", None) == "/api/v1/cycles/{cycle_external_id}/projection"
     ]
     assert projection_routes == []
+
+
+def test_financial_statement_classifies_revenue_production_and_financing():
+    from decimal import Decimal
+    from app.main import _build_income_statement
+
+    result = _build_income_statement(
+        [
+            {"name": "Venta de tilapia", "category_type": "INCOME", "amount": Decimal("500000")},
+            {"name": "Aportes del propietario", "category_type": "INCOME", "amount": Decimal("100000")},
+            {"name": "Alimento", "category_type": "EXPENSE", "amount": Decimal("120000")},
+            {"name": "Arriendo", "category_type": "EXPENSE", "amount": Decimal("50000")},
+            {"name": "Intereses y financiación", "category_type": "EXPENSE", "amount": Decimal("10000")},
+        ],
+        Decimal("80000"),
+        True,
+        None,
+    )
+
+    assert result["revenue"] == "500000.00"
+    assert result["production_cost"] == "200000.00"
+    assert result["operating_expenses"] == "50000.00"
+    assert result["financial_expenses"] == "10000.00"
+    assert result["net_profit"] == "240000.00"
+    assert result["costs_complete"] is True
+
+
+def test_financial_statement_hides_profit_when_production_costs_are_incomplete():
+    from decimal import Decimal
+    from app.main import _build_income_statement
+
+    result = _build_income_statement(
+        [{"name": "Venta de tilapia", "category_type": "INCOME", "amount": Decimal("500000")}],
+        Decimal("0"),
+        False,
+        "Faltan costos productivos conciliados.",
+    )
+
+    assert result["revenue"] == "500000.00"
+    assert result["net_profit"] is None
+    assert result["gross_profit"] is None
+    assert result["costs_complete"] is False
+
+
+def test_monthly_financial_statements_endpoint_is_registered():
+    from app.main import app
+
+    routes = [
+        route for route in app.routes
+        if getattr(route, "path", None) == "/api/v1/finance/statements"
+    ]
+    assert len(routes) == 1
+    assert "GET" in routes[0].methods
