@@ -252,7 +252,7 @@ function BioflocCyclesPage({token,activeOnly=false}:{token:string;activeOnly?:bo
   const [notice,setNotice]=useState("");
   const money=(value:string|number|null|undefined)=>value==null?"—":new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value));
   const visibleCycles=activeOnly?cycles.filter(item=>String(item.lot.estado?.nombre??"").toUpperCase()==="ACTIVO"):cycles;
-  const selectedCycle=cycles.find(c=>c.lot.codigo===selectedCode);
+  const selectedCycle=(activeOnly?visibleCycles:cycles).find(c=>c.lot.codigo===selectedCode);
   const selectedCostDetail=selectedCycle?.costs?.cost_detail;
   const costBreakdown=[
     {label:"Insumos Biofloc",value:Number(selectedCostDetail?.biofloc_insumos??0),color:"#24579a"},
@@ -277,17 +277,17 @@ function BioflocCyclesPage({token,activeOnly=false}:{token:string;activeOnly?:bo
       const month=yearMonth.find(p=>p.type==="month")?.value;
       const [cycleRes,statusRes,financeRes,inventoryRes]=await Promise.all([
         fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/cycles",{headers}),
-        fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/status",{headers}),
+        activeOnly?Promise.resolve(null):fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/status",{headers}),
         fetch(import.meta.env.VITE_API_URL+"/api/v1/cycles/financial-summary?year="+year+"&month="+month,{headers}),
-        fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/inventory",{headers})
+        activeOnly?Promise.resolve(null):fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/inventory",{headers})
       ]);
-      if(!cycleRes.ok||!statusRes.ok||!financeRes.ok||!inventoryRes.ok)throw new Error("No fue posible consultar la integración de Biofloc.");
-      const [cycleData,statusData,financeData,inventoryData]=await Promise.all([cycleRes.json(),statusRes.json(),financeRes.json(),inventoryRes.json()]);
-      setInventory(inventoryData.items??[]);setInventorySyncAt(inventoryData.last_successful_sync??null);
+      if(!cycleRes.ok||!financeRes.ok||(statusRes&&!statusRes.ok)||(inventoryRes&&!inventoryRes.ok))throw new Error("No fue posible consultar la información de los ciclos.");
+      const [cycleData,statusData,financeData,inventoryData]=await Promise.all([cycleRes.json(),statusRes?statusRes.json():Promise.resolve(null),financeRes.json(),inventoryRes?inventoryRes.json():Promise.resolve(null)]);
+      if(!activeOnly){setInventory(inventoryData?.items??[]);setInventorySyncAt(inventoryData?.last_successful_sync??null);setRuns(statusData?.runs??[]);setEntities(statusData?.entities??[]);}
       const financeMap:Record<string,CycleFinancialView>={};
       for(const item of financeData.cycles as CycleFinancialView[])financeMap[item.cycle_external_id]=item;
       const nextCycles=(cycleData.cycles as BioflocCycle[]).map(item=>({...item,finance:financeMap[item.lot.codigo]}));
-      setCycles(nextCycles);setRuns(statusData.runs);setEntities(statusData.entities);setUnassignedCosts(cycleData.unassigned_production_costs??[]);
+      setCycles(nextCycles);setUnassignedCosts(cycleData.unassigned_production_costs??[]);
       if(selectedCode&&!nextCycles.some(c=>c.lot.codigo===selectedCode)){setSelectedCode("");}
 
 
