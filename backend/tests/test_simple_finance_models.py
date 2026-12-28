@@ -1147,6 +1147,8 @@ def test_finance_trend_uses_one_query_and_returns_twelve_months(monkeypatch):
         "month": "2026-12",
         "income": "30000",
         "expense": "151945",
+        "biofloc_expense": "0.00",
+        "biofloc_source_complete": True,
     }
 
 def test_manual_shared_expense_allocation_refreshes_live_source_before_reallocation():
