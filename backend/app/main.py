@@ -3938,7 +3938,8 @@ def simple_financial_statements(
                     SELECT
                       payload->'lote'->>'codigo' AS cycle_external_id,
                       NULLIF(payload->'eficiencia'->>'fca','') AS fca,
-                      NULLIF(payload->'cost_detail'->>'costo_por_kg','') AS cost_per_kg
+                      NULLIF(payload->'cost_detail'->>'costo_por_kg','') AS cost_per_kg,
+                      synced_at
                     FROM integration_source_records
                     WHERE business_id=%s AND source_system='BIOFLOC_ERP'
                       AND source_entity='cycle_costs' AND source_deleted_at IS NULL
@@ -4043,6 +4044,7 @@ def simple_financial_statements(
                 "cycle_external_id":row.get("cycle_external_id"),
                 "fca":str(fca) if fca is not None else None,
                 "cost_per_kg":str(cost_per_kg) if cost_per_kg is not None else None,
+                "synced_at":row["synced_at"].isoformat() if row.get("synced_at") else None,
             })
 
     return {
