@@ -1141,7 +1141,7 @@ def test_finance_trend_uses_one_query_and_returns_twelve_months(monkeypatch):
 
     assert len(calls) == 1
     assert "generate_series" in connection.cursor_instance.query
-    assert "t.transaction_type='INCOME' AND c.name='Venta de pescado'" in connection.cursor_instance.query
+    assert "t.transaction_type='INCOME' AND c.name IN ('Venta de pescado','Venta de tilapia')" in connection.cursor_instance.query
     assert connection.cursor_instance.params[2] == business_id
     assert result["periods"][0]["month"] == "2026-01"
     assert result["periods"][-1] == {
