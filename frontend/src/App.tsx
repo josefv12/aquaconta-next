@@ -986,7 +986,6 @@ function App() {
 
   const [reportMonthSelection, setReportMonthSelection] = useState(todayInBogota().slice(0,7));
   const [reportYear, reportMonth] = reportMonthSelection.split("-").map(Number);
-  const periodLabel = new Intl.DateTimeFormat("es-CO", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(reportYear,reportMonth-1,1)));
   const currentMonthLimit = todayInBogota().slice(0,7);
   const formatCOP = (value: string | number) => new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 2 }).format(Number(value || 0));
   const dashboardIncome = Number(dashboard?.income_recognized ?? 0);
@@ -1130,7 +1129,7 @@ function App() {
               <p className="subtitle">Una visión clara del dinero y el rendimiento de tu operación piscícola.</p>
             </div>
             <label className="date-filter">Periodo
-              <input type="month" value={reportMonthSelection} max={currentMonthLimit} onChange={event=>setReportMonthSelection(event.target.value)} aria-label="Seleccionar periodo del resumen financiero"/>
+              <input type="month" value={reportMonthSelection} max={currentMonthLimit} onChange={event=>{if(event.target.value)setReportMonthSelection(event.target.value);}} aria-label="Seleccionar periodo del resumen financiero"/>
             </label>
           </div>
 
