@@ -3892,6 +3892,251 @@ def simple_finance_summary(
     }
 
 
+
+
+def _statement_money(value: Any) -> Decimal:
+    return Decimal(str(value or "0")).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
+
+
+def _build_income_statement(
+    category_rows: list[dict[str, Any]],
+    biofloc_cost: Decimal,
+    costs_complete: bool,
+    incomplete_reason: str | None,
+) -> dict[str, Any]:
+    production_names={"Alimento","Alevinos","Insumos de biofloc","Energía","Mano de obra","Sanidad y manejo"}
+    financial_names={"Intereses y financiación"}
+    income=Decimal("0.00")
+    manual_production=Decimal("0.00")
+    operating=Decimal("0.00")
+    financial=Decimal("0.00")
+    for row in category_rows:
+        amount=_statement_money(row.get("amount"))
+        name=str(row.get("name") or "")
+        category_type=str(row.get("category_type") or "")
+        if category_type=="INCOME" and name!="Aportes del propietario":
+            income+=amount
+        elif category_type=="EXPENSE":
+            if name in production_names:
+                manual_production+=amount
+            elif name in financial_names:
+                financial+=amount
+            else:
+                operating+=amount
+    production=(manual_production+biofloc_cost).quantize(Decimal("0.01"))
+    total=(production+operating+financial).quantize(Decimal("0.01"))
+    gross=(income-production).quantize(Decimal("0.01"))
+    operating_result=(gross-operating).quantize(Decimal("0.01"))
+    net=(operating_result-financial).quantize(Decimal("0.01"))
+    return {
+        "revenue":str(income),
+        "manual_production_cost":str(manual_production),
+        "biofloc_consumption_cost":str(biofloc_cost),
+        "production_cost":str(production),
+        "gross_profit":str(gross) if costs_complete else None,
+        "operating_expenses":str(operating),
+        "operating_profit":str(operating_result) if costs_complete else None,
+        "financial_expenses":str(financial),
+        "total_expenses":str(total),
+        "net_profit":str(net) if costs_complete else None,
+        "gross_margin_pct":str((gross/income*Decimal("100")).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)) if costs_complete and income>0 else None,
+        "net_margin_pct":str((net/income*Decimal("100")).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)) if costs_complete and income>0 else None,
+        "costs_complete":costs_complete,
+        "incomplete_reason":incomplete_reason,
+    }
+
+
+@app.get("/api/v1/finance/statements",tags=["reports"])
+def simple_financial_statements(
+    month: str,
+    identity: dict[str,str] = Depends(current_identity),
+) -> dict[str,Any]:
+    try:
+        period_start=date.fromisoformat(f"{month}-01")
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail="El mes debe tener formato AAAA-MM") from exc
+    if not 2000<=period_start.year<=2200:
+        raise HTTPException(status_code=422,detail="El año del periodo no es válido")
+    period_end=date(period_start.year,period_start.month,calendar.monthrange(period_start.year,period_start.month)[1])
+    previous_day=date.fromordinal(period_start.toordinal()-1)
+
+    # Reuse the same production and financial calculations already used by the
+    # monthly screens. The statement endpoint does not introduce a second ledger.
+    current=simple_finance_summary(month=month,as_of=period_end,identity=identity)
+    previous=simple_finance_summary(as_of=previous_day,identity=identity)
+    cycle_data=cycle_financial_summary(year=period_start.year,month=period_start.month,identity=identity)
+
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT c.name,c.category_type,COALESCE(SUM(t.amount),0)::numeric(18,2) AS amount
+                    FROM financial_transactions t
+                    JOIN financial_categories c ON c.id=t.category_id
+                    WHERE t.business_id=%s
+                      AND t.transaction_date BETWEEN %s AND %s
+                      AND (t.status<>'CANCELLED' OR t.cancelled_at::date>%s)
+                    GROUP BY c.name,c.category_type
+                    ORDER BY c.category_type,c.name
+                    """,
+                    (identity["business_id"],period_start,period_end,period_end),
+                )
+                category_rows=cursor.fetchall()
+                cursor.execute(
+                    """
+                    SELECT COALESCE(SUM(
+                      GREATEST(l.principal_amount-COALESCE(paid.principal_paid,0),0)
+                      + CASE WHEN l.status='ACTIVE' THEN l.grace_interest_pending ELSE 0 END
+                    ),0)::numeric(18,2) AS outstanding_debt
+                    FROM simple_loans l
+                    LEFT JOIN LATERAL (
+                      SELECT COALESCE(SUM(p.principal_amount),0)::numeric(18,2) AS principal_paid
+                      FROM simple_loan_payments p
+                      LEFT JOIN simple_cash_movements reversal
+                        ON reversal.id=p.reversal_cash_movement_id
+                      WHERE p.loan_id=l.id
+                        AND p.payment_date<=%s
+                        AND (p.reversal_cash_movement_id IS NULL OR reversal.movement_date>%s)
+                    ) paid ON TRUE
+                    WHERE l.business_id=%s AND l.start_date<=%s
+                    """,
+                    (period_end,period_end,identity["business_id"],period_end),
+                )
+                loan_row=cursor.fetchone()
+                cursor.execute(
+                    """
+                    SELECT
+                      payload->'lote'->>'codigo' AS cycle_external_id,
+                      NULLIF(payload->'eficiencia'->>'fca','') AS fca,
+                      NULLIF(payload->'cost_detail'->>'costo_por_kg','') AS cost_per_kg
+                    FROM integration_source_records
+                    WHERE business_id=%s AND source_system='BIOFLOC_ERP'
+                      AND source_entity='cycle_costs' AND source_deleted_at IS NULL
+                    ORDER BY source_external_id
+                    """,
+                    (identity["business_id"],),
+                )
+                production_indicators=cursor.fetchall()
+    except psycopg.Error as exc:
+        logger.exception("simple_financial_statements database failure business_id=%s month=%s",identity.get("business_id"),month)
+        raise HTTPException(status_code=503,detail="No fue posible calcular los estados financieros") from exc
+
+    cycles=cycle_data.get("cycles",[])
+    started_cycles=[
+        cycle for cycle in cycles
+        if (cycle.get("lot") or {}).get("fecha_siembra")
+        and str(cycle["lot"]["fecha_siembra"])[:10]<=period_end.isoformat()
+    ]
+    unassigned=sum(
+        (_statement_money((cycle.get("monthly") or {}).get("unassigned_production_cost")) for cycle in started_cycles),
+        Decimal("0.00"),
+    )
+    incomplete_cycles=[
+        str(cycle.get("cycle_external_id") or "Ciclo sin identificador")
+        for cycle in started_cycles
+        if (cycle.get("monthly") or {}).get("result_complete") is not True
+    ]
+    blocked_reasons=[
+        str(cycle.get("monthly",{}).get("result_unavailable_reason") or "")
+        for cycle in started_cycles
+        if (cycle.get("monthly") or {}).get("result_complete") is not True
+    ]
+    biofloc_cost=Decimal("0.00")
+    for cycle in started_cycles:
+        reason=str(cycle.get("biofloc_costs_reason") or "")
+        if cycle.get("biofloc_cost_detail_valid") is True and reason not in {
+            "AQUACONTA_MANUAL_PRODUCTION_COST_REVIEW",
+            "AQUACONTA_UNASSIGNED_PRODUCTION_COST_REVIEW",
+        }:
+            biofloc_cost+=_statement_money(cycle.get("biofloc_cost_to_month"))
+    biofloc_cost=biofloc_cost.quantize(Decimal("0.01"))
+    costs_complete=not incomplete_cycles and unassigned==0
+    incomplete_reason=None
+    if incomplete_cycles:
+        incomplete_reason="Hay ciclos sin conciliación productiva completa: "+", ".join(incomplete_cycles)
+    elif unassigned>0:
+        incomplete_reason="Hay costos productivos sin asignar."
+    income_statement=_build_income_statement(category_rows,biofloc_cost,costs_complete,incomplete_reason)
+
+    current_summary=current["summary"]
+    previous_cash=sum((_statement_money(item["balance"]) for item in previous["cash_balances"]),Decimal("0.00"))
+    closing_cash=sum((_statement_money(item["balance"]) for item in current["cash_balances"]),Decimal("0.00"))
+    receivable=_statement_money(current_summary.get("receivable"))
+    payable=_statement_money(current_summary.get("payable"))
+    loan_debt=_statement_money(loan_row["outstanding_debt"])
+    known_current_assets=(closing_cash+receivable).quantize(Decimal("0.01"))
+    known_liabilities=(payable+loan_debt).quantize(Decimal("0.01"))
+    current_liabilities=payable
+    working_capital=(known_current_assets-current_liabilities).quantize(Decimal("0.01"))
+    current_ratio=(known_current_assets/current_liabilities).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP) if current_liabilities>0 else None
+
+    cash_collections=_statement_money(current_summary.get("cash_collections"))
+    owner_contributions=_statement_money(current_summary.get("cash_owner_contributions"))
+    loan_disbursements=_statement_money(current_summary.get("cash_financing_inflows"))
+    cash_disbursements=_statement_money(current_summary.get("cash_disbursements"))
+    net_cash_flow=_statement_money(current_summary.get("net_cash_flow"))
+    calculated_closing=(previous_cash+net_cash_flow).quantize(Decimal("0.01"))
+    reconciliation_difference=(closing_cash-calculated_closing).quantize(Decimal("0.01"))
+
+    fca_by_cycle=[]
+    for row in production_indicators:
+        try:
+            fca=Decimal(str(row["fca"])) if row.get("fca") is not None else None
+            cost_per_kg=Decimal(str(row["cost_per_kg"])) if row.get("cost_per_kg") is not None else None
+        except (ValueError,TypeError,ArithmeticError):
+            fca=None
+            cost_per_kg=None
+        if fca is not None or cost_per_kg is not None:
+            fca_by_cycle.append({
+                "cycle_external_id":row.get("cycle_external_id"),
+                "fca":str(fca) if fca is not None else None,
+                "cost_per_kg":str(cost_per_kg) if cost_per_kg is not None else None,
+            })
+
+    return {
+        "period":{"month":month,"start":period_start.isoformat(),"end":period_end.isoformat(),"basis":"ACCRUAL"},
+        "income_statement":income_statement,
+        "balance_sheet":{
+            "as_of":period_end.isoformat(),
+            "cash_and_banks":str(closing_cash),
+            "accounts_receivable":str(receivable),
+            "known_current_assets":str(known_current_assets),
+            "accounts_payable":str(payable),
+            "outstanding_loans":str(loan_debt),
+            "known_liabilities":str(known_liabilities),
+            "status":"INCOMPLETE",
+            "missing_components":[
+                "Inventario valorizado: Biofloc conserva el inventario físico y AquaConta aún no recibe una valoración financiera conciliada.",
+                "Activos fijos y otros activos no están registrados en el modelo financiero actual.",
+                "Patrimonio inicial y aportes históricos no están consolidados en un registro patrimonial completo.",
+                "La porción corriente y no corriente de las obligaciones aún no está separada.",
+            ],
+            "note":"Se muestran únicamente activos y obligaciones respaldados por registros disponibles. No se presenta un patrimonio residual como si fuera un saldo contable real.",
+        },
+        "cash_flow":{
+            "opening_cash_and_banks":str(previous_cash),
+            "collections":str(cash_collections),
+            "owner_contributions":str(owner_contributions),
+            "loan_disbursements":str(loan_disbursements),
+            "cash_disbursements":str(cash_disbursements),
+            "net_cash_flow":str(net_cash_flow),
+            "closing_cash_and_banks":str(closing_cash),
+            "reconciliation_difference":str(reconciliation_difference),
+            "reconciled":abs(reconciliation_difference)<=Decimal("0.01"),
+            "note":"Las transferencias entre caja y banco no se cuentan como ingresos ni egresos consolidados.",
+        },
+        "indicators":{
+            "working_capital":str(working_capital),
+            "current_assets_known":str(known_current_assets),
+            "current_liabilities_known":str(current_liabilities),
+            "current_ratio":str(current_ratio) if current_ratio is not None else None,
+            "total_known_debt":str(known_liabilities),
+            "fca_by_cycle":fca_by_cycle,
+            "profitability_available":costs_complete,
+        },
+    }
+
 @app.get("/api/v1/finance/cash-movements", tags=["simple-finance"])
 def list_simple_cash_movements(
     cash_location: Literal["CASH", "BANK"] | None = None,
