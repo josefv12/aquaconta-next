@@ -559,7 +559,7 @@ def create_third_party(
     return {"third_party": row}
 
 
-@app.get("/api/v1/financial-documents", tags=["finance"])
+@app.get("/api/v1/financial-documents", tags=["finance"],include_in_schema=False,deprecated=True)
 def list_financial_documents(
     document_type: Literal["RECEIVABLE", "PAYABLE"] | None = None,
     status: Literal["OPEN", "PARTIAL", "PAID", "VOID"] | None = None,
@@ -669,7 +669,7 @@ def financial_documents_aging(
     return {"as_of": cutoff.isoformat(), **result}
 
 
-@app.post("/api/v1/financial-documents", tags=["finance"], status_code=201)
+@app.post("/api/v1/financial-documents", tags=["finance"], status_code=201,include_in_schema=False,deprecated=True)
 def create_financial_document(
     request: FinancialDocumentRequest,
     identity: dict[str, str] = Depends(current_identity),
@@ -796,7 +796,7 @@ def create_financial_document(
     }
 
 
-@app.post("/api/v1/payments", tags=["finance"], status_code=201)
+@app.post("/api/v1/payments", tags=["finance"], status_code=201,include_in_schema=False,deprecated=True)
 def create_payment(
     request: PaymentRequest,
     identity: dict[str, str] = Depends(current_identity),
@@ -968,7 +968,7 @@ def create_payment(
 
 
 
-@app.get("/api/v1/cash-accounts", tags=["finance"])
+@app.get("/api/v1/cash-accounts", tags=["finance"],include_in_schema=False,deprecated=True)
 def list_cash_accounts(identity: dict[str, str] = Depends(current_identity)) -> dict[str, Any]:
     try:
         with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
@@ -987,7 +987,7 @@ def list_cash_accounts(identity: dict[str, str] = Depends(current_identity)) -> 
     return {"cash_accounts": rows}
 
 
-@app.get("/api/v1/payments", tags=["finance"])
+@app.get("/api/v1/payments", tags=["finance"],include_in_schema=False,deprecated=True)
 def list_payments(
     payment_type: Literal["COLLECTION", "DISBURSEMENT"] | None = None,
     identity: dict[str, str] = Depends(current_identity),
@@ -1017,7 +1017,7 @@ def list_payments(
 
 
 
-@app.get("/api/v1/reports/dashboard", tags=["reports"])
+@app.get("/api/v1/reports/dashboard", tags=["reports"],include_in_schema=False,deprecated=True)
 def dashboard_report(
     year: int,
     month: int,
@@ -1140,7 +1140,7 @@ def dashboard_report(
     }
 
 
-@app.get("/api/v1/reports/cycles", tags=["reports"])
+@app.get("/api/v1/reports/cycles", tags=["reports"],include_in_schema=False,deprecated=True)
 def cycle_results_report(
     year: int | None = None,
     month: int | None = None,
@@ -2470,7 +2470,7 @@ def adjust_biofloc_expense_allocation(
 
 
 
-@app.get("/api/v1/budgets",tags=["finance"])
+@app.get("/api/v1/budgets",tags=["finance"],include_in_schema=False,deprecated=True)
 def list_budgets(identity:dict[str,str]=Depends(current_identity))->dict[str,Any]:
     try:
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
@@ -2492,7 +2492,7 @@ def list_budgets(identity:dict[str,str]=Depends(current_identity))->dict[str,Any
     return {"budgets":rows}
 
 
-@app.get("/api/v1/budgets/{budget_id}",tags=["finance"])
+@app.get("/api/v1/budgets/{budget_id}",tags=["finance"],include_in_schema=False,deprecated=True)
 def get_budget(budget_id:UUID,identity:dict[str,str]=Depends(current_identity))->dict[str,Any]:
     try:
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
@@ -2516,7 +2516,7 @@ def get_budget(budget_id:UUID,identity:dict[str,str]=Depends(current_identity))-
     return {"budget":budget,"lines":lines}
 
 
-@app.post("/api/v1/budgets",tags=["finance"],status_code=201)
+@app.post("/api/v1/budgets",tags=["finance"],status_code=201,include_in_schema=False,deprecated=True)
 def create_budget(request:BudgetRequest,identity:dict[str,str]=Depends(current_identity))->dict[str,Any]:
     require_write_role(identity)
     name=request.name.strip()
@@ -2561,7 +2561,7 @@ def create_budget(request:BudgetRequest,identity:dict[str,str]=Depends(current_i
     return {"id":str(budget_id),"name":name,"year":request.year,"status":"DRAFT","line_count":len(normalized)}
 
 
-@app.post("/api/v1/budgets/{budget_id}/activate",tags=["finance"])
+@app.post("/api/v1/budgets/{budget_id}/activate",tags=["finance"],include_in_schema=False,deprecated=True)
 def activate_budget(budget_id:UUID,identity:dict[str,str]=Depends(current_identity))->dict[str,str]:
     require_write_role(identity)
     try:
@@ -2585,7 +2585,7 @@ def activate_budget(budget_id:UUID,identity:dict[str,str]=Depends(current_identi
 
 
 
-@app.get("/api/v1/loans",tags=["finance"])
+@app.get("/api/v1/loans",tags=["finance"],include_in_schema=False,deprecated=True)
 def list_loans(identity:dict[str,str]=Depends(current_identity))->dict[str,Any]:
     try:
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
@@ -2610,7 +2610,7 @@ def list_loans(identity:dict[str,str]=Depends(current_identity))->dict[str,Any]:
     return {"loans":rows}
 
 
-@app.get("/api/v1/loans/{loan_id}",tags=["finance"])
+@app.get("/api/v1/loans/{loan_id}",tags=["finance"],include_in_schema=False,deprecated=True)
 def get_loan(loan_id:UUID,identity:dict[str,str]=Depends(current_identity))->dict[str,Any]:
     try:
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
@@ -2636,7 +2636,7 @@ def get_loan(loan_id:UUID,identity:dict[str,str]=Depends(current_identity))->dic
     return {"loan":loan,"installments":installments}
 
 
-@app.post("/api/v1/loans",tags=["finance"],status_code=201)
+@app.post("/api/v1/loans",tags=["finance"],status_code=201,include_in_schema=False,deprecated=True)
 def create_loan(request:LoanRequest,identity:dict[str,str]=Depends(current_identity))->dict[str,Any]:
     require_write_role(identity)
     principal=quantized_money(request.principal_amount)
@@ -2724,7 +2724,7 @@ def create_loan(request:LoanRequest,identity:dict[str,str]=Depends(current_ident
     return {"id":str(loan_id),"lender_name":request.lender_name,"principal_amount":str(principal),"term_months":request.term_months,"maturity_date":maturity_date.isoformat(),"voucher_number":voucher_number,"status":"ACTIVE"}
 
 
-@app.post("/api/v1/loans/{loan_id}/installments/{installment_number}/pay",tags=["finance"],status_code=201)
+@app.post("/api/v1/loans/{loan_id}/installments/{installment_number}/pay",tags=["finance"],status_code=201,include_in_schema=False,deprecated=True)
 def pay_loan_installment(
     loan_id:UUID,
     installment_number:int,
@@ -2837,7 +2837,7 @@ def pay_loan_installment(
 
 
 
-@app.get("/api/v1/budgets/{budget_id}/performance",tags=["reports"])
+@app.get("/api/v1/budgets/{budget_id}/performance",tags=["reports"],include_in_schema=False,deprecated=True)
 def budget_performance(budget_id:UUID,identity:dict[str,str]=Depends(current_identity))->dict[str,Any]:
     try:
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
