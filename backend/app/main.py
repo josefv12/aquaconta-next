@@ -1793,13 +1793,13 @@ def cycle_financial_summary(
                     JOIN financial_categories c ON c.id=t.category_id
                     WHERE t.business_id=%s AND t.cycle_external_id IS NOT NULL
                       AND NOT (t.transaction_type='EXPENSE' AND ({cycle_purchase_match}))
-                      AND (t.status<>'CANCELLED' OR t.cancelled_at::date>=(%s::date + INTERVAL '1 month')::date)
+                      AND (t.status<>'CANCELLED' OR t.cancelled_at::date>%s)
                       AND date_trunc('month',t.transaction_date)::date<=%s
                       AND t.transaction_date<=%s
                     GROUP BY t.cycle_external_id,date_trunc('month',t.transaction_date)::date
                     ORDER BY t.cycle_external_id,period_month
                     """,
-                    (identity["business_id"],period_month,period_month,period_end),
+                    (identity["business_id"],period_end,period_month,period_end),
                 )
                 financial_rows=cursor.fetchall()
                 cursor.execute(
@@ -1812,7 +1812,7 @@ def cycle_financial_summary(
                     WHERE t.business_id=%s AND t.transaction_type='EXPENSE'
                       AND t.cycle_external_id IS NULL
                       AND c.name IN ('Alimento','Alevinos','Insumos de biofloc','Energía','Mano de obra','Sanidad y manejo','Mantenimiento','Transporte','Administración','Otros gastos')
-                      AND (t.status<>'CANCELLED' OR t.cancelled_at::date>=(%s::date + INTERVAL '1 month')::date)
+                      AND (t.status<>'CANCELLED' OR t.cancelled_at::date>%s)
                       AND date_trunc('month',t.transaction_date)::date<=%s
                       AND t.transaction_date<=%s
                       AND NOT EXISTS (
@@ -1860,7 +1860,7 @@ def cycle_financial_summary(
                              AND matching.amount=t.amount
                              AND matching.status<>'CANCELLED')=1
                     """,
-                    (period_month,identity["business_id"],period_month,period_month,period_end),
+                    (period_month,identity["business_id"],period_end,period_month,period_end),
                 )
                 unassigned_row=cursor.fetchone()
                 unassigned_production_cost=unassigned_row["amount"]
@@ -1874,7 +1874,7 @@ def cycle_financial_summary(
                     WHERE t.business_id=%s AND t.transaction_type='EXPENSE'
                       AND t.cycle_external_id IS NULL
                       AND c.name IN ('Alimento','Alevinos','Insumos de biofloc','Energía','Mano de obra','Sanidad y manejo','Mantenimiento','Transporte','Administración','Otros gastos')
-                      AND (t.status<>'CANCELLED' OR t.cancelled_at::date>=(%s::date + INTERVAL '1 month')::date)
+                      AND (t.status<>'CANCELLED' OR t.cancelled_at::date>%s)
                       AND date_trunc('month',t.transaction_date)::date<=%s
                       AND t.transaction_date<=%s
                       AND NOT EXISTS (
@@ -1923,7 +1923,7 @@ def cycle_financial_summary(
                              AND matching.status<>'CANCELLED')=1
                     ORDER BY t.transaction_date,t.created_at
                     """,
-                    (identity["business_id"],period_month,period_month,period_end),
+                    (identity["business_id"],period_end,period_month,period_end),
                 )
                 unassigned_production_cost_items=cursor.fetchall()
                 cursor.execute(
@@ -1990,18 +1990,16 @@ def cycle_financial_summary(
                         b.status='POSTED'
                         OR (
                           b.status='REVERSED' AND source_transaction.status='CANCELLED'
-                          AND source_transaction.cancelled_at::date >=
-                            (date_trunc('month',(r.payload->>'fecha')::date)::date + INTERVAL '1 month')::date
+                          AND source_transaction.cancelled_at::date>%s
                         )
                       )
                       AND r.source_system='AQUACONTA' AND r.source_entity='expenses'
-                      AND (source_transaction.status<>'CANCELLED' OR
-                           source_transaction.cancelled_at::date >= (date_trunc('month',(r.payload->>'fecha')::date)::date + INTERVAL '1 month')::date)
+                      AND (source_transaction.status<>'CANCELLED' OR source_transaction.cancelled_at::date>%s)
                       AND date_trunc('month',(r.payload->>'fecha')::date)::date<=%s
                       AND (r.payload->>'fecha')::date<=%s
                     GROUP BY a.cycle_external_id,date_trunc('month',(r.payload->>'fecha')::date)::date
                     """,
-                    (identity["business_id"],period_month,period_end),
+                    (identity["business_id"],period_end,period_end,period_month,period_end),
                 )
                 allocation_rows=cursor.fetchall()
     except psycopg.Error as exc:
@@ -2119,7 +2117,6 @@ def cycle_financial_summary(
         biofloc_cost_to_period=Decimal("0.00")
         biofloc_cost_to_month=Decimal("0.00")
         if cost_detail_valid:
-            period_end=date(year,month,calendar.monthrange(year,month)[1])
             for detail_item in detail_rows:
                 try:
                     detail_date=_biofloc_detail_local_date(detail_item.get("fecha",""))
