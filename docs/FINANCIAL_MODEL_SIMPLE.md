@@ -18,6 +18,7 @@ AquaConta es una herramienta de gestión financiera para una piscícola. No requ
 - Las compras de inventario sincronizadas desde Biofloc no se convierten automáticamente en gastos: el consumo productivo debe seguir siendo informado por Biofloc.
 - Los gastos generales se distribuyen entre ciclos activos por partes iguales y se conserva la distribución histórica.
 - Los reportes separan resultado (ingresos menos costos/gastos reconocidos) y dinero disponible (caja/banco).
+- Las perspectivas por ciclo son acumulada y mensual; no se muestran proyecciones.
 - Los datos productivos siguen perteneciendo a Biofloc ERP.
 
 ## No incluido
