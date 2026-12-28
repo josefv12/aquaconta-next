@@ -891,6 +891,7 @@ function SimpleReportsPage({token}:{token:string}){
       {statements&&<section className="panel vouchers-list-panel financial-statements-panel">
         <div className="panel-heading"><div><h2>Estados financieros</h2><p>Información real del periodo, con base en causación y movimientos de dinero.</p></div><span className="period-label">{statements.period?.month}</span></div>
         <div className="statement-color-guide"><span><i className="guide-dot guide-green"/> Entradas y activos</span><span><i className="guide-dot guide-red"/> Egresos y obligaciones</span><span><i className="guide-dot guide-neutral"/> Valores por revisar</span></div>
+        <div className="statement-group-card income-statement-card">
         <div className="report-section-heading statement-section-heading"><div><h3>Estado de resultados</h3><p className="statement-section-hint">Muestra cuánto vendiste, cuánto costó producir y qué resultado quedó.</p></div><span className={statements.income_statement?.costs_complete?"posted-tag":"nature-tag"}>{statements.income_statement?.costs_complete?"Costos conciliados":"Resultado pendiente"}</span></div>
         <div className="voucher-table-wrap"><table className="template-table voucher-table statement-table income-statement-table"><tbody>
           <tr className="statement-positive-row"><td>Ingresos reconocidos <small>Ventas de pescado</small></td><td>{cop(statements.income_statement?.revenue)}</td></tr>
@@ -902,6 +903,8 @@ function SimpleReportsPage({token}:{token:string}){
           <tr className={"statement-grand-total "+(Number(statements.income_statement?.net_profit??0)>=0?"statement-positive-row":"statement-negative-row")}><td><strong>Resultado neto</strong></td><td><strong>{cop(statements.income_statement?.net_profit)}</strong></td></tr>
         </tbody></table></div>
         {!statements.income_statement?.costs_complete&&<p className="template-footnote">El resultado no se presenta como definitivo: {statements.income_statement?.incomplete_reason??"faltan costos productivos conciliados."}</p>}
+        </div>
+        <div className="statement-group-card balance-statement-card">
         <div className="report-section-heading statement-section-heading"><div><h3>Balance de situación financiera</h3><p className="statement-section-hint">Lo que tienes, lo que debes y el patrimonio identificado.</p></div><span className="nature-tag">{statements.balance_sheet?.inventory_valuation_complete?"Balance parcial · inventario conciliado":"Balance parcial · inventario pendiente"}</span></div>
         <div className="voucher-table-wrap"><table className="template-table voucher-table statement-table balance-sheet-table"><tbody>
           <tr className="statement-group-row"><td>Activos</td><td></td></tr>
@@ -922,6 +925,8 @@ function SimpleReportsPage({token}:{token:string}){
           <tr className="statement-review-row"><td>Productos con existencias sin valoración</td><td>{statements.balance_sheet?.products_with_stock_without_financial_valuation??0}</td></tr>
         </tbody></table></div>
         <p className="template-footnote">Este balance todavía no se considera completo. {statements.balance_sheet?.missing_components?.join(" ")}</p><p className="template-footnote">{statements.balance_sheet?.note}</p>
+        </div>
+        <div className="statement-group-card cash-flow-statement-card">
         <div className="report-section-heading statement-section-heading"><div><h3>Flujo de efectivo</h3><p className="statement-section-hint">El dinero que entró y salió realmente de caja y bancos.</p></div><span className={statements.cash_flow?.reconciled?"posted-tag":"nature-tag"}>{statements.cash_flow?.reconciled?"Conciliado":"Revisar conciliación"}</span></div>
         <div className="voucher-table-wrap"><table className="template-table voucher-table statement-table cash-flow-table"><tbody>
           <tr><td>Saldo inicial de caja y bancos</td><td>{cop(statements.cash_flow?.opening_cash_and_banks)}</td></tr>
@@ -933,11 +938,14 @@ function SimpleReportsPage({token}:{token:string}){
           <tr className="statement-grand-total statement-positive-row"><td>Saldo final de caja y bancos</td><td>{cop(statements.cash_flow?.closing_cash_and_banks)}</td></tr>
           <tr className="statement-review-row"><td>Diferencia de conciliación</td><td>{cop(statements.cash_flow?.reconciliation_difference)}</td></tr>
         </tbody></table></div>
+        </div>
+        <div className="statement-group-card indicators-statement-card">
         <div className="report-section-heading statement-section-heading"><div><h3>Indicadores financieros disponibles</h3><p className="statement-section-hint">Señales rápidas para entender liquidez y nivel de deuda.</p></div></div>
         <div className="report-metric-grid statement-indicators-grid">
           <article className={Number(statements.indicators?.working_capital??0)>=0?"statement-indicator-positive":"statement-indicator-negative"}><span>Capital de trabajo conocido</span><strong>{cop(statements.indicators?.working_capital)}</strong><p>Activos corrientes identificados − cuentas por pagar.</p></article>
           <article><span>Liquidez corriente conocida</span><strong>{statements.indicators?.current_ratio??"No disponible"}</strong><p>Activos corrientes identificados / cuentas por pagar; no incluye la porción corriente de préstamos.</p></article>
           <article className="statement-indicator-negative"><span>Deuda identificada</span><strong>{cop(statements.indicators?.total_known_debt)}</strong><p>Préstamos y cuentas por pagar.</p></article>
+        </div>
         </div>
         {(statements.indicators?.fca_by_cycle??[]).length>0&&<><div className="report-section-heading"><h3>Indicadores productivos informados por Biofloc</h3></div><p className="template-footnote">Son los últimos valores recibidos en la sincronización, no una reconstrucción histórica del mes seleccionado.</p><div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Ciclo</th><th>FCA</th><th>Costo por kg</th><th>Actualizado</th></tr></thead><tbody>{statements.indicators.fca_by_cycle.map((item:any)=><tr key={item.cycle_external_id}><td>{item.cycle_external_id}</td><td>{item.fca??"—"}</td><td>{cop(item.cost_per_kg)}</td><td>{item.synced_at?new Date(item.synced_at).toLocaleString("es-CO"):"—"}</td></tr>)}</tbody></table></div></>}
       </section>}
