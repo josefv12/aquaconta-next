@@ -984,10 +984,10 @@ function App() {
     setSession(null);
   }
 
-  const periodLabel = new Intl.DateTimeFormat("es-CO", { month: "long", year: "numeric", timeZone: "America/Bogota" }).format(new Date());
-  const periodParts = new Intl.DateTimeFormat("en-US", { month: "2-digit", year: "numeric", timeZone: "America/Bogota" }).formatToParts(new Date());
-  const reportYear = Number(periodParts.find(part => part.type === "year")?.value);
-  const reportMonth = Number(periodParts.find(part => part.type === "month")?.value);
+  const [reportMonthSelection, setReportMonthSelection] = useState(todayInBogota().slice(0,7));
+  const [reportYear, reportMonth] = reportMonthSelection.split("-").map(Number);
+  const periodLabel = new Intl.DateTimeFormat("es-CO", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(reportYear,reportMonth-1,1)));
+  const currentMonthLimit = todayInBogota().slice(0,7);
   const formatCOP = (value: string | number) => new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 2 }).format(Number(value || 0));
   const dashboardIncome = Number(dashboard?.income_recognized ?? 0);
   const dashboardExpenses = Number(dashboard?.expenses_recognized ?? 0) + monthlyBioflocCosts.amount;
@@ -1129,7 +1129,9 @@ function App() {
               <h1>Resumen financiero</h1>
               <p className="subtitle">Una visión clara del dinero y el rendimiento de tu operación piscícola.</p>
             </div>
-            <span className="date-filter">{periodLabel}</span>
+            <label className="date-filter">Periodo
+              <input type="month" value={reportMonthSelection} max={currentMonthLimit} onChange={event=>setReportMonthSelection(event.target.value)} aria-label="Seleccionar periodo del resumen financiero"/>
+            </label>
           </div>
 
           <div className="notice">
