@@ -3546,8 +3546,9 @@ def simple_finance_trend(
     try:
         with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
+                purchase_match=_biofloc_purchase_match_sql("t","c")
                 cursor.execute(
-                    """WITH months AS (
+                    f"""WITH months AS (
                          SELECT generate_series(
                            date_trunc('month', %s::date) - interval '11 months',
                            date_trunc('month', %s::date),
@@ -3563,7 +3564,7 @@ def simple_finance_trend(
                          FROM financial_transactions t
                          JOIN financial_categories c ON c.id=t.category_id
                          WHERE t.business_id=%s
-                           AND NOT (t.transaction_type='EXPENSE' AND (${_biofloc_purchase_match_sql("t","c")}))
+                           AND NOT (t.transaction_type='EXPENSE' AND ({purchase_match}))
                            AND t.transaction_date >= date_trunc('month', %s::date) - interval '11 months'
                            AND t.transaction_date < date_trunc('month', %s::date) + interval '1 month'
                            AND (t.status<>'CANCELLED' OR t.cancelled_at::date >=
