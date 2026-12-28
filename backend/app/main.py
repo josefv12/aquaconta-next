@@ -1771,8 +1771,9 @@ def cycle_financial_summary(
                     (identity["business_id"],),
                 )
                 lots=cursor.fetchall()
+                cycle_purchase_match=_biofloc_purchase_match_sql("t","c")
                 cursor.execute(
-                    """
+                    f"""
                     SELECT t.cycle_external_id,date_trunc('month',t.transaction_date)::date AS period_month,
                            SUM(CASE WHEN t.transaction_type='INCOME' AND c.name<>'Aportes del propietario' THEN t.amount ELSE 0 END)::numeric(18,2) AS income,
                            SUM(CASE WHEN t.transaction_type='EXPENSE' AND c.name IN
@@ -1788,6 +1789,7 @@ def cycle_financial_summary(
                     FROM financial_transactions t
                     JOIN financial_categories c ON c.id=t.category_id
                     WHERE t.business_id=%s AND t.cycle_external_id IS NOT NULL
+                      AND NOT (t.transaction_type='EXPENSE' AND ({cycle_purchase_match}))
                       AND (t.status<>'CANCELLED' OR t.cancelled_at::date>=(%s::date + INTERVAL '1 month')::date)
                       AND date_trunc('month',t.transaction_date)::date<=%s
                     GROUP BY t.cycle_external_id,date_trunc('month',t.transaction_date)::date
