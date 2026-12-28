@@ -18,10 +18,11 @@ Gestión financiera sencilla para empresas piscícolas. Diseñado para administr
 
 ## Perspectivas por ciclo
 
-Cada ciclo presenta:
+Cada ciclo presenta únicamente resultados reales:
 1. **Acumulado:** desde la siembra hasta la fecha de corte.
-2. **Mensual:** ingresos y gastos del mes seleccionado.
-3. **Proyectado:** estimación desde la fecha de corte hasta la cosecha.
+2. **Mensual:** ingresos y gastos del mes calendario seleccionado.
+
+Las proyecciones financieras están fuera del alcance funcional actual. Los datos históricos que pudieran existir se conservan en la base de datos, pero no se consultan ni se muestran en la aplicación.
 
 ## Módulos
 
