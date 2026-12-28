@@ -890,6 +890,7 @@ function SimpleReportsPage({token}:{token:string}){
       {unassignedCosts.length>0&&<section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Gastos productivos sin asignar</h2><p>Estos movimientos no tienen ciclo ni distribución compartida confirmada; por eso bloquean el acumulado.</p></div><span className="period-label">{cop(unassignedCosts.reduce((sum,item)=>sum+Number(item.amount),0))}</span></div><div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Fecha</th><th>Categoría</th><th>Descripción</th><th>Tercero</th><th>Valor</th><th>Estado</th></tr></thead><tbody>{unassignedCosts.map(item=><tr key={item.id}><td>{item.transaction_date}</td><td>{item.category_name}</td><td>{item.description}</td><td>{item.third_party_name??"—"}</td><td>{cop(item.amount)}</td><td>{item.status==="PAID"?"Pagado":item.status==="PARTIAL"?"Parcial":"Pendiente"}</td></tr>)}</tbody></table></div><p className="template-footnote">Clasifica cada gasto asociándolo a un ciclo o marcándolo como compartido y distribuyéndolo. No se modifica automáticamente.</p></section>}
       {statements&&<section className="panel vouchers-list-panel financial-statements-panel">
         <div className="panel-heading"><div><h2>Estados financieros</h2><p>Información real del periodo, con base en causación y movimientos de dinero.</p></div><span className="period-label">{statements.period?.month}</span></div>
+        <div className="statement-color-guide"><span><i className="guide-dot guide-green"/> Entradas y activos</span><span><i className="guide-dot guide-red"/> Egresos y obligaciones</span><span><i className="guide-dot guide-neutral"/> Valores por revisar</span></div>
         <div className="report-section-heading statement-section-heading"><div><h3>Estado de resultados</h3><p className="statement-section-hint">Muestra cuánto vendiste, cuánto costó producir y qué resultado quedó.</p></div><span className={statements.income_statement?.costs_complete?"posted-tag":"nature-tag"}>{statements.income_statement?.costs_complete?"Costos conciliados":"Resultado pendiente"}</span></div>
         <div className="voucher-table-wrap"><table className="template-table voucher-table statement-table income-statement-table"><tbody>
           <tr className="statement-positive-row"><td>Ingresos reconocidos <small>Ventas de pescado</small></td><td>{cop(statements.income_statement?.revenue)}</td></tr>
@@ -917,8 +918,8 @@ function SimpleReportsPage({token}:{token:string}){
           <tr className="statement-positive-row"><td>Aportes acumulados del propietario</td><td>{cop(statements.balance_sheet?.owner_contributions)}</td></tr>
           <tr className={Number(statements.balance_sheet?.retained_earnings??0)>=0?"statement-positive-row":"statement-negative-row"}><td>Resultados acumulados</td><td>{cop(statements.balance_sheet?.retained_earnings)}</td></tr>
           <tr className="statement-subtotal-row statement-positive-row"><td>Patrimonio registrado</td><td>{cop(statements.balance_sheet?.registered_equity)}</td></tr>
-          <tr><td>Diferencia por conciliar</td><td>{cop(statements.balance_sheet?.balance_difference)}</td></tr>
-          <tr><td>Productos con existencias sin valoración</td><td>{statements.balance_sheet?.products_with_stock_without_financial_valuation??0}</td></tr>
+          <tr className="statement-review-row"><td>Diferencia por conciliar</td><td>{cop(statements.balance_sheet?.balance_difference)}</td></tr>
+          <tr className="statement-review-row"><td>Productos con existencias sin valoración</td><td>{statements.balance_sheet?.products_with_stock_without_financial_valuation??0}</td></tr>
         </tbody></table></div>
         <p className="template-footnote">Este balance todavía no se considera completo. {statements.balance_sheet?.missing_components?.join(" ")}</p><p className="template-footnote">{statements.balance_sheet?.note}</p>
         <div className="report-section-heading statement-section-heading"><div><h3>Flujo de efectivo</h3><p className="statement-section-hint">El dinero que entró y salió realmente de caja y bancos.</p></div><span className={statements.cash_flow?.reconciled?"posted-tag":"nature-tag"}>{statements.cash_flow?.reconciled?"Conciliado":"Revisar conciliación"}</span></div>
@@ -930,7 +931,7 @@ function SimpleReportsPage({token}:{token:string}){
           <tr className="statement-negative-row"><td>Pagos realizados</td><td>{cop(statements.cash_flow?.cash_disbursements)}</td></tr>
           <tr className={"statement-subtotal-row "+(Number(statements.cash_flow?.net_cash_flow??0)>=0?"statement-positive-row":"statement-negative-row")}><td>Flujo neto</td><td>{cop(statements.cash_flow?.net_cash_flow)}</td></tr>
           <tr className="statement-grand-total statement-positive-row"><td>Saldo final de caja y bancos</td><td>{cop(statements.cash_flow?.closing_cash_and_banks)}</td></tr>
-          <tr><td>Diferencia de conciliación</td><td>{cop(statements.cash_flow?.reconciliation_difference)}</td></tr>
+          <tr className="statement-review-row"><td>Diferencia de conciliación</td><td>{cop(statements.cash_flow?.reconciliation_difference)}</td></tr>
         </tbody></table></div>
         <div className="report-section-heading statement-section-heading"><div><h3>Indicadores financieros disponibles</h3><p className="statement-section-hint">Señales rápidas para entender liquidez y nivel de deuda.</p></div></div>
         <div className="report-metric-grid statement-indicators-grid">
