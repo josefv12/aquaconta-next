@@ -632,7 +632,7 @@ def financial_documents_aging(
                       JOIN financial_categories c ON c.id=t.category_id
                       WHERE t.business_id=%s
                         AND t.transaction_type IN ('INCOME','EXPENSE')
-                        AND (t.transaction_type<>'INCOME' OR c.name<>'Aportes del propietario')
+                        AND (t.transaction_type<>'INCOME' OR c.name='Venta de pescado')
                         AND t.transaction_date<=%s
                         AND (t.status<>'CANCELLED' OR t.cancelled_at::date>%s)
                     )
@@ -1965,7 +1965,7 @@ def cycle_financial_summary(
                         AND m.movement_type=t.transaction_type AND m.movement_date<=%s
                     ) payments ON TRUE
                     WHERE t.business_id=%s AND t.cycle_external_id IS NOT NULL
-                      AND (t.transaction_type<>'INCOME' OR c.name<>'Aportes del propietario')
+                      AND (t.transaction_type<>'INCOME' OR c.name='Venta de pescado')
                       AND (t.status<>'CANCELLED' OR t.cancelled_at::date>%s)
                       AND t.transaction_date<=%s
                     GROUP BY t.cycle_external_id,t.transaction_type
