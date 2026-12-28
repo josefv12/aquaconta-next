@@ -3667,8 +3667,8 @@ def simple_finance_trend(
             "month": row["month"],
             "income": str(row["income"]),
             "expense": str(row["expense"]),
-            "biofloc_expense": str(row["biofloc_expense"]),
-            "biofloc_source_complete": bool(row["biofloc_source_complete"]),
+            "biofloc_expense": str(row.get("biofloc_expense", Decimal("0.00"))),
+            "biofloc_source_complete": bool(row.get("biofloc_source_complete", True)),
         }
         for row in periods
     ]}
