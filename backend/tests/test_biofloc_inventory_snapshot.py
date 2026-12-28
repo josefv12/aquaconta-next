@@ -154,3 +154,33 @@ def test_monthly_financial_statements_endpoint_is_registered():
     ]
     assert len(routes) == 1
     assert "GET" in routes[0].methods
+
+
+def test_biofloc_partial_cost_snapshot_is_not_reported_as_success():
+    from app.main import _biofloc_sync_status
+
+    status, warning = _biofloc_sync_status(False)
+    assert status == "PARTIAL"
+    assert warning
+    assert "conservó el último snapshot" in warning
+
+
+def test_biofloc_complete_snapshot_is_reported_as_success():
+    from app.main import _biofloc_sync_status
+
+    assert _biofloc_sync_status(True) == ("SUCCEEDED", None)
+
+
+def test_biofloc_cycle_cost_snapshot_uses_lot_id_as_stable_reference():
+    from app.main import _biofloc_source_record_id
+
+    assert _biofloc_source_record_id(
+        "cycle_costs",
+        {"lote": {"id": 42, "codigo": "LT-0042"}, "cost_detail": {"lote_id": 42}},
+    ) == 42
+
+
+def test_biofloc_inventory_snapshot_uses_product_id_as_stable_reference():
+    from app.main import _biofloc_source_record_id
+
+    assert _biofloc_source_record_id("inventory_stock", {"producto_id": 19}) == 19
