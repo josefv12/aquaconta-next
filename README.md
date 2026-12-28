@@ -54,6 +54,10 @@ Las proyecciones financieras están fuera del alcance funcional actual. Los dato
 
 AquaConta consulta Biofloc ERP y conserva referencias de sincronización. Nunca escribe en Biofloc ERP.
 
+## Operación y respaldos
+
+Consulta [la guía de respaldos y recuperación](docs/OPERACION_RESPALDOS_RECUPERACION.md). El script manual de respaldo está en `scripts/backup-aquaconta.ps1`.
+
 ## Desarrollo y seguridad
 
 Las credenciales se administran mediante variables de entorno y gestores de secretos; nunca se versionan.
