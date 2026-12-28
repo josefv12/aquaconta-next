@@ -1147,7 +1147,8 @@ function App() {
 
           <div className="metrics-grid">
             {[
-              { title: "Ingresos del periodo", value: dashboard ? formatCOP(dashboard.income_recognized) : "—", hint: "Reconocidos por causación", icon: ArrowDownLeft, kind: "mint" },
+              { title: "Ingresos operacionales", value: dashboard ? formatCOP(dashboard.income_recognized) : "—", hint: "Ingresos causados; excluye aportes del propietario", icon: ArrowDownLeft, kind: "mint" },
+              { title: "Aportes del propietario", value: dashboard ? formatCOP(dashboard.cash_owner_contributions ?? 0) : "—", hint: "Aportes recibidos; no son ventas ni ingresos operacionales", icon: Landmark, kind: "blue" },
               { title: "Egresos del periodo", value: dashboard ? monthlyBioflocCosts.complete ? formatCOP(dashboardExpenses) : "Pendiente" : "—", hint: monthlyBioflocCosts.complete ? "AquaConta + consumo Biofloc conciliado" : "Costos productivos pendientes de conciliación", icon: ArrowUpRight, kind: "rose" },
               { title: "Resultado del periodo", value: dashboard ? monthlyBioflocCosts.complete ? formatCOP(dashboardIncome-dashboardExpenses) : "Pendiente" : "—", hint: monthlyBioflocCosts.complete ? "Ingresos menos costos y gastos" : (monthlyBioflocCosts.reason ?? "Pendiente de conciliar costos productivos"), icon: BarChart3, kind: "gold" },
               { title: "Disponible hoy", value: dashboard ? formatCOP(dashboard.assets?.cash_and_banks ?? 0) : "—", hint: dashboard?.current_as_of ? `Caja y bancos al ${dashboard.current_as_of}` : "Saldo actual", icon: Wallet, kind: "blue" },
@@ -1168,14 +1169,14 @@ function App() {
 
           <div className="lower-grid">
             <section className="panel chart-panel">
-              <div className="panel-heading"><div><h2>Registro financiero mensual</h2><p>Ingresos y egresos · AquaConta + costos directos Biofloc</p></div><span className="muted-select">{reportMonthSelection==="all"?"Historial disponible":"Últimos 12 meses"}</span></div>
+              <div className="panel-heading"><div><h2>Registro financiero mensual</h2><p>Ingresos operacionales y egresos · AquaConta + costos directos Biofloc</p></div><span className="muted-select">{reportMonthSelection==="all"?"Historial disponible":"Últimos 12 meses"}</span></div>
               <div className="monthly-trend" aria-label={reportMonthSelection==="all"?"Ingresos y egresos de todo el historial":"Ingresos y egresos de los últimos doce meses"}>
                 {monthlyTrend.length===0 ? <div className="empty-chart"><div className="chart-art"><BarChart3 size={27}/></div><strong>Sin historial mensual disponible</strong><p>El gráfico aparecerá cuando la API pueda consultar los periodos financieros del rango seleccionado.</p></div> : <>
                   <div className="trend-legend"><span><i className="trend-income"/>Ingresos</span><span><i className="trend-expense"/>Egresos</span></div>
                   <div className="trend-bars">{monthlyTrend.map((item,index)=>{
                     const maximum=Math.max(1,...monthlyTrend.flatMap(row=>[row.income,row.expense]));
-                    const incomeHeight=Math.max(2,item.income/maximum*100);
-                    const expenseHeight=Math.max(2,item.expense/maximum*100);
+                    const incomeHeight=item.income>0?Math.max(2,item.income/maximum*100):0;
+                    const expenseHeight=item.expense>0?Math.max(2,item.expense/maximum*100):0;
                     return <div className="trend-month" key={index} title={`${item.label}: ingresos ${formatCOP(item.income)} · egresos totales ${formatCOP(item.expense)} · Biofloc ${formatCOP(item.biofloc)}${item.bioflocComplete ? "" : " · advertencia en origen Biofloc"}`}>
                       <div className="trend-columns"><span className="trend-bar income" style={{height:`${incomeHeight}%`}}/><span className="trend-bar expense" style={{height:`${expenseHeight}%`}}/></div>
                       <small>{item.label}</small>
