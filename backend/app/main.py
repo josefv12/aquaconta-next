@@ -3847,6 +3847,8 @@ def _calculate_inventory_valuation(
             complete=False
     ordered.sort(key=lambda item:(item[0],item[1]))
 
+    if not stock_rows:
+        complete=False
     current_quantity:dict[str,Decimal]={}
     value_to_date:dict[str,Decimal]={}
     for timestamp,_movement_id,product_id,quantity,affects_stock,cost_total in ordered:
