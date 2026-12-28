@@ -13,6 +13,7 @@ Gestión financiera sencilla para empresas piscícolas. Diseñado para administr
 - Biofloc ERP es propietario de los datos productivos y AquaConta los consulta mediante API de solo lectura.
 - No se duplican inventarios ni procesos productivos de Biofloc ERP.
 - No se incluyen módulos tributarios, DIAN ni facturación legal.
+- Una sola empresa por instalación; varios usuarios pueden tener permisos sobre esa empresa.
 - Moneda COP y zona horaria America/Bogota.
 - No se crean saldos ni transacciones ficticias en producción.
 
@@ -34,7 +35,7 @@ Las proyecciones financieras están fuera del alcance funcional actual. Los dato
 - Gastos compartidos.
 - Préstamos.
 - Presupuestos.
-- Informes financieros.
+- Informes financieros: resultados por causación, balance de situación con componentes pendientes identificados y flujo de efectivo conciliado.
 - Ciclos productivos sincronizados desde Biofloc ERP.
 
 ## Arquitectura
