@@ -21,5 +21,12 @@ AquaConta es una herramienta de gestión financiera para una piscícola. No requ
 - Las perspectivas por ciclo son acumulada y mensual; no se muestran proyecciones.
 - Los datos productivos siguen perteneciendo a Biofloc ERP.
 
+## Informes y límites de integridad
+- El estado de resultados utiliza causación y no confunde ventas con recaudos ni gastos reconocidos con pagos.
+- El flujo de efectivo se reconstruye con movimientos fechados y excluye transferencias internas del ingreso y gasto consolidado.
+- El balance de situación muestra únicamente activos y obligaciones identificables. No se presenta como completo mientras no se registren inventarios valorizados, activos fijos y patrimonio inicial.
+- Los resultados de rentabilidad quedan pendientes cuando los costos productivos de Biofloc no están conciliados.
+- Las perspectivas por ciclo son acumulada y mensual; las proyecciones están fuera del alcance funcional actual.
+
 ## No incluido
 No hay códigos contables, planes de cuentas, débitos/créditos, libros mayores ni obligaciones tributarias.
