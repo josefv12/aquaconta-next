@@ -3597,11 +3597,13 @@ def simple_finance_trend(
     end_month: str | None = None,
     identity: dict[str, str] = Depends(current_identity),
 ) -> dict[str, Any]:
-    """Return the last 12 monthly accrual totals with one database query."""
+    """Return monthly accrual totals for the selected period or all available history."""
+    all_history = end_month == "all"
     try:
-        month_start = date.fromisoformat(f"{end_month or date.today().strftime('%Y-%m')}-01")
+        month_start = date.today().replace(day=1) if all_history else date.fromisoformat(f"{end_month or date.today().strftime('%Y-%m')}-01")
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail="El mes debe tener formato AAAA-MM") from exc
+        raise HTTPException(status_code=422, detail="El mes debe tener formato AAAA-MM o usar all") from exc
+    window_start_sql = "date_trunc('month', %s::date)" if all_history else "{window_start_sql}"
     try:
         with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
