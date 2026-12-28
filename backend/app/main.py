@@ -1955,6 +1955,36 @@ def cycle_financial_summary(
                         WHERE r.business_id=t.business_id AND r.source_system='AQUACONTA'
                           AND r.source_entity='expenses' AND r.source_external_id=t.id::text
                       )
+                      AND NOT EXISTS (
+                        SELECT 1
+                        FROM integration_source_records purchase
+                        CROSS JOIN LATERAL jsonb_array_elements(COALESCE(purchase.payload->'detalles','[]'::jsonb)) detail
+                        JOIN integration_source_records product
+                          ON product.business_id=purchase.business_id
+                         AND product.source_system='BIOFLOC_ERP'
+                         AND product.source_entity='inventory_stock'
+                         AND product.source_external_id=detail->>'producto_id'
+                         AND product.source_deleted_at IS NULL
+                        WHERE purchase.business_id=t.business_id
+                          AND purchase.source_system='BIOFLOC_ERP'
+                          AND purchase.source_entity='purchases'
+                          AND purchase.source_deleted_at IS NULL
+                          AND (purchase.payload->>'fecha')::date=t.transaction_date
+                          AND CASE
+                            WHEN upper(product.payload->>'codigo') LIKE 'AL-%' THEN 'Alimento'
+                            WHEN upper(product.payload->>'codigo') LIKE 'A-%' THEN 'Alevinos'
+                            WHEN upper(product.payload->>'codigo') LIKE 'BF-%' THEN 'Insumos de biofloc'
+                          END=c.name
+                        GROUP BY purchase.source_external_id,purchase.payload->>'fecha'
+                        HAVING SUM((detail->>'subtotal')::numeric)=t.amount
+                      )
+                      AND (SELECT COUNT(*) FROM financial_transactions matching
+                           WHERE matching.business_id=t.business_id
+                             AND matching.category_id=t.category_id
+                             AND matching.transaction_type='EXPENSE'
+                             AND matching.transaction_date=t.transaction_date
+                             AND matching.amount=t.amount
+                             AND matching.status<>'CANCELLED')=1
                     """,
                     (period_month,identity["business_id"],period_month,period_month),
                 )
