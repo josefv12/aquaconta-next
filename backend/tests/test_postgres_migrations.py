@@ -617,6 +617,7 @@ def test_login_is_rate_limited_across_requests_on_disposable_postgres(monkeypatc
         ).hexdigest()
         with psycopg.connect(TEST_DATABASE_URL) as connection:
             connection.execute("DELETE FROM auth_login_attempts WHERE email_hash=%s", (email_hash,))
+            connection.execute("DELETE FROM audit_events WHERE business_id=%s", (business_id,))
             connection.execute("DELETE FROM business_memberships WHERE business_id=%s", (business_id,))
             connection.execute("DELETE FROM app_users WHERE id=%s", (user_id,))
             connection.execute("DELETE FROM businesses WHERE id=%s", (business_id,))
@@ -649,6 +650,13 @@ def test_loan_payment_reversal_endpoint_round_trip_on_disposable_postgres(monkey
         connection.execute(
             "INSERT INTO business_memberships(business_id,user_id,role) VALUES (%s,%s,'OWNER')",
             (business_id, user_id),
+        )
+        connection.execute(
+            """
+            INSERT INTO simple_cash_accounts(business_id,account_type,name,opening_balance,opening_balance_configured)
+            VALUES (%s,'BANK','Banco de prueba',0,FALSE)
+            """,
+            (business_id,),
         )
         category_id = connection.execute(
             """
