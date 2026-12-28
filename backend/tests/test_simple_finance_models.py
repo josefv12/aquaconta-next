@@ -1447,3 +1447,31 @@ def test_biofloc_purchase_exclusion_does_not_remove_cash_flow_disbursements():
     # Inventory purchases are excluded only from accrual expense recognition;
     # the cash movement query remains based on the actual payment movements.
     assert "cash_disbursements" in source and "purchase_match" in source
+
+
+def test_finance_dashboard_separates_current_and_historical_cash_and_exposes_balance_metrics():
+    import inspect
+    from app.main import simple_finance_dashboard
+
+    source = inspect.getsource(simple_finance_dashboard)
+    assert "current_summary_result = simple_finance_summary(as_of=today" in source
+    assert "period_summary_result = simple_finance_summary(" in source
+    assert '"current_cash_balances"' in source
+    assert '"period_cash_balances"' in source
+    assert '"known_current_assets"' in source
+    assert '"total_debt"' in source
+    assert '"working_capital"' in source
+    assert '"active_count"' in source
+    assert '"active_cycles_accumulated_cost"' in source
+
+
+def test_finance_trend_includes_biofloc_consumption_by_local_application_month():
+    import inspect
+    from app.main import simple_finance_trend
+
+    source = inspect.getsource(simple_finance_trend)
+    assert "biofloc_totals AS" in source
+    assert "cost_detail" in source
+    assert "America/Bogota" in source
+    assert "biofloc_expense" in source
+    assert "biofloc_source_complete" in source
