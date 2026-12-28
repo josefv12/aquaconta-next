@@ -3128,6 +3128,8 @@ def create_simple_finance_transaction(request: SimpleTransactionRequest, identit
                 category=cursor.fetchone()
                 if not category:
                     raise HTTPException(status_code=422, detail="La categoría no corresponde al tipo de movimiento")
+                if request.transaction_type == "INCOME" and category["name"] not in {"Venta de pescado", "Aportes del propietario"}:
+                    raise HTTPException(status_code=422, detail="Los únicos ingresos permitidos son Venta de pescado o Aportes del propietario")
                 is_fish_sale=request.transaction_type=="INCOME" and category["name"]=="Venta de pescado"
                 has_sale_details=request.quantity_kg is not None or request.unit_price_per_kg is not None
                 if is_fish_sale and (request.quantity_kg is None or request.unit_price_per_kg is None):
@@ -3213,6 +3215,8 @@ def update_simple_finance_transaction(
                 category=cursor.fetchone()
                 if not category:
                     raise HTTPException(status_code=422,detail="La categoría no corresponde al tipo de movimiento")
+                if request.transaction_type == "INCOME" and category["name"] not in {"Venta de pescado", "Aportes del propietario"}:
+                    raise HTTPException(status_code=422,detail="Los únicos ingresos permitidos son Venta de pescado o Aportes del propietario")
                 is_fish_sale=request.transaction_type=="INCOME" and category["name"]=="Venta de pescado"
                 has_sale_details=request.quantity_kg is not None or request.unit_price_per_kg is not None
                 if is_fish_sale and (request.quantity_kg is None or request.unit_price_per_kg is None):
