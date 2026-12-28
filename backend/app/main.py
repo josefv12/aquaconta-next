@@ -1778,14 +1778,14 @@ def cycle_financial_summary(
                 cursor.execute(
                     f"""
                     SELECT t.cycle_external_id,date_trunc('month',t.transaction_date)::date AS period_month,
-                           SUM(CASE WHEN t.transaction_type='INCOME' AND c.name<>'Aportes del propietario' THEN t.amount ELSE 0 END)::numeric(18,2) AS income,
+                           SUM(CASE WHEN t.transaction_type='INCOME' AND c.name='Venta de pescado' THEN t.amount ELSE 0 END)::numeric(18,2) AS income,
                            SUM(CASE WHEN t.transaction_type='EXPENSE' AND c.name IN
                              ('Alimento','Alevinos','Insumos de biofloc','Energía','Mano de obra','Sanidad y manejo')
                              THEN t.amount ELSE 0 END)::numeric(18,2) AS production_cost,
                            SUM(CASE WHEN t.transaction_type='EXPENSE' AND c.name NOT IN
                              ('Alimento','Alevinos','Insumos de biofloc','Energía','Mano de obra','Sanidad y manejo')
                              THEN t.amount ELSE 0 END)::numeric(18,2) AS operating_expenses,
-                           (SUM(CASE WHEN t.transaction_type='INCOME' AND c.name<>'Aportes del propietario' THEN t.amount ELSE 0 END)
+                           (SUM(CASE WHEN t.transaction_type='INCOME' AND c.name='Venta de pescado' THEN t.amount ELSE 0 END)
                             -SUM(CASE WHEN t.transaction_type='EXPENSE' THEN t.amount ELSE 0 END))::numeric(18,2) AS operating_result,
                            COALESCE(ARRAY_AGG(DISTINCT c.name) FILTER (WHERE t.transaction_type='EXPENSE' AND c.name IN
                              ('Alimento','Alevinos','Insumos de biofloc','Energía','Mano de obra','Sanidad y manejo','Mantenimiento','Transporte','Administración','Otros gastos')),ARRAY[]::text[]) AS production_cost_categories
@@ -3740,9 +3740,9 @@ def simple_finance_summary(
             with connection.cursor() as cursor:
                 cursor.execute(
                     f"""SELECT
-                         COALESCE(SUM(CASE WHEN transaction_type='INCOME' AND c.name<>'Aportes del propietario' THEN amount ELSE 0 END),0) AS income_recognized,
+                         COALESCE(SUM(CASE WHEN transaction_type='INCOME' AND c.name='Venta de pescado' THEN amount ELSE 0 END),0) AS income_recognized,
                          COALESCE(SUM(CASE WHEN transaction_type='EXPENSE' AND NOT ({purchase_match}) THEN amount ELSE 0 END),0) AS expenses_recognized,
-                         COALESCE(SUM(CASE WHEN transaction_type='INCOME' AND c.name<>'Aportes del propietario' THEN
+                         COALESCE(SUM(CASE WHEN transaction_type='INCOME' AND c.name='Venta de pescado' THEN
                            amount-CASE WHEN %s::date IS NULL THEN paid_amount ELSE COALESCE((
                              SELECT SUM(m.amount) FROM simple_cash_movements m
                              WHERE m.business_id=financial_transactions.business_id
@@ -3829,7 +3829,7 @@ def simple_finance_summary(
                     """SELECT
                          COALESCE(SUM(m.amount) FILTER (
                            WHERE m.movement_type='INCOME' AND m.transaction_id IS NOT NULL
-                             AND COALESCE(c.name,'')<>'Aportes del propietario'
+                             AND c.name='Venta de pescado'
                          ),0)::numeric(18,2) AS cash_collections,
                          COALESCE(SUM(m.amount) FILTER (
                            WHERE m.movement_type='INCOME' AND m.transaction_id IS NOT NULL
@@ -4283,7 +4283,7 @@ def _build_income_statement(
         amount=_statement_money(row.get("amount"))
         name=str(row.get("name") or "")
         category_type=str(row.get("category_type") or "")
-        if category_type=="INCOME" and name!="Aportes del propietario":
+        if category_type=="INCOME" and name=="Venta de pescado":
             income+=amount
         elif category_type=="EXPENSE":
             if name in production_names:
@@ -4385,7 +4385,7 @@ def simple_financial_statements(
                         WHERE c.category_type='INCOME' AND c.name='Aportes del propietario'
                       ),0)::numeric(18,2) AS owner_contributions,
                       COALESCE(SUM(t.amount) FILTER (
-                        WHERE c.category_type='INCOME' AND c.name<>'Aportes del propietario'
+                        WHERE c.category_type='INCOME' AND c.name='Venta de pescado'
                       ),0)::numeric(18,2) AS recognized_income,
                       COALESCE(SUM(t.amount) FILTER (
                         WHERE c.category_type='EXPENSE' AND NOT ({purchase_match})
