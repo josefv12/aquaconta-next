@@ -3513,9 +3513,9 @@ def _biofloc_purchase_match_sql(transaction_alias: str, category_alias: str) -> 
             AND purchase.source_deleted_at IS NULL
             AND (purchase.payload->>'fecha')::date={transaction_alias}.transaction_date
             AND CASE
-              WHEN upper(product.payload->>'codigo') LIKE 'AL-%' THEN 'Alimento'
-              WHEN upper(product.payload->>'codigo') LIKE 'A-%' THEN 'Alevinos'
-              WHEN upper(product.payload->>'codigo') LIKE 'BF-%' THEN 'Insumos de biofloc'
+              WHEN upper(product.payload->>'codigo') LIKE 'AL-%%' THEN 'Alimento'
+              WHEN upper(product.payload->>'codigo') LIKE 'A-%%' THEN 'Alevinos'
+              WHEN upper(product.payload->>'codigo') LIKE 'BF-%%' THEN 'Insumos de biofloc'
             END={category_alias}.name
           GROUP BY purchase.source_external_id,purchase.payload->>'fecha'
           HAVING SUM((detail->>'subtotal')::numeric)={transaction_alias}.amount
