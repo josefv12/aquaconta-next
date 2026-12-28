@@ -350,7 +350,7 @@ def test_cycle_summary_settlement_query_parameters_match_sql_placeholder_order()
         'settlement_rows=cursor.fetchall()', 1
     )[0]
     assert "m.movement_date<=%s" in settlement_query
-    assert '(date(year,month,calendar.monthrange(year,month)[1]),date(year,month,calendar.monthrange(year,month)[1]),date(year,month,calendar.monthrange(year,month)[1]),identity["business_id"],date(year,month,calendar.monthrange(year,month)[1]),date(year,month,calendar.monthrange(year,month)[1]))' in settlement_query
+    assert '(period_end,period_end,period_end,identity["business_id"],period_end,period_end)' in settlement_query
 
 
 def test_finance_transaction_list_supports_page_specific_filters():
@@ -550,7 +550,8 @@ def test_cycle_summary_allocation_cutoff_includes_entire_selected_month():
 
     source = inspect.getsource(cycle_financial_summary)
     assert "date_trunc('month',(r.payload->>'fecha')::date)::date<=%s" in source
-    assert "AND (r.payload->>'fecha')::date<=%s" not in source
+    assert "AND (r.payload->>'fecha')::date<=%s" in source
+    assert "period_end=min(month_end,as_of)" in source
 
 
 def test_simple_finance_summary_supports_historical_cutoff_without_current_paid_amounts():
@@ -972,7 +973,7 @@ def test_cycle_and_budget_reports_preserve_historical_reversed_allocations():
 
     assert "b.status='REVERSED'" in cycle_source
     assert "source_transaction.status='CANCELLED'" in cycle_source
-    assert "date_trunc('month',(r.payload->>'fecha')::date)::date + INTERVAL '1 month'" in cycle_source
+    assert "source_transaction.cancelled_at::date>%s" in cycle_source
     assert "batch.status='REVERSED'" in budget_source
     assert "source_transaction.status='CANCELLED'" in budget_source
     assert "date_trunc('month',(expense.payload->>'fecha')::date)::date + INTERVAL '1 month'" in budget_source
@@ -1295,7 +1296,7 @@ def test_cycle_financial_summary_excludes_shared_allocations_after_source_expens
     assert "source_transaction.id::text=r.source_external_id" in allocation_query
     assert "source_transaction.status<>'CANCELLED'" in allocation_query
     assert "b.status='REVERSED'" in allocation_query
-    assert "source_transaction.cancelled_at::date >= (date_trunc('month',(r.payload->>'fecha')::date)::date + INTERVAL '1 month')::date" in allocation_query
+    assert "source_transaction.cancelled_at::date>%s" in allocation_query
 
 def test_loan_payment_requests_are_idempotent_and_protect_extra_principal_retries():
     import inspect
