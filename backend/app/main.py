@@ -1463,19 +1463,10 @@ def _sync_biofloc_impl(identity: dict[str, str]) -> dict[str, Any]:
             # against the full movement history fetched above.
             inventory_stock=get_collection("/api/v1/productos/stock")
 
-        stock_has_quantity=any(
-            Decimal(str(item.get("stock_actual") or "0"))>Decimal("0")
-            for item in inventory_stock
+        inventory_snapshot_valuation=_calculate_inventory_valuation(
+            inventory_stock,inventory_movement_types,inventory_movements,date.today()
         )
-        inventory_type_ids={str(item.get("id")) for item in inventory_movement_types if item.get("id") is not None}
-        inventory_movement_snapshot_complete=(
-            (not stock_has_quantity or bool(inventory_movements))
-            and all(
-                str(item.get("tipo_movimiento_id")) in inventory_type_ids
-                and item.get("costo_total") is not None
-                for item in inventory_movements
-            )
-        )
+        inventory_movement_snapshot_complete=inventory_snapshot_valuation["complete"]
         source_sets=[
             ("lots",lots),
             ("cycle_costs",cycle_costs),
