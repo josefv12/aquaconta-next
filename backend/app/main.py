@@ -3607,6 +3607,21 @@ def simple_finance_trend(
     try:
         with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
+                if all_history:
+                    cursor.execute(
+                        """SELECT LEAST(
+                             (SELECT MIN(transaction_date)::date FROM financial_transactions WHERE business_id=%s),
+                             (SELECT MIN(((detail->>'fecha')::timestamptz AT TIME ZONE 'America/Bogota')::date)
+                              FROM integration_source_records r
+                              CROSS JOIN LATERAL jsonb_array_elements(COALESCE(r.payload->'cost_detail'->'detalle','[]'::jsonb)) detail
+                              WHERE r.business_id=%s AND r.source_system='BIOFLOC_ERP'
+                                AND r.source_entity='cycle_costs' AND r.source_deleted_at IS NULL)
+                           ) AS first_activity_date""",
+                        (identity["business_id"], identity["business_id"]),
+                    )
+                    first_activity = cursor.fetchone()["first_activity_date"]
+                    month_start = (first_activity or date.today()).replace(day=1)
+                    window_start_sql = "date_trunc('month', %s::date)"
                 purchase_match=_biofloc_purchase_match_sql("t","c")
                 cursor.execute(
                     f"""WITH months AS (
