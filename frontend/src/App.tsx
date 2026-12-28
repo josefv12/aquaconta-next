@@ -835,7 +835,6 @@ function SimpleBudgetsPage({token}:{token:string}){
 }
 function SimpleReportsPage({token}:{token:string}){
   const [month,setMonth]=useState(todayInBogota().slice(0,7));
-  const [trend,setTrend]=useState<{month:string;income:string;expense:string;biofloc_expense:string;owner_contributions:string;biofloc_source_complete:boolean}[]>([]);
   const [data,setData]=useState<{income_recognized:string;expenses_recognized:string;receivable:string;payable:string;shared_expenses?:string;cash_collections?:string;cash_owner_contributions?:string;cash_financing_inflows?:string;cash_disbursements?:string;net_cash_flow?:string}|null>(null);
   const [dashboardSnapshot,setDashboardSnapshot]=useState<any>(null);
   const [statements,setStatements]=useState<any>(null);
@@ -855,20 +854,19 @@ function SimpleReportsPage({token}:{token:string}){
   useEffect(()=>{
     let cancelled=false;
     async function load(){
-      setLoading(true);setError("");setData(null);setDashboardSnapshot(null);setStatements(null);setCash([]);setCycles([]);setUnassignedCosts([]);setTrend([]);
+      setLoading(true);setError("");setData(null);setDashboardSnapshot(null);setStatements(null);setCash([]);setCycles([]);setUnassignedCosts([]);
       try{
         const headers={Authorization:"Bearer "+token};
-        const [dashboardResponse,cycleResponse,statementsResponse,trendResponse]=await Promise.all([
+        const [dashboardResponse,cycleResponse,statementsResponse]=await Promise.all([
           fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/dashboard?month="+month,{headers}),
           fetch(import.meta.env.VITE_API_URL+"/api/v1/cycles/financial-summary?year="+year+"&month="+monthNumber+"&as_of="+asOfDate,{headers}),
-          fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/statements?month="+month+"&as_of="+asOfDate,{headers}),
-          fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/trend?end_month=all",{headers})
+          fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/statements?month="+month+"&as_of="+asOfDate,{headers})
         ]);
         if(!dashboardResponse.ok)throw new Error("No fue posible cargar el resumen financiero unificado.");
         if(!cycleResponse.ok)throw new Error("No fue posible cargar los resultados por ciclo.");
         if(!statementsResponse.ok)throw new Error("No fue posible cargar los estados financieros.");
-        const [dashboard,cycleData,statementData,trendData]=await Promise.all([dashboardResponse.json(),cycleResponse.json(),statementsResponse.json(),trendResponse.ok?trendResponse.json():Promise.resolve({periods:[]})]);
-        if(!cancelled){setDashboardSnapshot(dashboard);setData(dashboard.period_summary??{});setCash(dashboard.period_cash_balances??[]);setCycles(cycleData.cycles??[]);setUnassignedCosts(cycleData.unassigned_production_costs??[]);setStatements(statementData);setTrend(trendData.periods??[]);}
+        const [dashboard,cycleData,statementData]=await Promise.all([dashboardResponse.json(),cycleResponse.json(),statementsResponse.json()]);
+        if(!cancelled){setDashboardSnapshot(dashboard);setData(dashboard.period_summary??{});setCash(dashboard.period_cash_balances??[]);setCycles(cycleData.cycles??[]);setUnassignedCosts(cycleData.unassigned_production_costs??[]);setStatements(statementData);}
       }catch(reason){if(!cancelled)setError(reason instanceof Error?reason.message:"Error de conexión.");}
       finally{if(!cancelled)setLoading(false);}
     }
@@ -880,13 +878,6 @@ function SimpleReportsPage({token}:{token:string}){
   const bioflocProductionCost=Number(dashboardSnapshot?.period_summary?.monthly_biofloc_production_cost??0);
   const expense=financialExpense+bioflocProductionCost;
   const balance=cash.reduce((sum,item)=>sum+Number(item.balance),0);
-  const trendMax=Math.max(1,...trend.flatMap(item=>[Number(item.income),Number(item.expense)]));
-  const expenseParts=[
-    {label:"Producción Biofloc y manual",value:Number(statements?.income_statement?.production_cost??0),kind:"production"},
-    {label:"Gastos operativos",value:Number(statements?.income_statement?.operating_expenses??0),kind:"operating"},
-    {label:"Gastos financieros",value:Number(statements?.income_statement?.financial_expenses??0),kind:"financial"},
-  ];
-  const expensePartsMax=Math.max(1,...expenseParts.map(item=>item.value));
   return <section className="vouchers-page">
     <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> ANÁLISIS</div><h1>Informes financieros</h1><p className="subtitle">Resultados reales mensuales, acumulados e históricos de la operación piscícola.</p></div><label className="report-period-control">Periodo de consulta <select value={month==="all"?"all":"month"} onChange={e=>setMonth(e.target.value==="all"?"all":today.slice(0,7))}><option value="month">Elegir mes</option><option value="all">Todo el historial</option></select>{month!=="all"&&<input type="month" value={month} onChange={e=>setMonth(e.target.value)}/>}</label></div>
     {error&&<div className="inline-error">{error}</div>}
@@ -895,41 +886,33 @@ function SimpleReportsPage({token}:{token:string}){
       <div className="metrics-grid">
         {[{label:"Ingresos reconocidos",value:income},{label:"Costos y gastos",value:bioflocCostsComplete?expense:null},{label:"Costo directo de producción Biofloc",value:bioflocCostsComplete?bioflocProductionCost:null},{label:"Gastos compartidos distribuidos",value:Number(data?.shared_expenses||0)},{label:"Resultado operativo del periodo",value:bioflocCostsComplete?income-expense:null},{label:"Por cobrar",value:Number(data?.receivable||0)},{label:"Por pagar",value:Number(data?.payable||0)},{label:"Saldo de caja al cierre",value:balance},{label:"Disponible actual",value:dashboardSnapshot?.cash?.current_available==null?null:Number(dashboardSnapshot.cash.current_available)},{label:month==="all"?"Recaudos históricos":"Recaudos del mes",value:Number(data?.cash_collections||0)},{label:"Aportes del propietario",value:Number(data?.cash_owner_contributions||0)},{label:"Desembolsos de préstamos",value:Number(data?.cash_financing_inflows||0)},{label:month==="all"?"Pagos históricos":"Pagos del mes",value:Number(data?.cash_disbursements||0)},{label:"Flujo neto de caja",value:Number(data?.net_cash_flow||0)},{label:"Capital de trabajo conocido",value:statements?.indicators?.working_capital??null}].map(item=><article className="metric-card" key={item.label}><div className="metric-top"><span>{item.label}</span></div><strong className="metric-value">{cop(item.value)}</strong><p>{periodLabel}</p></article>)}
       </div>
-      <section className="report-charts-grid">
-        <article className="panel report-chart-panel">
-          <div className="panel-heading"><div><h2>Ingresos y egresos por mes</h2><p>Historial completo · ingresos exclusivamente por ventas de pescado</p></div><span className="period-label">{trend.length} MESES</span></div>
-          {trend.length===0?<div className="table-empty">No hay historial mensual disponible.</div>:<div className="report-history-chart"><div className="report-chart-legend"><span><i className="report-dot income"/>Ventas de pescado</span><span><i className="report-dot expense"/>Egresos totales</span></div><div className="report-history-bars">{trend.map(item=>{const incomeValue=Number(item.income),expenseValue=Number(item.expense);return <div className="report-history-month" key={item.month} title={item.month+" · ventas "+cop(incomeValue)+" · egresos "+cop(expenseValue)+" · Biofloc "+cop(item.biofloc_expense)}><div className="report-history-columns"><span className="report-history-bar income" style={{height:incomeValue>0?Math.max(2,incomeValue/trendMax*100)+"%":"0%"}}/><span className="report-history-bar expense" style={{height:expenseValue>0?Math.max(2,expenseValue/trendMax*100)+"%":"0%"}}/></div><small>{new Intl.DateTimeFormat("es-CO",{month:"short",year:"2-digit",timeZone:"UTC"}).format(new Date(Number(item.month.slice(0,4)),Number(item.month.slice(5,7))-1,1))}</small></div>;})}</div><p className="template-footnote">Los egresos incluyen gastos de AquaConta y costos directos de Biofloc conciliados. Los aportes del propietario no se cuentan como ventas.</p></div>}
-        </article>
-        <article className="panel report-chart-panel">
-          <div className="panel-heading"><div><h2>Composición de costos y gastos</h2><p>{periodLabel} · distribución por naturaleza</p></div></div>
-          <div className="report-expense-bars">{expenseParts.map(item=><div className="report-expense-item" key={item.kind}><div><span>{item.label}</span><strong>{cop(item.value)}</strong></div><div className="report-expense-track"><i className={"report-expense-fill "+item.kind} style={{width:item.value>0?Math.max(1,item.value/expensePartsMax*100)+"%":"0%"}}/></div></div>)}</div>
-          <p className="template-footnote">Los costos de producción incluyen el consumo directo conciliado desde Biofloc. Los gastos compartidos ya están incluidos en su categoría y no se suman dos veces.</p>
-        </article>
-      </section>
       <div className="notice"><div className="notice-icon"><CircleHelp size={18}/></div><div><strong>Cómo leer estos valores</strong><p>Costos y gastos combina los gastos reconocidos en AquaConta con los costos directos consumidos en Biofloc, siempre que la conciliación productiva esté completa. Si faltan costos o asignaciones, el total y el resultado se muestran como Pendiente. Los gastos compartidos distribuidos son un desglose de gastos ya reconocidos y no se suman nuevamente. El saldo de caja al cierre corresponde al corte del mes seleccionado; el disponible actual es el saldo de caja y bancos a la fecha de hoy. Ninguno de los dos es el resultado contable. Los recaudos, pagos y flujo neto reflejan movimientos efectivos de caja del periodo consultado, incluidas las reversiones registradas; no se confunden con ingresos y gastos reconocidos por devengo. Los pagos de préstamos incluyen capital e intereses en la salida de caja, pero solo los intereses se reconocen como gasto; el abono a capital reduce la deuda. El capital de trabajo conocido usa los activos corrientes identificados (incluido inventario cuando está conciliado) menos las cuentas por pagar. No incorpora activos fijos ni clasifica aún la porción corriente de préstamos.</p></div></div>
       {unassignedCosts.length>0&&<section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Gastos productivos sin asignar</h2><p>Estos movimientos no tienen ciclo ni distribución compartida confirmada; por eso bloquean el acumulado.</p></div><span className="period-label">{cop(unassignedCosts.reduce((sum,item)=>sum+Number(item.amount),0))}</span></div><div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Fecha</th><th>Categoría</th><th>Descripción</th><th>Tercero</th><th>Valor</th><th>Estado</th></tr></thead><tbody>{unassignedCosts.map(item=><tr key={item.id}><td>{item.transaction_date}</td><td>{item.category_name}</td><td>{item.description}</td><td>{item.third_party_name??"—"}</td><td>{cop(item.amount)}</td><td>{item.status==="PAID"?"Pagado":item.status==="PARTIAL"?"Parcial":"Pendiente"}</td></tr>)}</tbody></table></div><p className="template-footnote">Clasifica cada gasto asociándolo a un ciclo o marcándolo como compartido y distribuyéndolo. No se modifica automáticamente.</p></section>}
-      {statements&&<section className="panel vouchers-list-panel">
+      {statements&&<section className="panel vouchers-list-panel financial-statements-panel">
         <div className="panel-heading"><div><h2>Estados financieros</h2><p>Información real del periodo, con base en causación y movimientos de dinero.</p></div><span className="period-label">{statements.period?.month}</span></div>
-        <div className="report-section-heading"><h3>Estado de resultados</h3><span className={statements.income_statement?.costs_complete?"posted-tag":"nature-tag"}>{statements.income_statement?.costs_complete?"Costos conciliados":"Resultado pendiente"}</span></div>
-        <div className="voucher-table-wrap"><table className="template-table voucher-table"><tbody>
-          <tr><td>Ingresos reconocidos</td><td>{cop(statements.income_statement?.revenue)}</td></tr>
+        <div className="report-section-heading statement-section-heading"><h3>Estado de resultados</h3><span className={statements.income_statement?.costs_complete?"posted-tag":"nature-tag"}>{statements.income_statement?.costs_complete?"Costos conciliados":"Resultado pendiente"}</span></div>
+        <div className="voucher-table-wrap"><table className="template-table voucher-table statement-table income-statement-table"><tbody>
+          <tr className="statement-total-row"><td>Ingresos reconocidos</td><td>{cop(statements.income_statement?.revenue)}</td></tr>
           <tr><td>Costos de producción · Biofloc y manuales</td><td>{cop(statements.income_statement?.production_cost)}</td></tr>
-          <tr><td>Utilidad bruta</td><td>{cop(statements.income_statement?.gross_profit)}</td></tr>
+          <tr className="statement-subtotal-row"><td>Utilidad bruta</td><td>{cop(statements.income_statement?.gross_profit)}</td></tr>
           <tr><td>Gastos operativos</td><td>{cop(statements.income_statement?.operating_expenses)}</td></tr>
-          <tr><td>Resultado operativo</td><td>{cop(statements.income_statement?.operating_profit)}</td></tr>
+          <tr className="statement-subtotal-row"><td>Resultado operativo</td><td>{cop(statements.income_statement?.operating_profit)}</td></tr>
           <tr><td>Gastos financieros</td><td>{cop(statements.income_statement?.financial_expenses)}</td></tr>
-          <tr><td><strong>Resultado neto</strong></td><td><strong>{cop(statements.income_statement?.net_profit)}</strong></td></tr>
+          <tr className="statement-grand-total"><td><strong>Resultado neto</strong></td><td><strong>{cop(statements.income_statement?.net_profit)}</strong></td></tr>
         </tbody></table></div>
         {!statements.income_statement?.costs_complete&&<p className="template-footnote">El resultado no se presenta como definitivo: {statements.income_statement?.incomplete_reason??"faltan costos productivos conciliados."}</p>}
-        <div className="report-section-heading"><h3>Balance de situación financiera</h3><span className="nature-tag">{statements.balance_sheet?.inventory_valuation_complete?"Balance parcial · inventario conciliado":"Balance parcial · inventario pendiente"}</span></div>
-        <div className="voucher-table-wrap"><table className="template-table voucher-table"><tbody>
+        <div className="report-section-heading statement-section-heading"><h3>Balance de situación financiera</h3><span className="nature-tag">{statements.balance_sheet?.inventory_valuation_complete?"Balance parcial · inventario conciliado":"Balance parcial · inventario pendiente"}</span></div>
+        <div className="voucher-table-wrap"><table className="template-table voucher-table statement-table balance-sheet-table"><tbody>
+          <tr className="statement-group-row"><td>Activos</td><td></td></tr>
           <tr><td>Efectivo y bancos</td><td>{cop(statements.balance_sheet?.cash_and_banks)}</td></tr>
           <tr><td>Cuentas por cobrar</td><td>{cop(statements.balance_sheet?.accounts_receivable)}</td></tr>
           <tr><td>Inventario valorizado</td><td>{cop(statements.balance_sheet?.inventory_value)}</td></tr>
           <tr><td>Activos corrientes identificados</td><td>{cop(statements.balance_sheet?.known_current_assets)}</td></tr>
+          <tr className="statement-group-row"><td>Pasivos</td><td></td></tr>
           <tr><td>Cuentas por pagar</td><td>{cop(statements.balance_sheet?.accounts_payable)}</td></tr>
           <tr><td>Préstamos pendientes</td><td>{cop(statements.balance_sheet?.outstanding_loans)}</td></tr>
           <tr><td>Obligaciones identificadas</td><td>{cop(statements.balance_sheet?.known_liabilities)}</td></tr>
+          <tr className="statement-group-row"><td>Patrimonio</td><td></td></tr>
           <tr><td>Saldos iniciales registrados</td><td>{cop(statements.balance_sheet?.opening_balances)}</td></tr>
           <tr><td>Aportes acumulados del propietario</td><td>{cop(statements.balance_sheet?.owner_contributions)}</td></tr>
           <tr><td>Resultados acumulados</td><td>{cop(statements.balance_sheet?.retained_earnings)}</td></tr>
@@ -938,19 +921,19 @@ function SimpleReportsPage({token}:{token:string}){
           <tr><td>Productos con existencias sin valoración</td><td>{statements.balance_sheet?.products_with_stock_without_financial_valuation??0}</td></tr>
         </tbody></table></div>
         <p className="template-footnote">Este balance todavía no se considera completo. {statements.balance_sheet?.missing_components?.join(" ")}</p><p className="template-footnote">{statements.balance_sheet?.note}</p>
-        <div className="report-section-heading"><h3>Flujo de efectivo</h3><span className={statements.cash_flow?.reconciled?"posted-tag":"nature-tag"}>{statements.cash_flow?.reconciled?"Conciliado":"Revisar conciliación"}</span></div>
-        <div className="voucher-table-wrap"><table className="template-table voucher-table"><tbody>
+        <div className="report-section-heading statement-section-heading"><h3>Flujo de efectivo</h3><span className={statements.cash_flow?.reconciled?"posted-tag":"nature-tag"}>{statements.cash_flow?.reconciled?"Conciliado":"Revisar conciliación"}</span></div>
+        <div className="voucher-table-wrap"><table className="template-table voucher-table statement-table cash-flow-table"><tbody>
           <tr><td>Saldo inicial de caja y bancos</td><td>{cop(statements.cash_flow?.opening_cash_and_banks)}</td></tr>
           <tr><td>Cobros recibidos</td><td>{cop(statements.cash_flow?.collections)}</td></tr>
           <tr><td>Aportes del propietario</td><td>{cop(statements.cash_flow?.owner_contributions)}</td></tr>
           <tr><td>Desembolsos de préstamos</td><td>{cop(statements.cash_flow?.loan_disbursements)}</td></tr>
           <tr><td>Pagos realizados</td><td>{cop(statements.cash_flow?.cash_disbursements)}</td></tr>
-          <tr><td>Flujo neto</td><td>{cop(statements.cash_flow?.net_cash_flow)}</td></tr>
-          <tr><td>Saldo final de caja y bancos</td><td>{cop(statements.cash_flow?.closing_cash_and_banks)}</td></tr>
+          <tr className="statement-subtotal-row"><td>Flujo neto</td><td>{cop(statements.cash_flow?.net_cash_flow)}</td></tr>
+          <tr className="statement-grand-total"><td>Saldo final de caja y bancos</td><td>{cop(statements.cash_flow?.closing_cash_and_banks)}</td></tr>
           <tr><td>Diferencia de conciliación</td><td>{cop(statements.cash_flow?.reconciliation_difference)}</td></tr>
         </tbody></table></div>
-        <div className="report-section-heading"><h3>Indicadores financieros disponibles</h3></div>
-        <div className="report-metric-grid">
+        <div className="report-section-heading statement-section-heading"><h3>Indicadores financieros disponibles</h3></div>
+        <div className="report-metric-grid statement-indicators-grid">
           <article><span>Capital de trabajo conocido</span><strong>{cop(statements.indicators?.working_capital)}</strong><p>Activos corrientes identificados − cuentas por pagar.</p></article>
           <article><span>Liquidez corriente conocida</span><strong>{statements.indicators?.current_ratio??"No disponible"}</strong><p>Activos corrientes identificados / cuentas por pagar; no incluye la porción corriente de préstamos.</p></article>
           <article><span>Deuda identificada</span><strong>{cop(statements.indicators?.total_known_debt)}</strong><p>Préstamos y cuentas por pagar.</p></article>
