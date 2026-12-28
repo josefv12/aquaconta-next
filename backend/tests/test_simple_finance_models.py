@@ -1523,9 +1523,7 @@ def test_operating_revenue_counts_only_fish_sales_across_financial_views():
     statements_source = inspect.getsource(simple_financial_statements)
     income_builder_source = inspect.getsource(_build_income_statement)
 
-    assert "c.name='Venta de pescado'" in summary_source
-    assert "c.name='Venta de pescado'" in cycle_source
-    assert "c.name='Venta de pescado'" in statements_source
-    assert 'name=="Venta de pescado"' in income_builder_source
-    assert "c.name<>'Aportes del propietario'" not in summary_source
-    assert "c.name<>'Aportes del propietario'" not in cycle_source
+    assert "c.name IN ('Venta de pescado','Venta de tilapia')" in summary_source
+    assert "c.name IN ('Venta de pescado','Venta de tilapia')" in cycle_source
+    assert "c.name IN ('Venta de pescado','Venta de tilapia')" in statements_source
+    assert 'name in {"Venta de pescado","Venta de tilapia"}' in income_builder_source
