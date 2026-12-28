@@ -659,18 +659,6 @@ class ManualExpenseAllocationRequest(BaseModel):
     allocations: list[ManualExpenseAllocationItem] = Field(min_length=1,max_length=100)
 
 
-class CycleProjectionRequest(BaseModel):
-    tank_external_id: str | None = Field(default=None,max_length=100)
-    projected_harvest_date: date | None = None
-    expected_harvest_kg: Decimal = Field(gt=0)
-    expected_sale_price_kg: Decimal = Field(ge=0)
-    remaining_feed_cost: Decimal = Field(default=Decimal("0"),ge=0)
-    remaining_biofloc_cost: Decimal = Field(default=Decimal("0"),ge=0)
-    remaining_labor_cost: Decimal = Field(default=Decimal("0"),ge=0)
-    remaining_other_cost: Decimal = Field(default=Decimal("0"),ge=0)
-    notes: str | None = Field(default=None,max_length=1000)
-
-
 class PaymentRequest(BaseModel):
     payment_type: Literal["COLLECTION", "DISBURSEMENT"]
     cash_account_id: UUID
@@ -2059,16 +2047,6 @@ def cycle_financial_summary(
                 unassigned_production_cost_items=cursor.fetchall()
                 cursor.execute(
                     """
-                    SELECT cycle_external_id,tank_external_id,projected_harvest_date,expected_harvest_kg,
-                           expected_sale_price_kg,remaining_feed_cost,remaining_biofloc_cost,
-                           remaining_labor_cost,remaining_other_cost,notes
-                    FROM cycle_projections WHERE business_id=%s
-                    """,
-                    (identity["business_id"],),
-                )
-                projections={row["cycle_external_id"]:row for row in cursor.fetchall()}
-                cursor.execute(
-                    """
                     SELECT source_external_id,payload
                     FROM integration_source_records
                     WHERE business_id=%s AND source_system='BIOFLOC_ERP' AND source_entity='cycle_costs'
@@ -2185,9 +2163,7 @@ def cycle_financial_summary(
         monthly=monthly_by_cycle.get(code,{"income":Decimal("0.00"),"production_cost":Decimal("0.00"),"operating_expenses":Decimal("0.00"),"operating_result":Decimal("0.00")})
         accumulated_allocated=allocated_by_cycle.get(code,Decimal("0.00"))
         monthly_allocated=monthly_allocated_by_cycle.get(code,Decimal("0.00"))
-        projection=projections.get(code)
         direct_cost=cost_snapshots.get(row["source_external_id"],{})
-        projected=None
         cost_detail=direct_cost.get("cost_detail") or {}
         biofloc_finances=_biofloc_finances_from_snapshot(direct_cost)
         detail_rows=cost_detail.get("detalle") or []
@@ -2289,30 +2265,6 @@ def cycle_financial_summary(
         if cost_detail_valid and not manual_month_cost_conflict and not unassigned_month_cost_conflict:
             monthly["production_cost"]+=biofloc_cost_to_month
             monthly["operating_result"]-=biofloc_cost_to_month
-        if projection:
-            expected_revenue=projection["expected_harvest_kg"]*projection["expected_sale_price_kg"]
-            # The configured harvest value represents total cycle revenue. Subtract
-            # revenue already recognized in posted accounting so the forecast only
-            # adds the still-unrealized portion and never counts prior sales twice.
-            future_revenue=max(Decimal("0.00"),expected_revenue-accumulated["income"])
-            remaining_cost=sum((projection[key] for key in ("remaining_feed_cost","remaining_biofloc_cost","remaining_labor_cost","remaining_other_cost")),Decimal("0.00"))
-            projected_result=accumulated["operating_result"]-accumulated_allocated+future_revenue-remaining_cost
-            projected={
-                "projected_harvest_date":projection["projected_harvest_date"],
-                "expected_harvest_kg":str(projection["expected_harvest_kg"]),
-                "expected_sale_price_kg":str(projection["expected_sale_price_kg"]),
-                "expected_revenue":str(expected_revenue),
-                "future_revenue":str(future_revenue),
-                "remaining_costs":str(remaining_cost),
-                "remaining_feed_cost":str(projection["remaining_feed_cost"]),
-                "remaining_biofloc_cost":str(projection["remaining_biofloc_cost"]),
-                "remaining_labor_cost":str(projection["remaining_labor_cost"]),
-                "remaining_other_cost":str(projection["remaining_other_cost"]),
-                "projected_operating_result":str(projected_result) if biofloc_costs_complete else None,
-                "result_complete":biofloc_costs_complete,
-                "result_unavailable_reason":None if biofloc_costs_complete else biofloc_costs_reason or "BIOFLOC_COSTS_INCOMPLETE",
-                "notes":projection["notes"],
-            }
         cycle_settlement=settlement_by_cycle.get(code,{})
         expense_settlement=cycle_settlement.get("EXPENSE",{"recognized":Decimal("0.00"),"settled":Decimal("0.00"),"pending":Decimal("0.00")})
         income_settlement=cycle_settlement.get("INCOME",{"recognized":Decimal("0.00"),"settled":Decimal("0.00"),"pending":Decimal("0.00")})
@@ -2327,7 +2279,6 @@ def cycle_financial_summary(
             "financial_reconciliation":reconciliation,
             "accumulated":{**{key:str(value) for key,value in accumulated.items()},"allocated_shared_expenses":str(accumulated_allocated),"result_after_shared_allocations":str(accumulated["operating_result"]-accumulated_allocated),"result_complete":biofloc_costs_complete,"result_unavailable_reason":None if biofloc_costs_complete else biofloc_costs_reason or "BIOFLOC_COSTS_INCOMPLETE","unassigned_production_cost":str(unassigned_production_cost)},
             "monthly":{**{key:str(value) for key,value in monthly.items()},"allocated_shared_expenses":str(monthly_allocated),"result_after_shared_allocations":str(monthly["operating_result"]-monthly_allocated),"result_complete":biofloc_month_complete,"result_unavailable_reason":None if biofloc_month_complete else biofloc_month_reason or "BIOFLOC_COSTS_INCOMPLETE","unassigned_production_cost":str(unassigned_production_cost_month)},
-            "projected":projected,
             "biofloc_costs_complete":biofloc_costs_complete,
             "biofloc_cost_detail_valid":cost_detail_valid,
             "biofloc_costs_reason":biofloc_costs_reason,
@@ -2340,76 +2291,6 @@ def cycle_financial_summary(
             "biofloc_unallocated_tank_cost":str(cost_detail.get("costos_estanque_no_asignados",direct_cost.get("costos_estanque_no_asignados","0"))),
         })
     return {"period":{"year":year,"month":month},"cycles":result,"count":len(result)}
-
-
-@app.put("/api/v1/cycles/{cycle_external_id}/projection",tags=["reports"])
-def save_cycle_projection(
-    cycle_external_id: str,
-    request: CycleProjectionRequest,
-    identity: dict[str, str] = Depends(current_identity),
-) -> dict[str, Any]:
-    require_write_role(identity)
-    if not cycle_external_id.strip():
-        raise HTTPException(status_code=422,detail="Cycle identifier is required")
-    if request.projected_harvest_date and request.projected_harvest_date < datetime.now(ZoneInfo("America/Bogota")).date():
-        raise HTTPException(status_code=422,detail="Projected harvest date cannot be in the past")
-    values={
-        "expected_harvest_kg":request.expected_harvest_kg.quantize(Decimal("0.001"),rounding=ROUND_HALF_UP),
-        "expected_sale_price_kg":quantized_money(request.expected_sale_price_kg),
-        "remaining_feed_cost":quantized_money(request.remaining_feed_cost),
-        "remaining_biofloc_cost":quantized_money(request.remaining_biofloc_cost),
-        "remaining_labor_cost":quantized_money(request.remaining_labor_cost),
-        "remaining_other_cost":quantized_money(request.remaining_other_cost),
-    }
-    try:
-        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
-            with connection.cursor() as cursor:
-                cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(uuid4())))
-                cursor.execute(
-                    """
-                    SELECT payload FROM integration_source_records
-                    WHERE business_id=%s AND source_system='BIOFLOC_ERP'
-                      AND source_entity='lots' AND source_deleted_at IS NULL
-                      AND payload->>'codigo'=%s
-                    """,
-                    (identity["business_id"],cycle_external_id),
-                )
-                lot=cursor.fetchone()
-                if not lot:
-                    raise HTTPException(status_code=404,detail="Cycle not found in the latest Biofloc synchronization")
-                cursor.execute(
-                    """
-                    INSERT INTO cycle_projections(
-                      business_id,cycle_external_id,tank_external_id,projected_harvest_date,
-                      expected_harvest_kg,expected_sale_price_kg,remaining_feed_cost,
-                      remaining_biofloc_cost,remaining_labor_cost,remaining_other_cost,notes,created_by
-                    )
-                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                    ON CONFLICT (business_id,cycle_external_id)
-                    DO UPDATE SET tank_external_id=EXCLUDED.tank_external_id,
-                      projected_harvest_date=EXCLUDED.projected_harvest_date,
-                      expected_harvest_kg=EXCLUDED.expected_harvest_kg,
-                      expected_sale_price_kg=EXCLUDED.expected_sale_price_kg,
-                      remaining_feed_cost=EXCLUDED.remaining_feed_cost,
-                      remaining_biofloc_cost=EXCLUDED.remaining_biofloc_cost,
-                      remaining_labor_cost=EXCLUDED.remaining_labor_cost,
-                      remaining_other_cost=EXCLUDED.remaining_other_cost,
-                      notes=EXCLUDED.notes,updated_at=now()
-                    RETURNING id
-                    """,
-                    (
-                        identity["business_id"],cycle_external_id,request.tank_external_id,
-                        request.projected_harvest_date,values["expected_harvest_kg"],
-                        values["expected_sale_price_kg"],values["remaining_feed_cost"],
-                        values["remaining_biofloc_cost"],values["remaining_labor_cost"],
-                        values["remaining_other_cost"],request.notes,identity["user_id"],
-                    ),
-                )
-                projection_id=cursor.fetchone()["id"]
-    except psycopg.Error as exc:
-        raise HTTPException(status_code=503,detail="Could not save cycle projection") from exc
-    return {"id":str(projection_id),"cycle_external_id":cycle_external_id,"status":"SAVED"}
-
 
 
 @app.get("/api/v1/finance/shared-expenses",tags=["simple-finance"])
