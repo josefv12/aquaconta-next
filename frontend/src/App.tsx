@@ -223,7 +223,6 @@ type CycleFinancialView = {
   biofloc_cost_detail_rows?:number;
   accumulated:{income:string;production_cost:string;operating_expenses:string;operating_result:string;allocated_shared_expenses:string;result_after_shared_allocations:string;result_complete?:boolean;result_unavailable_reason?:string|null;unassigned_production_cost?:string};
   monthly:{income:string;production_cost:string;operating_expenses:string;operating_result:string;allocated_shared_expenses:string;result_after_shared_allocations:string;result_complete?:boolean;result_unavailable_reason?:string|null;unassigned_production_cost?:string};
-  projected:{projected_harvest_date:string|null;expected_harvest_kg:string;expected_sale_price_kg:string;expected_revenue:string;future_revenue:string;remaining_costs:string;remaining_feed_cost:string;remaining_biofloc_cost:string;remaining_labor_cost:string;remaining_other_cost:string;projected_operating_result:string|null;result_complete?:boolean;result_unavailable_reason?:string|null;notes:string|null}|null;
   financial_reconciliation?:{expenses:{recognized:string;paid:string;pending:string};income:{recognized:string;collected:string;receivable:string};scope:string};
 };
 type BioflocCycle = {
@@ -243,20 +242,10 @@ function BioflocCyclesPage({token}:{token:string}){
   const [unassignedCosts,setUnassignedCosts]=useState<{id:number;transaction_date:string;description:string;amount:string;category_name:string;status:string;third_party_name:string|null}[]>([]);
   const [inventorySyncAt,setInventorySyncAt]=useState<string|null>(null);
   const [selectedCode,setSelectedCode]=useState("");
-  const [cycleTab,setCycleTab]=useState<"resumen"|"produccion"|"costos"|"finanzas"|"proyeccion"|"conciliacion">("resumen");
+  const [cycleTab,setCycleTab]=useState<"resumen"|"produccion"|"costos"|"finanzas"|"conciliacion">("resumen");
   const [costCategoryFilter,setCostCategoryFilter]=useState("TODOS");
-  const [projectionOpen,setProjectionOpen]=useState(false);
-  const [harvestDate,setHarvestDate]=useState("");
-  const [harvestKg,setHarvestKg]=useState("");
-  const [salePrice,setSalePrice]=useState("");
-  const [feedCost,setFeedCost]=useState("0");
-  const [bioflocCost,setBioflocCost]=useState("0");
-  const [laborCost,setLaborCost]=useState("0");
-  const [otherCost,setOtherCost]=useState("0");
-  const [projectionNotes,setProjectionNotes]=useState("");
   const [loading,setLoading]=useState(true);
   const [syncing,setSyncing]=useState(false);
-  const [savingProjection,setSavingProjection]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
   const money=(value:string|number|null|undefined)=>value==null?"—":new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value));
@@ -296,7 +285,7 @@ function BioflocCyclesPage({token}:{token:string}){
       for(const item of financeData.cycles as CycleFinancialView[])financeMap[item.cycle_external_id]=item;
       const nextCycles=(cycleData.cycles as BioflocCycle[]).map(item=>({...item,finance:financeMap[item.lot.codigo]}));
       setCycles(nextCycles);setRuns(statusData.runs);setEntities(statusData.entities);setUnassignedCosts(cycleData.unassigned_production_costs??[]);
-      if(selectedCode&&!nextCycles.some(c=>c.lot.codigo===selectedCode)){setSelectedCode("");setProjectionOpen(false);}
+      if(selectedCode&&!nextCycles.some(c=>c.lot.codigo===selectedCode)){setSelectedCode("");}
 
 
     }catch(reason){setError(reason instanceof Error?reason.message:"Error de conexión.");}
@@ -312,43 +301,6 @@ function BioflocCyclesPage({token}:{token:string}){
       await load();
     }catch(reason){setError(reason instanceof Error?reason.message:"Error durante la sincronización.");}
     finally{setSyncing(false);}
-  }
-  function openProjection(cycle:BioflocCycle){
-    setSelectedCode(cycle.lot.codigo);
-    const p=cycle.finance?.projected;
-    setHarvestDate(p?.projected_harvest_date??cycle.lot.fecha_estimada_cosecha??"");
-    setHarvestKg(p?.expected_harvest_kg??"");
-    setSalePrice(p?.expected_sale_price_kg??"");
-    setFeedCost(p?.remaining_feed_cost??"0");
-    setBioflocCost(p?.remaining_biofloc_cost??"0");
-    setLaborCost(p?.remaining_labor_cost??"0");
-    setOtherCost(p?.remaining_other_cost??"0");
-    setProjectionNotes(p?.notes??"");
-    setProjectionOpen(true);
-    setNotice("");
-    setError("");
-  }
-  async function saveProjection(event:FormEvent<HTMLFormElement>){
-    event.preventDefault();if(!selectedCode)return;
-    setSavingProjection(true);setError("");
-    try{
-      const response=await fetch(import.meta.env.VITE_API_URL+"/api/v1/cycles/"+encodeURIComponent(selectedCode)+"/projection",{
-        method:"PUT",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},
-        body:JSON.stringify({
-          projected_harvest_date:harvestDate||null,
-          expected_harvest_kg:harvestKg,
-          expected_sale_price_kg:salePrice,
-          remaining_feed_cost:feedCost,
-          remaining_biofloc_cost:bioflocCost,
-          remaining_labor_cost:laborCost,
-          remaining_other_cost:otherCost,
-          notes:projectionNotes||null
-        })
-      });
-      const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible guardar la proyección.");
-      setProjectionOpen(false);setNotice("Proyección financiera guardada para "+selectedCode+".");await load();
-    }catch(reason){setError(reason instanceof Error?reason.message:"Error al guardar proyección.");}
-    finally{setSavingProjection(false);}
   }
   const latest=runs[0];
   const entityNames:Record<string,string>={lots:"Ciclos",cycle_costs:"Costos por ciclo",inventory_stock:"Inventario (espejo)"};
@@ -369,7 +321,7 @@ function BioflocCyclesPage({token}:{token:string}){
       {inventory.length===0?<div className="table-empty">No hay existencias sincronizadas desde Biofloc.</div>:<div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Código</th><th>Producto</th><th>Unidad</th><th>Existencia</th><th>Stock mínimo</th><th>Estado</th></tr></thead><tbody>{inventory.map(item=><tr key={item.source_id}><td className="account-code">{item.codigo||"—"}</td><td>{item.nombre||"—"}</td><td>{item.unidad_comercial||item.unidad||"—"}</td><td>{Number(item.stock_actual).toLocaleString("es-CO",{maximumFractionDigits:3})}</td><td>{Number(item.stock_minimo).toLocaleString("es-CO",{maximumFractionDigits:3})}</td><td>{Number(item.stock_actual)<Number(item.stock_minimo)?<span className="nature-tag">Bajo mínimo</span>:<span className="posted-tag">Disponible</span>}</td></tr>)}</tbody></table></div>}
     </section>
     <section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Ciclos recibidos</h2><p>Ciclos, costos consumidos, cantidad de registros y estado de integridad recibidos desde Biofloc. Los costos incompletos se identifican sin convertirlos en rentabilidad definitiva.</p></div><span className="period-label">{cycles.length} CICLOS</span></div>
-      {loading?<div className="table-empty">Consultando ciclos…</div>:cycles.length===0?<div className="table-empty"><Fish size={24}/><strong>Aún no hay ciclos sincronizados</strong><p>Ejecuta la sincronización para traer los lotes y sus costos.</p></div>:<div className="voucher-table-wrap"><table className="template-table voucher-table cycle-table"><thead><tr><th>Ciclo</th><th>Estanque</th><th>Estado</th><th>Siembra</th><th>Cosecha estimada</th><th>Costo directo</th><th>Detalle de costos</th><th>Integridad</th><th>Finanzas</th></tr></thead><tbody>{cycles.map(item=><tr key={item.source_id}><td className="account-code">{item.lot.codigo}</td><td>{item.lot.estanque_id}</td><td>{item.lot.estado?.nombre??"—"}</td><td>{new Date(item.lot.fecha_siembra+"T12:00:00").toLocaleDateString("es-CO")}</td><td>{item.lot.fecha_estimada_cosecha?new Date(item.lot.fecha_estimada_cosecha+"T12:00:00").toLocaleDateString("es-CO"):"—"}</td><td><div className="cycle-cost-summary"><strong>{money(item.costs?.cost_detail?.costo_directo_lote??item.finance?.biofloc_direct_cost)}</strong><small>Alimento: {money(item.costs?.cost_detail?.alimento)}</small><small>Alevinos: {money(item.costs?.cost_detail?.alevinos)}</small><small>Insumos Biofloc: {money(item.costs?.cost_detail?.biofloc_insumos)}</small>{Number(item.costs?.cost_detail?.otros_costos_directos??0)>0&&<small>Otros: {money(item.costs?.cost_detail?.otros_costos_directos)}</small>}</div></td><td>{item.costs?.cost_detail?.detalle?.length??0} registros</td><td>{item.costs?.finanzas?.costos_completos===true?<span className="posted-tag">Completo</span>:<span className="nature-tag" title={item.costs?.finanzas?.costos_completos_motivo??"Requiere revisión"}>Incompleto</span>}</td><td><button className="secondary-action" onClick={()=>setSelectedCode(item.lot.codigo)}>Ver detalle</button><button className="secondary-action" onClick={()=>openProjection(item)}>Proyectar</button></td></tr>)}</tbody></table></div>}
+      {loading?<div className="table-empty">Consultando ciclos…</div>:cycles.length===0?<div className="table-empty"><Fish size={24}/><strong>Aún no hay ciclos sincronizados</strong><p>Ejecuta la sincronización para traer los lotes y sus costos.</p></div>:<div className="voucher-table-wrap"><table className="template-table voucher-table cycle-table"><thead><tr><th>Ciclo</th><th>Estanque</th><th>Estado</th><th>Siembra</th><th>Cosecha estimada</th><th>Costo directo</th><th>Detalle de costos</th><th>Integridad</th><th>Finanzas</th></tr></thead><tbody>{cycles.map(item=><tr key={item.source_id}><td className="account-code">{item.lot.codigo}</td><td>{item.lot.estanque_id}</td><td>{item.lot.estado?.nombre??"—"}</td><td>{new Date(item.lot.fecha_siembra+"T12:00:00").toLocaleDateString("es-CO")}</td><td>{item.lot.fecha_estimada_cosecha?new Date(item.lot.fecha_estimada_cosecha+"T12:00:00").toLocaleDateString("es-CO"):"—"}</td><td><div className="cycle-cost-summary"><strong>{money(item.costs?.cost_detail?.costo_directo_lote??item.finance?.biofloc_direct_cost)}</strong><small>Alimento: {money(item.costs?.cost_detail?.alimento)}</small><small>Alevinos: {money(item.costs?.cost_detail?.alevinos)}</small><small>Insumos Biofloc: {money(item.costs?.cost_detail?.biofloc_insumos)}</small>{Number(item.costs?.cost_detail?.otros_costos_directos??0)>0&&<small>Otros: {money(item.costs?.cost_detail?.otros_costos_directos)}</small>}</div></td><td>{item.costs?.cost_detail?.detalle?.length??0} registros</td><td>{item.costs?.finanzas?.costos_completos===true?<span className="posted-tag">Completo</span>:<span className="nature-tag" title={item.costs?.finanzas?.costos_completos_motivo??"Requiere revisión"}>Incompleto</span>}</td><td><button className="secondary-action" onClick={()=>setSelectedCode(item.lot.codigo)}>Ver detalle</button></td></tr>)}</tbody></table></div>}
     </section>
     {unassignedCosts.length>0&&<section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Costos productivos pendientes de asignar</h2><p>Gastos registrados en AquaConta que todavía no están vinculados a un ciclo ni distribuidos.</p></div><span className="nature-tag">{unassignedCosts.length} PENDIENTES</span></div><div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Fecha</th><th>Concepto</th><th>Categoría</th><th>Tercero</th><th>Valor</th></tr></thead><tbody>{unassignedCosts.map(item=><tr key={item.id}><td>{new Date(item.transaction_date+"T12:00:00").toLocaleDateString("es-CO")}</td><td>{item.description}</td><td>{item.category_name}</td><td>{item.third_party_name??"—"}</td><td>{money(item.amount)}</td></tr>)}</tbody></table></div><p className="template-footnote">Estos valores no se asignan automáticamente para evitar atribuirlos al ciclo equivocado o duplicar costos de Biofloc. Revísalos en Movimientos y asígnalos al ciclo correspondiente o a gastos compartidos.</p></section>}
     {selectedCycle&&<section className="panel cycle-detail-panel"><div className="panel-heading cycle-finance-heading"><div><h2>Finanzas del ciclo {selectedCycle.lot.codigo}</h2><p>Compara el comportamiento financiero del ciclo y revisa cuánto está reconocido, pagado y pendiente.</p></div></div>
@@ -413,22 +365,9 @@ function BioflocCyclesPage({token}:{token:string}){
         </details>}
         {cycleTab==="costos"&&monthlyCostTrend.length>0&&<section className="cycle-monthly-trend"><h3>Evolución mensual de costos detallados</h3>{monthlyCostTrend.map(([month,value])=><div className="cycle-month-row" key={month}><span>{month}</span><div><i style={{width:`${Math.max(2,value/Math.max(...monthlyCostTrend.map(([,v])=>v))*100)}%`}}/></div><strong>{money(value)}</strong></div>)}</section>}
       </section>}
-      {cycleTab==="proyeccion"&&<section className="cycle-finance-grid"><article className="cycle-finance-card projection-card"><strong>Proyección financiera hasta cosecha</strong>{selectedCycle.finance?.projected?<><div><span>Biomasa esperada</span><b>{Number(selectedCycle.finance.projected.expected_harvest_kg).toLocaleString("es-CO")} kg</b></div><div><span>Precio esperado por kg</span><b>{money(selectedCycle.finance.projected.expected_sale_price_kg)}</b></div><div><span>Ingresos estimados</span><b>{money(selectedCycle.finance.projected.expected_revenue)}</b></div><div><span>Ingresos futuros</span><b>{money(selectedCycle.finance.projected.future_revenue)}</b></div><div><span>Costos restantes</span><b>{money(selectedCycle.finance.projected.remaining_costs)}</b></div><div className="cycle-result"><span>Resultado proyectado</span><b>{selectedCycle.finance.projected.result_complete===false?"Pendiente":money(selectedCycle.finance.projected.projected_operating_result)}</b></div><p className="template-footnote">Cosecha estimada: {selectedCycle.finance.projected.projected_harvest_date??"Sin fecha"}. {selectedCycle.finance.projected.result_complete===false?"La rentabilidad permanece pendiente hasta completar los costos productivos.":""}</p></>:<p>No hay una proyección configurada para este ciclo.</p>}<button className="secondary-action" onClick={()=>openProjection(selectedCycle)}>Configurar o editar proyección</button></article></section>}
       {!selectedCycle.costs?.cost_detail&&<p className="template-footnote">El detalle de costos de Biofloc todavía no está sincronizado. Pulsa «Sincronizar ciclos y costos» para actualizarlo manualmente.</p>}
     </section>}
-    {projectionOpen&&selectedCycle&&<section className="panel voucher-form-panel"><div className="panel-heading"><div><h2>Proyección financiera · {selectedCode}</h2><p>Supuestos restantes hasta la cosecha. No modifican la contabilidad real.</p></div><button className="secondary-action" onClick={()=>setProjectionOpen(false)}>Cerrar</button></div>
-      <form className="voucher-form" onSubmit={saveProjection}><div className="voucher-meta document-meta">
-        <label>Fecha estimada de cosecha<input type="date" value={harvestDate} onChange={e=>setHarvestDate(e.target.value)}/></label>
-        <label>Biomasa esperada (kg)<input type="number" min="0.001" step="0.001" value={harvestKg} onChange={e=>setHarvestKg(e.target.value)} required/></label>
-        <label>Precio esperado por kg<input type="number" min="0" step="0.01" value={salePrice} onChange={e=>setSalePrice(e.target.value)} required/></label>
-        <label>Alimento restante (COP)<input type="number" min="0" step="0.01" value={feedCost} onChange={e=>setFeedCost(e.target.value)}/></label>
-        <label>Insumos Biofloc restantes (COP)<input type="number" min="0" step="0.01" value={bioflocCost} onChange={e=>setBioflocCost(e.target.value)}/></label>
-        <label>Mano de obra restante (COP)<input type="number" min="0" step="0.01" value={laborCost} onChange={e=>setLaborCost(e.target.value)}/></label>
-        <label>Otros costos restantes (COP)<input type="number" min="0" step="0.01" value={otherCost} onChange={e=>setOtherCost(e.target.value)}/></label>
-        <label className="document-description">Notas de la proyección<input value={projectionNotes} onChange={e=>setProjectionNotes(e.target.value)} placeholder="Supuestos o aclaraciones"/></label>
-      </div><div className="voucher-form-actions"><button className="primary-action" disabled={savingProjection||!harvestKg||!salePrice}>{savingProjection?"Guardando…":"Guardar proyección"}</button></div></form>
-    </section>}
-    <p className="template-footnote">Las cifras acumuladas y mensuales se calculan con ingresos y gastos registrados en AquaConta. Las proyecciones son supuestos editables y permanecen separadas de los valores reales.</p>
+    <p className="template-footnote">Las cifras acumuladas y mensuales se calculan con ingresos y gastos registrados en AquaConta. Los resultados se muestran como pendientes cuando la conciliación productiva no está completa.</p>
   </section>;
 }
 
@@ -908,7 +847,7 @@ function SimpleReportsPage({token}:{token:string}){
   const expense=financialExpense+bioflocProductionCost;
   const balance=cash.reduce((sum,item)=>sum+Number(item.balance),0);
   return <section className="vouchers-page">
-    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> ANÁLISIS</div><h1>Informes financieros</h1><p className="subtitle">Resultados mensuales, acumulados y proyectados de la operación piscícola.</p></div><label>Mes de corte <input type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label></div>
+    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> ANÁLISIS</div><h1>Informes financieros</h1><p className="subtitle">Resultados reales mensuales, acumulados e históricos de la operación piscícola.</p></div><label>Mes de corte <input type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label></div>
     {error&&<div className="inline-error">{error}</div>}
     {loading?<div className="table-empty">Calculando informes con los movimientos registrados…</div>:<>
       <div className="report-section-heading"><h2>Resumen de la empresa · {month}</h2><span className="period-label">VALORES REALES</span></div>
@@ -923,16 +862,14 @@ function SimpleReportsPage({token}:{token:string}){
         <div className="report-metric-grid">
           <article><span>Acumulado · resultado después de compartidos</span><strong>{cycle.accumulated?.result_complete===false?"Pendiente":cop(cycle.accumulated?.result_after_shared_allocations)}</strong><p>{cycle.accumulated?.result_complete===false?"Faltan costos productivos conciliados.":"Desde el inicio del ciclo hasta el mes seleccionado"}</p></article>
           <article><span>Mes · resultado después de compartidos</span><strong>{cycle.monthly?.result_complete===false?"Pendiente":cop(cycle.monthly?.result_after_shared_allocations)}</strong><p>{cycle.monthly?.result_complete===false?"Faltan costos productivos conciliados.":"Solo movimientos del mes seleccionado"}</p></article>
-          <article className="report-result"><span>Proyectado hasta cosecha</span><strong>{!cycle.projected?"Sin proyección":cycle.projected.result_complete===false?"Pendiente":cop(cycle.projected.projected_operating_result)}</strong><p>{cycle.projected?.result_complete===false?(cycle.projected.result_unavailable_reason??"Faltan costos productivos conciliados."):cycle.projected?.projected_harvest_date?"Cosecha estimada: "+cycle.projected.projected_harvest_date:"Configura los kilos, precio y costos restantes para calcularlo."}</p></article>
         </div>
         <div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Perspectiva</th><th>Ingresos</th><th>Costos de producción</th><th>Gastos operativos</th><th>Gastos compartidos</th><th>Resultado</th></tr></thead><tbody>
           <tr><td>Acumulado</td><td>{cop(cycle.accumulated?.income)}</td><td>{cop(cycle.accumulated?.production_cost)}</td><td>{cop(cycle.accumulated?.operating_expenses)}</td><td>{cop(cycle.accumulated?.allocated_shared_expenses)}</td><td>{cycle.accumulated?.result_complete===false?"Pendiente":cop(cycle.accumulated?.result_after_shared_allocations)}</td></tr>
           <tr><td>Mensual</td><td>{cop(cycle.monthly?.income)}</td><td>{cop(cycle.monthly?.production_cost)}</td><td>{cop(cycle.monthly?.operating_expenses)}</td><td>{cop(cycle.monthly?.allocated_shared_expenses)}</td><td>{cycle.monthly?.result_complete===false?"Pendiente":cop(cycle.monthly?.result_after_shared_allocations)}</td></tr>
-          {cycle.projected&&<tr><td>Proyección desde hoy</td><td>{cop(cycle.projected?.future_revenue)}</td><td>{cop(cycle.projected?.remaining_costs)}</td><td>—</td><td>Sin nuevas asignaciones estimadas</td><td>{cycle.projected?.result_complete===false?"Pendiente":cop(cycle.projected?.projected_operating_result)}</td></tr>}
         </tbody></table></div>
         <p className="template-footnote">Costo directo consumido de Biofloc: {cop(cycle.biofloc_direct_cost)}. Se incorpora al costo del ciclo únicamente cuando el detalle de consumo concilia con el total y no hay costos productivos manuales pendientes de revisar.</p>
       </section>)}
-      <p className="template-footnote">El acumulado incluye registros desde el inicio del ciclo hasta el mes seleccionado. El mensual contiene solo ese mes. La proyección se muestra únicamente cuando se ha configurado y no se mezcla con resultados reales.</p>
+      <p className="template-footnote">El acumulado incluye registros desde el inicio del ciclo hasta el mes seleccionado. El mensual contiene únicamente los movimientos del mes elegido. Los ciclos finalizados permanecen disponibles para consulta histórica.</p>
     </>}
   </section>;
 }
