@@ -1374,3 +1374,11 @@ def test_legacy_simple_loans_seed_missing_accruals_before_the_first_payment():
     assert "lender_name,outstanding_balance,status,description" in source
     assert "Backfill the current unpaid schedule for loans created before accrual tracking." in source
     assert "sync_simple_loan_interest_accruals(cursor,identity[\"business_id\"],loan,expected_schedule)" in source
+
+
+def test_dashboard_report_cash_balance_respects_unconfigured_opening_balance():
+    import inspect
+    from app.main import dashboard_report
+
+    source = inspect.getsource(dashboard_report)
+    assert "a.opening_balance_configured=FALSE OR m.movement_date>=a.opening_date" in source
