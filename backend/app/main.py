@@ -1308,13 +1308,22 @@ def sync_biofloc(identity: dict[str, str] = Depends(current_identity)) -> dict[s
         raise HTTPException(status_code=503, detail="Could not acquire the Biofloc synchronization lock") from exc
 
 
-def _biofloc_sync_status(cycle_costs_snapshot_complete: bool) -> tuple[str,str | None]:
-    if cycle_costs_snapshot_complete:
-        return "SUCCEEDED",None
-    return (
-        "PARTIAL",
-        "No se pudo recuperar el análisis de costos de uno o más lotes. Se conservó el último snapshot conocido para evitar perder el historial.",
-    )
+def _biofloc_sync_status(
+    cycle_costs_snapshot_complete: bool,
+    inventory_movement_snapshot_complete: bool = True,
+) -> tuple[str,str | None]:
+    warnings=[]
+    if not cycle_costs_snapshot_complete:
+        warnings.append(
+            "No se pudo recuperar el análisis de costos de uno o más lotes; se conservó el último snapshot conocido."
+        )
+    if not inventory_movement_snapshot_complete:
+        warnings.append(
+            "El historial de movimientos de inventario no permite valorar todas las existencias; se conserva la información anterior."
+        )
+    if warnings:
+        return "PARTIAL"," ".join(warnings)
+    return "SUCCEEDED",None
 
 
 def _biofloc_source_record_id(entity: str, payload: dict[str, Any]) -> Any:
@@ -1425,6 +1434,8 @@ def _sync_biofloc_impl(identity: dict[str, str]) -> dict[str, Any]:
             # Read-only inventory snapshot; Biofloc remains the inventory owner.
             inventory_stock=get_collection("/api/v1/productos/stock")
             purchases=get_collection("/api/v1/compras/")
+            inventory_movement_types=get_collection("/api/v1/tipos-movimiento-inventario/")
+            inventory_movements=get_collection("/api/v1/movimientos-inventario/")
             cycle_costs=[]
             cycle_costs_snapshot_complete=True
             for lot in lots:
@@ -1451,11 +1462,29 @@ def _sync_biofloc_impl(identity: dict[str, str]) -> dict[str, Any]:
                     cycle_snapshot["cost_detail"]=cost_response.json()
                 cycle_costs.append(cycle_snapshot)
 
+        stock_has_quantity=any(
+            Decimal(str(item.get("stock_actual") or "0"))>Decimal("0")
+            for item in inventory_stock
+        )
+        inventory_type_ids={str(item.get("id")) for item in inventory_movement_types if item.get("id") is not None}
+        inventory_movement_snapshot_complete=(
+            not stock_has_quantity
+            or (
+                bool(inventory_movements)
+                and all(
+                    str(item.get("tipo_movimiento_id")) in inventory_type_ids
+                    and item.get("costo_total") is not None
+                    for item in inventory_movements
+                )
+            )
+        )
         source_sets=[
             ("lots",lots),
             ("cycle_costs",cycle_costs),
             ("inventory_stock",inventory_stock),
             ("purchases",purchases),
+            ("inventory_movement_types",inventory_movement_types),
+            ("inventory_movements",inventory_movements),
         ]
         records_read=sum(len(items) for _,items in source_sets)
         records_written=0
@@ -1467,7 +1496,8 @@ def _sync_biofloc_impl(identity: dict[str, str]) -> dict[str, Any]:
                     SELECT source_entity,COUNT(*) AS active_count
                     FROM integration_source_records
                     WHERE business_id=%s AND source_system='BIOFLOC_ERP'
-                      AND source_entity IN ('lots','inventory_stock','purchases') AND source_deleted_at IS NULL
+                      AND source_entity IN ('lots','inventory_stock','purchases','inventory_movement_types','inventory_movements')
+                      AND source_deleted_at IS NULL
                     GROUP BY source_entity
                     """,
                     (identity["business_id"],),
@@ -1479,6 +1509,12 @@ def _sync_biofloc_impl(identity: dict[str, str]) -> dict[str, Any]:
                 )
                 _validate_biofloc_inventory_snapshot(
                     purchases, active_counts.get("purchases", 0), "purchases"
+                )
+                _validate_biofloc_inventory_snapshot(
+                    inventory_movement_types, active_counts.get("inventory_movement_types", 0), "inventory movement types"
+                )
+                _validate_biofloc_inventory_snapshot(
+                    inventory_movements, active_counts.get("inventory_movements", 0), "inventory movements"
                 )
 
                 for entity,items in source_sets:
@@ -1530,7 +1566,7 @@ def _sync_biofloc_impl(identity: dict[str, str]) -> dict[str, Any]:
                 # AquaConta no importa ni distribuye gastos desde Biofloc.
                 # inventory_stock is a read-only snapshot; it never creates payments,
                 # inventory movements or production costs.
-                sync_status,sync_warning=_biofloc_sync_status(cycle_costs_snapshot_complete)
+                sync_status,sync_warning=_biofloc_sync_status(cycle_costs_snapshot_complete,inventory_movement_snapshot_complete)
                 cursor.execute(
                     """
                     UPDATE integration_sync_runs
