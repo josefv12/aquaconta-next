@@ -1380,3 +1380,25 @@ def test_dashboard_report_cash_balance_respects_unconfigured_opening_balance():
 
     source = inspect.getsource(dashboard_report)
     assert "a.opening_balance_configured=FALSE OR m.movement_date>=a.opening_date" in source
+
+
+def test_legacy_financial_endpoints_are_not_exposed_in_public_api_schema():
+    from app.main import app
+
+    paths = app.openapi()["paths"]
+    retired = [
+        "/api/v1/financial-documents",
+        "/api/v1/payments",
+        "/api/v1/cash-accounts",
+        "/api/v1/reports/dashboard",
+        "/api/v1/reports/cycles",
+        "/api/v1/budgets",
+        "/api/v1/loans",
+    ]
+    for path in retired:
+        assert path not in paths
+
+    assert "/api/v1/finance/transactions" in paths
+    assert "/api/v1/finance/loans" in paths
+    assert "/api/v1/finance/budgets" in paths
+    assert "/api/v1/finance/statements" in paths
