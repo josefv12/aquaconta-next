@@ -964,6 +964,7 @@ function SimpleBudgetsPage({token}:{token:string}){
 }
 function SimpleReportsPage({token}:{token:string}){
   const [month,setMonth]=useState(todayInBogota().slice(0,7));
+  const [refreshKey,setRefreshKey]=useState(0);
   const [data,setData]=useState<{income_recognized:string;expenses_recognized:string;receivable:string;payable:string;shared_expenses?:string;cash_collections?:string;cash_owner_contributions?:string;cash_financing_inflows?:string;cash_disbursements?:string;net_cash_flow?:string}|null>(null);
   const [dashboardSnapshot,setDashboardSnapshot]=useState<any>(null);
   const [statements,setStatements]=useState<any>(null);
@@ -1001,15 +1002,16 @@ function SimpleReportsPage({token}:{token:string}){
     }
     void load();
     return ()=>{cancelled=true;};
-  },[token,month,year,monthNumber,asOfDate]);
+  },[token,month,year,monthNumber,asOfDate,refreshKey]);
   const income=Number(data?.income_recognized||0),financialExpense=Number(data?.expenses_recognized||0);
   const bioflocCostsComplete=Boolean(data)&&dashboardSnapshot?.period_summary?.monthly_costs_complete===true;
   const bioflocProductionCost=Number(dashboardSnapshot?.period_summary?.monthly_biofloc_production_cost??0);
   const expense=financialExpense+bioflocProductionCost;
   const balance=cash.reduce((sum,item)=>sum+Number(item.balance),0);
   return <section className="vouchers-page">
-    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> ANÁLISIS</div><h1>Informes financieros</h1><p className="subtitle">Resultados reales mensuales, acumulados e históricos de la operación piscícola.</p></div><label className="report-period-control">Periodo de consulta <select value={month==="all"?"all":"month"} onChange={e=>setMonth(e.target.value==="all"?"all":today.slice(0,7))}><option value="month">Elegir mes</option><option value="all">Todo el historial</option></select>{month!=="all"&&<input type="month" value={month} onChange={e=>setMonth(e.target.value)}/>}</label></div>
+    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> ANÁLISIS</div><h1>Informes financieros</h1><p className="subtitle">Resultados reales mensuales, acumulados e históricos de la operación piscícola.</p></div><div className="report-header-actions"><button type="button" className="secondary-action" onClick={()=>setRefreshKey(value=>value+1)} disabled={loading}>↻ Actualizar informe</button><label className="report-period-control">Periodo de consulta <select value={month==="all"?"all":"month"} onChange={e=>setMonth(e.target.value==="all"?"all":today.slice(0,7))}><option value="month">Elegir mes</option><option value="all">Todo el historial</option></select>{month!=="all"&&<input type="month" value={month} onChange={e=>setMonth(e.target.value)}/>}</label></div></div>
     {error&&<div className="inline-error">{error}</div>}
+    <p className="template-footnote">El informe se recalcula al consultarlo y al actualizarlo. Los costos de Biofloc corresponden al último corte sincronizado desde Ciclos productivos.</p>
     {loading?<div className="table-empty">Calculando informes con los movimientos registrados…</div>:<>
       <div className="report-section-heading"><h2>Resumen de la empresa · {periodLabel}</h2><span className="period-label">VALORES REALES</span></div>
       <div className="metrics-grid">
