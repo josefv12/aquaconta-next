@@ -478,6 +478,15 @@ class ManualExpenseAllocationRequest(BaseModel):
     allocations: list[ManualExpenseAllocationItem] = Field(min_length=1,max_length=100)
 
 
+class SharedExpenseCorrectionRequest(BaseModel):
+    category_id: UUID
+    description: str = Field(min_length=3, max_length=240)
+    amount: Decimal = Field(gt=0, le=Decimal("9999999999999999"))
+    transaction_date: date
+    third_party_name: str | None = Field(default=None, max_length=180)
+    cash_location: Literal["CASH", "BANK"]
+
+
 class PaymentRequest(BaseModel):
     payment_type: Literal["COLLECTION", "DISBURSEMENT"]
     cash_account_id: UUID
@@ -3188,15 +3197,6 @@ def lock_and_get_cash_balance(cursor: Any, business_id: str, cash_location: str,
          business_id,cash_location,account["opening_balance_configured"],account["opening_date"]),
     )
     return quantized_money(cursor.fetchone()["balance"])
-
-
-class SharedExpenseCorrectionRequest(BaseModel):
-    category_id: UUID
-    description: str = Field(min_length=3, max_length=240)
-    amount: Decimal = Field(gt=0, le=Decimal("9999999999999999"))
-    transaction_date: date
-    third_party_name: str | None = Field(default=None, max_length=180)
-    cash_location: Literal["CASH", "BANK"]
 
 
 class SimpleSettlementRequest(BaseModel):
