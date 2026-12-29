@@ -3115,6 +3115,8 @@ def create_simple_finance_transaction(request: SimpleTransactionRequest, identit
         raise HTTPException(status_code=422,detail="La cuenta solo se indica cuando el movimiento se registra como realizado")
     if request.is_shared_expense and request.cycle_external_id:
         raise HTTPException(status_code=422, detail="Un gasto compartido no puede asociarse directamente a un ciclo; distribúyelo desde Gastos compartidos")
+    if request.is_shared_expense and not request.record_immediately:
+        raise HTTPException(status_code=422, detail="Los gastos compartidos se registran como pagados; las obligaciones pendientes deben registrarse en Cuentas por pagar")
     amount = quantized_money(request.amount)
     try:
         with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
