@@ -2312,6 +2312,8 @@ def correct_paid_shared_expense(
                 if len(original_movements) != 1:
                     raise HTTPException(status_code=409, detail="No se encontró un único pago original para corregir. Revisa los movimientos de caja o banco.")
                 original = original_movements[0]
+                if request.transaction_date < original["movement_date"]:
+                    raise HTTPException(status_code=422, detail="La fecha corregida no puede ser anterior a la fecha del pago original")
                 cursor.execute(
                     """SELECT id FROM simple_cash_movements
                        WHERE business_id=%s AND reversal_of_movement_id=%s""",
