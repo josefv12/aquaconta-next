@@ -122,6 +122,8 @@ def test_paid_shared_expense_correction_reverses_original_and_replaces_payment()
     assert "original_total" in source
     assert "for original in original_movements:" in source
     assert "ANY(%s)" in source
+    assert "NOT EXISTS (" in source
+    assert "reversal.reversal_of_movement_id=simple_cash_movements.id" in source
     assert "lock_and_get_cash_balance" in source
     assert "status='REVERSED'" in source
     assert "'UPDATE'" in source
