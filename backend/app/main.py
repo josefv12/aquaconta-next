@@ -2331,7 +2331,7 @@ def correct_paid_shared_expense(
                 if cursor.fetchone():
                     raise HTTPException(status_code=409, detail="El pago original ya fue revertido; no puede corregirse nuevamente desde Gastos compartidos.")
                 cursor.execute(
-                    """SELECT id FROM financial_categories
+                    """SELECT id,name FROM financial_categories
                        WHERE id=%s AND business_id=%s AND category_type='EXPENSE' AND is_active=TRUE""",
                     (request.category_id, identity["business_id"]),
                 )
