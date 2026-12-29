@@ -71,6 +71,50 @@ def test_shared_expenses_must_be_registered_as_immediately_paid():
     assert "Los gastos compartidos se registran como pagados" in source
 
 
+def test_paid_shared_expense_correction_requires_valid_cash_account_and_amount():
+    from app.main import SharedExpenseCorrectionRequest
+
+    valid = SharedExpenseCorrectionRequest(
+        category_id=uuid4(),
+        description="Corrección energía",
+        amount=Decimal("100000"),
+        transaction_date=date(2026, 12, 29),
+        third_party_name="Proveedor",
+        cash_location="BANK",
+    )
+    assert valid.cash_location == "BANK"
+    assert valid.amount == Decimal("100000")
+
+    with pytest.raises(ValidationError):
+        SharedExpenseCorrectionRequest(
+            category_id=uuid4(),
+            description="Corrección energía",
+            amount=Decimal("0"),
+            transaction_date=date(2026, 12, 29),
+            cash_location="BANK",
+        )
+
+    with pytest.raises(ValidationError):
+        SharedExpenseCorrectionRequest(
+            category_id=uuid4(),
+            description="Corrección energía",
+            amount=Decimal("100000"),
+            transaction_date=date(2026, 12, 29),
+            cash_location="WALLET",
+        )
+
+
+def test_paid_shared_expense_correction_reverses_original_and_replaces_payment():
+    import inspect
+    from app.main import correct_paid_shared_expense
+
+    source = inspect.getsource(correct_paid_shared_expense)
+    assert "reversal_of_movement_id" in source
+    assert "lock_and_get_cash_balance" in source
+    assert "status='REVERSED'" in source
+    assert "CORRECTED_PAID_SHARED_EXPENSE" in source
+
+
 def test_pending_obligation_cannot_select_cash_account():
     payload = {
         "category_id": uuid4(),
