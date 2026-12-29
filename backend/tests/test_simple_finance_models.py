@@ -112,7 +112,9 @@ def test_paid_shared_expense_correction_reverses_original_and_replaces_payment()
     assert "reversal_of_movement_id" in source
     assert "lock_and_get_cash_balance" in source
     assert "status='REVERSED'" in source
-    assert "CORRECTED_PAID_SHARED_EXPENSE" in source
+    assert "'UPDATE'" in source
+    assert '"operation": "CORRECTED_PAID_SHARED_EXPENSE"' in source
+    assert "logger.exception" in source
     assert 'SELECT id,name FROM financial_categories' in source
     assert 'category["name"]' in source
 
