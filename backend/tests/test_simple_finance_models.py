@@ -110,6 +110,9 @@ def test_paid_shared_expense_correction_reverses_original_and_replaces_payment()
 
     source = inspect.getsource(correct_paid_shared_expense)
     assert "reversal_of_movement_id" in source
+    assert "original_total" in source
+    assert "for original in original_movements:" in source
+    assert "ANY(%s)" in source
     assert "lock_and_get_cash_balance" in source
     assert "status='REVERSED'" in source
     assert "'UPDATE'" in source
