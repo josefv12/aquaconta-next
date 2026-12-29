@@ -111,6 +111,8 @@ def test_shared_expense_list_labels_mixed_cash_and_bank_payments():
     source = inspect.getsource(shared_expenses)
     assert "'cash_location_label'" in source
     assert "COUNT(DISTINCT m.cash_location)" in source
+    assert "AND b.status='POSTED'" in source
+    assert "reversal.reversal_of_movement_id=m.id" in source
 
 
 def test_paid_shared_expense_correction_reverses_original_and_replaces_payment():
