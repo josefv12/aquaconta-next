@@ -1026,7 +1026,7 @@ function SimpleReportsPage({token}:{token:string}){
           <tr className="statement-positive-row"><td>Ingresos reconocidos <small>Ventas de pescado</small></td><td>{cop(statements.income_statement?.revenue)}</td></tr>
           <tr className="statement-negative-row"><td>Costos de producción · Biofloc y manuales</td><td>{cop(statements.income_statement?.production_cost)}</td></tr>
           <tr className="statement-subtotal-row"><td>Utilidad bruta</td><td>{cop(statements.income_statement?.gross_profit)}</td></tr>
-          <tr className="statement-negative-row"><td>Gastos operativos</td><td>{cop(statements.income_statement?.operating_expenses)}</td></tr>
+          <tr className="statement-negative-row"><td>Gastos <small>Incluye gastos generales y compartidos: {cop(statements.income_statement?.shared_expenses??"0")}</small></td><td>{cop(statements.income_statement?.operating_expenses)}</td></tr>
           <tr className="statement-subtotal-row"><td>Resultado operativo</td><td>{cop(statements.income_statement?.operating_profit)}</td></tr>
           <tr className="statement-negative-row"><td>Gastos financieros</td><td>{cop(statements.income_statement?.financial_expenses)}</td></tr>
           <tr className={"statement-grand-total "+(Number(statements.income_statement?.net_profit??0)>=0?"statement-positive-row":"statement-negative-row")}><td><strong>Resultado neto</strong></td><td><strong>{cop(statements.income_statement?.net_profit)}</strong></td></tr>
