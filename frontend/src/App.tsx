@@ -428,7 +428,7 @@ function BioflocCyclesPage({token,activeOnly=false}:{token:string;activeOnly?:bo
 
 type BioflocExpenseRow = {
   source_external_id:string;
-  payload:{fecha:string;descripcion:string;valor:string;proveedor?:string|null;lote_id?:number|null;estanque_id?:number|string|null;origen?:string;categoria?:string};
+  payload:{fecha:string;descripcion:string;valor:string;proveedor?:string|null;lote_id?:number|null;estanque_id?:number|string|null;origen?:string;categoria?:string;cash_location?:"CASH"|"BANK"|null};
   allocation_status:string|null;allocation_method:string|null;allocated_total:string|null;
   allocations:{cycle_external_id:string;amount:string;percentage:string}[];
 };
