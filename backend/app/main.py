@@ -2318,18 +2318,26 @@ def correct_paid_shared_expense(
                     (identity["business_id"], transaction_id),
                 )
                 original_movements = cursor.fetchall()
-                if len(original_movements) != 1:
-                    raise HTTPException(status_code=409, detail="No se encontró un único pago original para corregir. Revisa los movimientos de caja o banco.")
-                original = original_movements[0]
-                if request.transaction_date < original["movement_date"]:
-                    raise HTTPException(status_code=422, detail="La fecha corregida no puede ser anterior a la fecha del pago original")
+                if not original_movements:
+                    raise HTTPException(status_code=409, detail="No se encontraron pagos originales de Caja o Banco para este gasto. Revisa sus movimientos antes de corregirlo.")
+                original_total = sum((Decimal(str(item["amount"])) for item in original_movements), Decimal("0.00"))
+                if original_total != Decimal(str(current["paid_amount"])):
+                    raise HTTPException(
+                        status_code=409,
+                        detail=(
+                            "Los movimientos originales no coinciden con el valor pagado del gasto. "
+                            f"Pagado registrado: {current['paid_amount']}; movimientos encontrados: {original_total}. "
+                            "Se requiere conciliación antes de corregirlo."
+                        ),
+                    )
+                original_ids = [item["id"] for item in original_movements]
                 cursor.execute(
-                    """SELECT id FROM simple_cash_movements
-                       WHERE business_id=%s AND reversal_of_movement_id=%s""",
-                    (identity["business_id"], original["id"]),
+                    """SELECT reversal_of_movement_id FROM simple_cash_movements
+                       WHERE business_id=%s AND reversal_of_movement_id=ANY(%s)""",
+                    (identity["business_id"], original_ids),
                 )
                 if cursor.fetchone():
-                    raise HTTPException(status_code=409, detail="El pago original ya fue revertido; no puede corregirse nuevamente desde Gastos compartidos.")
+                    raise HTTPException(status_code=409, detail="Uno o más pagos originales ya fueron revertidos; no se puede repetir la corrección.")
                 cursor.execute(
                     """SELECT id,name FROM financial_categories
                        WHERE id=%s AND business_id=%s AND category_type='EXPENSE' AND is_active=TRUE""",
@@ -2338,8 +2346,8 @@ def correct_paid_shared_expense(
                 category = cursor.fetchone()
                 if not category:
                     raise HTTPException(status_code=422, detail="Selecciona un concepto de gasto válido")
-                # Lock both accounts in deterministic order before appending the reversal/replacement.
-                account_types = sorted({original["cash_location"], request.cash_location})
+                # Lock every account touched by the original partial payments and the replacement.
+                account_types = sorted({item["cash_location"] for item in original_movements} | {request.cash_location})
                 cursor.execute(
                     """SELECT account_type FROM simple_cash_accounts
                        WHERE business_id=%s AND account_type=ANY(%s) AND is_active=TRUE
@@ -2349,14 +2357,15 @@ def correct_paid_shared_expense(
                 locked_accounts = {row["account_type"] for row in cursor.fetchall()}
                 if locked_accounts != set(account_types):
                     raise HTTPException(status_code=409, detail="La cuenta de Caja o Banco seleccionada no está configurada o está inactiva.")
-                cursor.execute(
-                    """INSERT INTO simple_cash_movements(
-                         business_id,transaction_id,movement_type,cash_location,amount,movement_date,description,reversal_of_movement_id)
-                       VALUES (%s,%s,'EXPENSE',%s,-%s,%s,%s,%s)
-                       RETURNING id""",
-                    (identity["business_id"], transaction_id, original["cash_location"], original["amount"],
-                     original["movement_date"], "Reversión por corrección de gasto compartido", original["id"]),
-                )
+                for original in original_movements:
+                    cursor.execute(
+                        """INSERT INTO simple_cash_movements(
+                             business_id,transaction_id,movement_type,cash_location,amount,movement_date,description,reversal_of_movement_id)
+                           VALUES (%s,%s,'EXPENSE',%s,-%s,%s,%s,%s)
+                           RETURNING id""",
+                        (identity["business_id"], transaction_id, original["cash_location"], original["amount"],
+                         original["movement_date"], "Reversión por corrección de gasto compartido", original["id"]),
+                    )
                 available = lock_and_get_cash_balance(
                     cursor, identity["business_id"], request.cash_location, request.transaction_date
                 )
