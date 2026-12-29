@@ -1591,6 +1591,33 @@ def test_financial_statements_support_full_history_with_accumulated_costs():
     assert '"all_history":all_periods' in source
 
 
+def test_shared_expenses_are_reported_as_expenses_not_production_costs():
+    from app.main import _build_income_statement
+
+    result = _build_income_statement(
+        [
+            {"name": "Energía", "category_type": "EXPENSE", "is_shared_expense": True, "amount": "200000"},
+            {"name": "Mano de obra", "category_type": "EXPENSE", "is_shared_expense": True, "amount": "60000"},
+            {"name": "Alimento", "category_type": "EXPENSE", "is_shared_expense": False, "amount": "125000"},
+            {"name": "Otros gastos", "category_type": "EXPENSE", "is_shared_expense": False, "amount": "40000"},
+            {"name": "Intereses y financiación", "category_type": "EXPENSE", "is_shared_expense": False, "amount": "1945"},
+            {"name": "Venta de pescado", "category_type": "INCOME", "is_shared_expense": False, "amount": "500000"},
+            {"name": "Aportes del propietario", "category_type": "INCOME", "is_shared_expense": False, "amount": "900000"},
+        ],
+        Decimal("300000"),
+        True,
+        None,
+    )
+
+    assert result["production_cost"] == "425000.00"
+    assert result["operating_expenses"] == "300000.00"
+    assert result["shared_expenses"] == "260000.00"
+    assert result["financial_expenses"] == "1945.00"
+    assert result["gross_profit"] == "75000.00"
+    assert result["operating_profit"] == "-225000.00"
+    assert result["net_profit"] == "-226945.00"
+
+
 def test_operating_revenue_counts_only_fish_sales_across_financial_views():
     import inspect
     from app.main import (
