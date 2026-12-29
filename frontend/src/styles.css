@@ -786,3 +786,81 @@ h1,h2,p{margin-top:0}h1{font:700 27px Manrope,sans-serif;letter-spacing:-.8px;ma
  .active-cycle-card-title strong{font-size:18px}
  .cycle-finance-heading{align-items:flex-start;flex-wrap:wrap}
 }
+
+
+/* Shared expense correction: deliberate field layout, independent from manual allocation. */
+.shared-expense-correction-form{
+  margin-top:12px;padding:20px;
+  border:1px solid #2e4938;border-radius:12px;
+  background:linear-gradient(145deg,#122219 0%,#0d1912 100%);
+  box-shadow:0 10px 28px #00000018;
+}
+.shared-expense-correction-form .manual-allocation-heading{
+  display:flex;align-items:flex-start;justify-content:space-between;
+  gap:18px;margin:0 0 20px;padding-bottom:15px;
+  border-bottom:1px solid #263b2e;
+}
+.shared-expense-correction-form .manual-allocation-heading>div{
+  display:flex;flex-direction:column;gap:6px;min-width:0;
+}
+.shared-expense-correction-form .manual-allocation-heading strong{
+  color:#e4efe6;font:700 14px Manrope,sans-serif;letter-spacing:-.01em;
+}
+.shared-expense-correction-form .manual-allocation-heading span{
+  color:#91a697;font-size:11px;line-height:1.5;
+}
+.shared-expense-correction-form .manual-allocation-heading .correction-audit-note{
+  flex:0 0 auto;padding:6px 9px;border:1px solid #31513c;
+  border-radius:20px;background:#172b1e;color:#9bd5aa;
+  font-size:9px;font-weight:700;white-space:nowrap;
+}
+.shared-expense-correction-grid{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:16px 18px;align-items:start;
+}
+.shared-expense-correction-grid label{
+  display:flex;flex-direction:column;gap:7px;
+  min-width:0;color:#b5c8ba;font-size:11px;font-weight:600;
+  line-height:1.35;
+}
+.shared-expense-correction-grid input,
+.shared-expense-correction-grid select{
+  display:block;width:100%;height:42px;min-width:0;
+  box-sizing:border-box;padding:0 12px;
+  border:1px solid #304b39;border-radius:8px;
+  background:#09150f;color:#e5efe7;
+  font:500 12px 'DM Sans',sans-serif;
+  outline:none;transition:border-color .15s,box-shadow .15s,background .15s;
+}
+.shared-expense-correction-grid input:hover,
+.shared-expense-correction-grid select:hover{border-color:#496b53}
+.shared-expense-correction-grid input:focus,
+.shared-expense-correction-grid select:focus{
+  border-color:#79c994;background:#0b1911;
+  box-shadow:0 0 0 3px #79c99420;
+}
+.shared-expense-correction-grid input::placeholder{color:#718779}
+.shared-expense-correction-grid input[type="date"]{color-scheme:dark}
+.shared-expense-correction-grid .money-input,
+.shared-expense-correction-grid input[inputmode="decimal"]{text-align:right;font-variant-numeric:tabular-nums}
+.shared-expense-correction-form .manual-allocation-footer{
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  margin-top:20px;padding-top:16px;border-top:1px solid #263b2e;
+}
+.shared-expense-correction-form .manual-allocation-footer button{
+  min-height:40px;padding:0 17px;border-radius:8px;font-size:11px;
+}
+.shared-expense-correction-form .manual-allocation-footer .primary-action{
+  box-shadow:0 3px 10px #00000018;
+}
+@media(max-width:900px){
+  .shared-expense-correction-grid{grid-template-columns:repeat(2,minmax(0,1fr));}
+}
+@media(max-width:600px){
+  .shared-expense-correction-form{padding:15px}
+  .shared-expense-correction-form .manual-allocation-heading{flex-direction:column;gap:10px}
+  .shared-expense-correction-form .manual-allocation-heading .correction-audit-note{align-self:flex-start}
+  .shared-expense-correction-grid{grid-template-columns:1fr;gap:13px}
+  .shared-expense-correction-form .manual-allocation-footer{margin-top:16px}
+  .shared-expense-correction-form .manual-allocation-footer button{flex:1}
+}
