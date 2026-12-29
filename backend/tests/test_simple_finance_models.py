@@ -104,6 +104,15 @@ def test_paid_shared_expense_correction_requires_valid_cash_account_and_amount()
         )
 
 
+def test_shared_expense_list_labels_mixed_cash_and_bank_payments():
+    import inspect
+    from app.main import shared_expenses
+
+    source = inspect.getsource(shared_expenses)
+    assert "'cash_location_label'" in source
+    assert "COUNT(DISTINCT m.cash_location)" in source
+
+
 def test_paid_shared_expense_correction_reverses_original_and_replaces_payment():
     import inspect
     from app.main import correct_paid_shared_expense
