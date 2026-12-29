@@ -4487,15 +4487,23 @@ def _build_income_statement(
     income=Decimal("0.00")
     manual_production=Decimal("0.00")
     operating=Decimal("0.00")
+    shared_expenses=Decimal("0.00")
     financial=Decimal("0.00")
     for row in category_rows:
         amount=_statement_money(row.get("amount"))
         name=str(row.get("name") or "")
         category_type=str(row.get("category_type") or "")
+        is_shared=bool(row.get("is_shared_expense",False))
         if category_type=="INCOME" and name in {"Venta de pescado","Venta de tilapia"}:
             income+=amount
         elif category_type=="EXPENSE":
-            if name in production_names:
+            if is_shared:
+                # Shared/general expenses remain operating expenses regardless of
+                # their category name (e.g. shared energy or labour). They must
+                # never be absorbed into direct production cost.
+                operating+=amount
+                shared_expenses+=amount
+            elif name in production_names:
                 manual_production+=amount
             elif name in financial_names:
                 financial+=amount
@@ -4513,6 +4521,7 @@ def _build_income_statement(
         "production_cost":str(production),
         "gross_profit":str(gross) if costs_complete else None,
         "operating_expenses":str(operating),
+        "shared_expenses":str(shared_expenses),
         "operating_profit":str(operating_result) if costs_complete else None,
         "financial_expenses":str(financial),
         "total_expenses":str(total),
@@ -4578,7 +4587,7 @@ def simple_financial_statements(
             with connection.cursor() as cursor:
                 cursor.execute(
                     f"""
-                    SELECT c.name,c.category_type,
+                    SELECT c.name,c.category_type,t.is_shared_expense,t.cycle_external_id,
                            COALESCE(SUM(t.amount) FILTER (
                              WHERE t.transaction_type<>'EXPENSE' OR NOT ({purchase_match})
                            ),0)::numeric(18,2) AS amount
@@ -4587,8 +4596,8 @@ def simple_financial_statements(
                     WHERE t.business_id=%s
                       AND t.transaction_date BETWEEN %s AND %s
                       AND (t.status<>'CANCELLED' OR t.cancelled_at::date>%s)
-                    GROUP BY c.name,c.category_type
-                    ORDER BY c.category_type,c.name
+                    GROUP BY c.name,c.category_type,t.is_shared_expense,t.cycle_external_id
+                    ORDER BY c.category_type,c.name,t.is_shared_expense,t.cycle_external_id
                     """,
                     (identity["business_id"],period_start,period_end,period_end),
                 )
