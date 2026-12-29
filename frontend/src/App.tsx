@@ -541,7 +541,7 @@ function SharedExpensesPage({token,onRegister}:{token:string;onRegister:()=>void
       </div>
       {loading?<div className="table-empty">Cargando gastos…</div>:expenses.length===0?<div className="table-empty"><strong>No hay gastos compartidos</strong><p>Cuando registres un gasto y marques «Es un gasto compartido», aparecerá aquí. Los gastos normales y los costos directos no se incluyen.</p></div>:<>
         <div className="shared-expenses-annual-metrics">
-          <div><span>Total pagado en {selectedYear}</span><strong>{money(annualTotal)}</strong></div>
+          <div><span>Total de gastos registrados en {selectedYear}</span><strong>{money(annualTotal)}</strong></div>
           <div><span>Gastos registrados</span><strong>{yearExpenses.length}</strong></div>
           <div><span>Total distribuido</span><strong>{money(annualDistributed)}</strong></div>
         </div>
