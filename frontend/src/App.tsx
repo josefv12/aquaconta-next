@@ -428,7 +428,7 @@ function BioflocCyclesPage({token,activeOnly=false}:{token:string;activeOnly?:bo
 
 type BioflocExpenseRow = {
   source_external_id:string;
-  payload:{fecha:string;descripcion:string;valor:string;proveedor?:string|null;lote_id?:number|null;estanque_id?:number|string|null;origen?:string;categoria?:string;cash_location?:"CASH"|"BANK"|null};
+  payload:{fecha:string;descripcion:string;valor:string;proveedor?:string|null;lote_id?:number|null;estanque_id?:number|string|null;origen?:string;categoria?:string;cash_location?:"CASH"|"BANK"|null;cash_location_label?:string|null};
   allocation_status:string|null;allocation_method:string|null;allocated_total:string|null;
   allocations:{cycle_external_id:string;amount:string;percentage:string}[];
 };
@@ -559,7 +559,7 @@ function SharedExpensesPage({token,onRegister}:{token:string;onRegister:()=>void
             <span className="period-label">{selectedExpenses.length} REGISTROS</span>
           </div>
           {selectedExpenses.length===0?<div className="shared-expenses-empty-month"><strong>Sin gastos en {selectedSummary?.name.toLowerCase()}</strong><p>Este mes no tiene gastos compartidos registrados. Puedes seleccionar otro mes en el resumen anual.</p></div>:<div className="shared-expense-list">{selectedExpenses.map(expense=><article className="shared-expense-row" key={expense.source_external_id}>
-            <div className="shared-expense-main"><div><strong>{expense.payload.descripcion}</strong><span>{new Date(expense.payload.fecha+"T12:00:00").toLocaleDateString("es-CO")} · {"AquaConta · "+(expense.payload.categoria||"Gasto general")} · {expense.payload.proveedor||"Sin proveedor"} · {expense.payload.cash_location==="CASH"?"Caja":"Banco"} · {expense.payload.estanque_id?"Estanque "+expense.payload.estanque_id:expense.payload.lote_id?"Costo directo de lote":"Gasto general"}</span></div><b>{money(expense.payload.valor)}</b></div><div className="expense-allocation-actions"><button className="secondary-action" onClick={()=>startCorrection(expense)}>Editar gasto</button></div>
+            <div className="shared-expense-main"><div><strong>{expense.payload.descripcion}</strong><span>{new Date(expense.payload.fecha+"T12:00:00").toLocaleDateString("es-CO")} · {"AquaConta · "+(expense.payload.categoria||"Gasto general")} · {expense.payload.proveedor||"Sin proveedor"} · {expense.payload.cash_location_label??(expense.payload.cash_location==="CASH"?"Caja":"Banco")} · {expense.payload.estanque_id?"Estanque "+expense.payload.estanque_id:expense.payload.lote_id?"Costo directo de lote":"Gasto general"}</span></div><b>{money(expense.payload.valor)}</b></div><div className="expense-allocation-actions"><button className="secondary-action" onClick={()=>startCorrection(expense)}>Editar gasto</button></div>
             {correcting?.source_external_id===expense.source_external_id&&<form className="manual-allocation-form shared-expense-correction-form" onSubmit={saveCorrection}>
                <div className="manual-allocation-heading"><div><strong>Editar gasto compartido</strong><span>Actualiza los datos del gasto y su pago. El historial se conservará.</span></div><span className="correction-audit-note">Corrección auditada</span></div>
                <div className="form-grid shared-expense-correction-grid">
