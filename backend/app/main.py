@@ -2223,7 +2223,12 @@ def shared_expenses(identity:dict[str,str]=Depends(current_identity))->dict[str,
                                 WHERE m.business_id=t.business_id AND m.transaction_id=t.id
                                   AND m.movement_type='EXPENSE' AND m.amount>0
                                   AND m.reversal_of_movement_id IS NULL
-                                ORDER BY m.created_at LIMIT 1
+                                  AND NOT EXISTS (
+                                    SELECT 1 FROM simple_cash_movements reversal
+                                    WHERE reversal.business_id=m.business_id
+                                      AND reversal.reversal_of_movement_id=m.id
+                                  )
+                                ORDER BY m.created_at DESC LIMIT 1
                               ),
                              'cash_location_label',(
                                 SELECT CASE
@@ -2236,6 +2241,11 @@ def shared_expenses(identity:dict[str,str]=Depends(current_identity))->dict[str,
                                 WHERE m.business_id=t.business_id AND m.transaction_id=t.id
                                   AND m.movement_type='EXPENSE' AND m.amount>0
                                   AND m.reversal_of_movement_id IS NULL
+                                  AND NOT EXISTS (
+                                    SELECT 1 FROM simple_cash_movements reversal
+                                    WHERE reversal.business_id=m.business_id
+                                      AND reversal.reversal_of_movement_id=m.id
+                                  )
                               )
                            ) AS payload,
                            t.created_at AS synced_at,
