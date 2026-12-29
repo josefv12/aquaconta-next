@@ -2441,7 +2441,7 @@ def correct_paid_shared_expense(
                     "amount": str(current["amount"]),
                     "transaction_date": current["transaction_date"].isoformat(),
                     "third_party_name": current["third_party_name"],
-                    "cash_location": original["cash_location"],
+                    "cash_locations": sorted({item["cash_location"] for item in original_movements}),
                 }
                 after = {
                     "category_id": str(request.category_id),
