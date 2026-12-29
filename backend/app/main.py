@@ -2325,6 +2325,11 @@ def correct_paid_shared_expense(
                        FROM simple_cash_movements
                        WHERE business_id=%s AND transaction_id=%s AND movement_type='EXPENSE'
                          AND amount>0 AND reversal_of_movement_id IS NULL
+                         AND NOT EXISTS (
+                           SELECT 1 FROM simple_cash_movements reversal
+                           WHERE reversal.business_id=simple_cash_movements.business_id
+                             AND reversal.reversal_of_movement_id=simple_cash_movements.id
+                         )
                        ORDER BY created_at
                        FOR UPDATE""",
                     (identity["business_id"], transaction_id),
