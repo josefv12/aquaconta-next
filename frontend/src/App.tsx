@@ -254,7 +254,7 @@ function BioflocCyclesPage({token,activeOnly=false}:{token:string;activeOnly?:bo
   const cycleStatusName=(item:BioflocCycle)=>typeof item.lot.estado==="string"?item.lot.estado:item.lot.estado?.nombre??"—";
   const visibleCycles=activeOnly?cycles.filter(item=>{
     const rawStatus=typeof item.lot.estado==="string"?item.lot.estado:item.lot.estado?.nombre??"";
-    const normalizedStatus=String(rawStatus).normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toUpperCase().replace(/[^A-Z0-9]+/g," ").trim();
+    const normalizedStatus=String(rawStatus).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().replace(/[^A-Z0-9]+/g," ").trim();
     return normalizedStatus==="ACTIVO"||normalizedStatus==="PRODUCCION"||normalizedStatus==="EN PRODUCCION"||normalizedStatus==="PRODUCTION";
   }):cycles;
   const selectedCycle=(activeOnly?visibleCycles:cycles).find(c=>c.lot.codigo===selectedCode);
