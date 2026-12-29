@@ -113,6 +113,8 @@ def test_paid_shared_expense_correction_reverses_original_and_replaces_payment()
     assert "lock_and_get_cash_balance" in source
     assert "status='REVERSED'" in source
     assert "CORRECTED_PAID_SHARED_EXPENSE" in source
+    assert 'SELECT id,name FROM financial_categories' in source
+    assert 'category["name"]' in source
 
 
 def test_pending_obligation_cannot_select_cash_account():
