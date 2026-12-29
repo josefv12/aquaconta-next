@@ -2224,6 +2224,18 @@ def shared_expenses(identity:dict[str,str]=Depends(current_identity))->dict[str,
                                   AND m.movement_type='EXPENSE' AND m.amount>0
                                   AND m.reversal_of_movement_id IS NULL
                                 ORDER BY m.created_at LIMIT 1
+                              ),
+                             'cash_location_label',(
+                                SELECT CASE
+                                  WHEN COUNT(DISTINCT m.cash_location)>1 THEN 'Caja y Banco'
+                                  WHEN MIN(m.cash_location)='CASH' THEN 'Caja'
+                                  WHEN MIN(m.cash_location)='BANK' THEN 'Banco'
+                                  ELSE 'Sin movimiento'
+                                END
+                                FROM simple_cash_movements m
+                                WHERE m.business_id=t.business_id AND m.transaction_id=t.id
+                                  AND m.movement_type='EXPENSE' AND m.amount>0
+                                  AND m.reversal_of_movement_id IS NULL
                               )
                            ) AS payload,
                            t.created_at AS synced_at,
