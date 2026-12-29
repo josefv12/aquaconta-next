@@ -2428,12 +2428,18 @@ def correct_paid_shared_expense(
                 cursor.execute(
                     """INSERT INTO audit_events(
                          business_id,actor_user_id,entity_type,entity_id,action,before_data,after_data,request_id)
-                       VALUES (%s,%s,'financial_transaction',%s,'CORRECTED_PAID_SHARED_EXPENSE',%s,%s,%s)""",
-                    (identity["business_id"], identity["user_id"], transaction_id, Jsonb(before), Jsonb(after), request_id),
+                       VALUES (%s,%s,'financial_transaction',%s,'UPDATE',%s,%s,%s)""",
+                    (identity["business_id"], identity["user_id"], transaction_id, Jsonb(before),
+                     Jsonb({**after, "operation": "CORRECTED_PAID_SHARED_EXPENSE"}), request_id),
                 )
     except HTTPException:
         raise
     except psycopg.Error as exc:
+        logger.exception(
+            "Error de base de datos al corregir gasto compartido; sqlstate=%s constraint=%s",
+            exc.sqlstate,
+            getattr(getattr(exc, "diag", None), "constraint_name", None),
+        )
         raise HTTPException(status_code=503, detail="No fue posible corregir el gasto compartido y sus movimientos de caja o banco") from exc
     return {"status": "CORRECTED", "transaction_id": str(transaction_id), "allocation_status": "REVERSED"}
 
