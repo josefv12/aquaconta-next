@@ -229,7 +229,7 @@ type CycleFinancialView = {
 };
 type BioflocCycle = {
   source_id:string;
-  lot:{id:number;codigo:string;estanque_id:number;fecha_siembra:string;fecha_cierre?:string|null;fecha_estimada_cosecha?:string;cantidad_sembrada:number;estado?:{nombre?:string};especie?:{nombre_comun?:string}};
+  lot:{id:number;codigo:string;estanque_id:number;fecha_siembra:string;fecha_cierre?:string|null;fecha_estimada_cosecha?:string;cantidad_sembrada:number;estado?:{nombre?:string}|string;especie?:{nombre_comun?:string}};
   costs:{finanzas?:{gastos_directos_lote?:string;ingresos_lote?:string;utilidad?:string|null;costos_completos?:boolean;costos_completos_motivo?:string|null;gastos_registrados?:number;ventas_registradas?:number};eficiencia?:{costo_alimentacion?:string|null;costo_por_kg?:string|null};productividad?:{peso_cosechado_kg?:string|null};cost_detail?:{costo_directo_lote?:string;alimento?:string;alevinos?:string;biofloc_insumos?:string;otros_costos_directos?:string;costos_estanque_no_asignados?:string;kg_alimento_suministrado?:string;peces_sembrados?:number;detalle?:{fecha:string;categoria:string;concepto:string;cantidad?:string|null;unidad?:string|null;costo_unitario?:string|null;costo_total:string;referencia_tipo?:string|null;referencia_id?:number|null}[];conciliacion_biofloc?:{producto:string;cantidad_consumida:string;cantidad_salida:string;diferencia:string;conciliado:boolean}[]}|null}|null;
   finance?:CycleFinancialView;
   synced_at:string;
@@ -251,7 +251,11 @@ function BioflocCyclesPage({token,activeOnly=false}:{token:string;activeOnly?:bo
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
   const money=(value:string|number|null|undefined)=>value==null?"—":new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value));
-  const visibleCycles=activeOnly?cycles.filter(item=>String(item.lot.estado?.nombre??"").toUpperCase()==="ACTIVO"):cycles;
+  const visibleCycles=activeOnly?cycles.filter(item=>{
+    const rawStatus=typeof item.lot.estado==="string"?item.lot.estado:item.lot.estado?.nombre??"";
+    const normalizedStatus=String(rawStatus).normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toUpperCase().replace(/[^A-Z0-9]+/g," ").trim();
+    return normalizedStatus==="ACTIVO"||normalizedStatus==="PRODUCCION"||normalizedStatus==="EN PRODUCCION"||normalizedStatus==="PRODUCTION";
+  }):cycles;
   const selectedCycle=(activeOnly?visibleCycles:cycles).find(c=>c.lot.codigo===selectedCode);
   const selectedCostDetail=selectedCycle?.costs?.cost_detail;
   const costBreakdown=[
