@@ -2208,7 +2208,14 @@ def shared_expenses(identity:dict[str,str]=Depends(current_identity))->dict[str,
                              'lote_id',NULL,
                              'estanque_id',NULLIF(t.tank_external_id,''),
                              'origen','AQUACONTA',
-                             'categoria',c.name
+                             'categoria',c.name,
+                              'cash_location',(
+                                SELECT m.cash_location FROM simple_cash_movements m
+                                WHERE m.business_id=t.business_id AND m.transaction_id=t.id
+                                  AND m.movement_type='EXPENSE' AND m.amount>0
+                                  AND m.reversal_of_movement_id IS NULL
+                                ORDER BY m.created_at LIMIT 1
+                              )
                            ) AS payload,
                            t.created_at AS synced_at,
                            b.id AS allocation_batch_id,b.status AS allocation_status,
@@ -2256,6 +2263,168 @@ def shared_expenses(identity:dict[str,str]=Depends(current_identity))->dict[str,
         "allocated_total":str(row["total_amount"]) if row["total_amount"] is not None else None,
         "allocations":allocation_map.get(row["source_external_id"],[]),
     } for row in expenses]}
+
+
+@app.put("/api/v1/finance/shared-expenses/{transaction_id}", tags=["simple-finance"])
+def correct_paid_shared_expense(
+    transaction_id: UUID,
+    request: SharedExpenseCorrectionRequest,
+    identity: dict[str, str] = Depends(current_identity),
+) -> dict[str, Any]:
+    """Correct a paid shared expense by reversing its cash movement and appending the corrected payment."""
+    require_write_role(identity)
+    amount = quantized_money(request.amount)
+    request_id = str(uuid4())
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",
+                    (identity["user_id"], request_id),
+                )
+                cursor.execute(
+                    """SELECT t.id,t.category_id,t.description,t.amount,t.transaction_date,t.third_party_name,
+                              t.paid_amount,t.status,t.is_shared_expense,t.cycle_external_id,
+                              c.name AS category_name
+                       FROM financial_transactions t
+                       JOIN financial_categories c ON c.id=t.category_id
+                       WHERE t.id=%s AND t.business_id=%s AND t.transaction_type='EXPENSE'
+                       FOR UPDATE OF t""",
+                    (transaction_id, identity["business_id"]),
+                )
+                current = cursor.fetchone()
+                if not current or not current["is_shared_expense"] or current["cycle_external_id"] is not None:
+                    raise HTTPException(status_code=404, detail="Gasto compartido no encontrado")
+                if current["status"] == "CANCELLED":
+                    raise HTTPException(status_code=409, detail="No se puede corregir un gasto cancelado")
+                if current["status"] != "PAID" or current["paid_amount"] != current["amount"]:
+                    raise HTTPException(status_code=409, detail="Solo se pueden corregir gastos compartidos pagados completamente")
+                cursor.execute(
+                    """SELECT id,cash_location,amount,movement_date,description
+                       FROM simple_cash_movements
+                       WHERE business_id=%s AND transaction_id=%s AND movement_type='EXPENSE'
+                         AND amount>0 AND reversal_of_movement_id IS NULL
+                       ORDER BY created_at
+                       FOR UPDATE""",
+                    (identity["business_id"], transaction_id),
+                )
+                original_movements = cursor.fetchall()
+                if len(original_movements) != 1:
+                    raise HTTPException(status_code=409, detail="No se encontró un único pago original para corregir. Revisa los movimientos de caja o banco.")
+                original = original_movements[0]
+                cursor.execute(
+                    """SELECT id FROM simple_cash_movements
+                       WHERE business_id=%s AND reversal_of_movement_id=%s""",
+                    (identity["business_id"], original["id"]),
+                )
+                if cursor.fetchone():
+                    raise HTTPException(status_code=409, detail="El pago original ya fue revertido; no puede corregirse nuevamente desde Gastos compartidos.")
+                cursor.execute(
+                    """SELECT id FROM financial_categories
+                       WHERE id=%s AND business_id=%s AND category_type='EXPENSE' AND is_active=TRUE""",
+                    (request.category_id, identity["business_id"]),
+                )
+                category = cursor.fetchone()
+                if not category:
+                    raise HTTPException(status_code=422, detail="Selecciona un concepto de gasto válido")
+                # Lock both accounts in deterministic order before appending the reversal/replacement.
+                account_types = sorted({original["cash_location"], request.cash_location})
+                cursor.execute(
+                    """SELECT account_type FROM simple_cash_accounts
+                       WHERE business_id=%s AND account_type=ANY(%s) AND is_active=TRUE
+                       ORDER BY account_type FOR UPDATE""",
+                    (identity["business_id"], account_types),
+                )
+                locked_accounts = {row["account_type"] for row in cursor.fetchall()}
+                if locked_accounts != set(account_types):
+                    raise HTTPException(status_code=409, detail="La cuenta de Caja o Banco seleccionada no está configurada o está inactiva.")
+                cursor.execute(
+                    """INSERT INTO simple_cash_movements(
+                         business_id,transaction_id,movement_type,cash_location,amount,movement_date,description,reversal_of_movement_id)
+                       VALUES (%s,%s,'EXPENSE',%s,-%s,%s,%s,%s)
+                       RETURNING id""",
+                    (identity["business_id"], transaction_id, original["cash_location"], original["amount"],
+                     original["movement_date"], "Reversión por corrección de gasto compartido", original["id"]),
+                )
+                available = lock_and_get_cash_balance(
+                    cursor, identity["business_id"], request.cash_location, request.transaction_date
+                )
+                if amount > available:
+                    raise HTTPException(
+                        status_code=409,
+                        detail=f"Saldo insuficiente en {'Caja' if request.cash_location == 'CASH' else 'Banco'} después de revertir el pago anterior. Disponible: {available:,.2f} COP; nuevo gasto: {amount:,.2f} COP.",
+                    )
+                cursor.execute(
+                    """INSERT INTO simple_cash_movements(
+                         business_id,transaction_id,idempotency_key,movement_type,cash_location,amount,movement_date,description)
+                       VALUES (%s,%s,%s,'EXPENSE',%s,%s,%s,%s)
+                       RETURNING id""",
+                    (identity["business_id"], transaction_id, uuid4(), request.cash_location, amount,
+                     request.transaction_date, request.description.strip()),
+                )
+                cursor.execute(
+                    """UPDATE financial_transactions
+                       SET category_id=%s,description=%s,amount=%s,transaction_date=%s,third_party_name=%s,
+                           paid_amount=%s,status='PAID',updated_at=now()
+                       WHERE id=%s AND business_id=%s""",
+                    (request.category_id, request.description.strip(), amount, request.transaction_date,
+                     request.third_party_name, amount, transaction_id, identity["business_id"]),
+                )
+                # A prior distribution is reversed, never silently retained against the corrected amount.
+                cursor.execute(
+                    """UPDATE expense_allocation_batches b SET status='REVERSED'
+                       FROM integration_source_records r
+                       WHERE b.source_record_id=r.id AND b.business_id=%s AND b.status='POSTED'
+                         AND r.business_id=%s AND r.source_system='AQUACONTA'
+                         AND r.source_entity='expenses' AND r.source_external_id=%s""",
+                    (identity["business_id"], identity["business_id"], str(transaction_id)),
+                )
+                payload = {
+                    "fecha": request.transaction_date.isoformat(),
+                    "descripcion": request.description.strip(),
+                    "valor": str(amount),
+                    "proveedor": request.third_party_name,
+                    "lote_id": None,
+                    "estanque_id": None,
+                    "origen": "AQUACONTA",
+                    "categoria": category["name"],
+                    "cash_location": request.cash_location,
+                }
+                cursor.execute(
+                    """INSERT INTO integration_source_records(
+                         business_id,source_system,source_entity,source_external_id,payload)
+                       VALUES (%s,'AQUACONTA','expenses',%s,%s)
+                       ON CONFLICT (business_id,source_system,source_entity,source_external_id)
+                       DO UPDATE SET payload=EXCLUDED.payload,synced_at=now()""",
+                    (identity["business_id"], str(transaction_id), Jsonb(payload)),
+                )
+                before = {
+                    "category_id": str(current["category_id"]),
+                    "description": current["description"],
+                    "amount": str(current["amount"]),
+                    "transaction_date": current["transaction_date"].isoformat(),
+                    "third_party_name": current["third_party_name"],
+                    "cash_location": original["cash_location"],
+                }
+                after = {
+                    "category_id": str(request.category_id),
+                    "description": request.description.strip(),
+                    "amount": str(amount),
+                    "transaction_date": request.transaction_date.isoformat(),
+                    "third_party_name": request.third_party_name,
+                    "cash_location": request.cash_location,
+                }
+                cursor.execute(
+                    """INSERT INTO audit_events(
+                         business_id,actor_user_id,entity_type,entity_id,action,before_data,after_data,request_id)
+                       VALUES (%s,%s,'financial_transaction',%s,'CORRECTED_PAID_SHARED_EXPENSE',%s,%s,%s)""",
+                    (identity["business_id"], identity["user_id"], transaction_id, Jsonb(before), Jsonb(after), request_id),
+                )
+    except HTTPException:
+        raise
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="No fue posible corregir el gasto compartido y sus movimientos de caja o banco") from exc
+    return {"status": "CORRECTED", "transaction_id": str(transaction_id), "allocation_status": "REVERSED"}
 
 
 @app.post("/api/v1/finance/shared-expenses/{source_external_id}/allocations/equal",tags=["simple-finance"],status_code=201)
@@ -3017,6 +3186,15 @@ def lock_and_get_cash_balance(cursor: Any, business_id: str, cash_location: str,
          business_id,cash_location,account["opening_balance_configured"],account["opening_date"]),
     )
     return quantized_money(cursor.fetchone()["balance"])
+
+
+class SharedExpenseCorrectionRequest(BaseModel):
+    category_id: UUID
+    description: str = Field(min_length=3, max_length=240)
+    amount: Decimal = Field(gt=0, le=Decimal("9999999999999999"))
+    transaction_date: date
+    third_party_name: str | None = Field(default=None, max_length=180)
+    cash_location: Literal["CASH", "BANK"]
 
 
 class SimpleSettlementRequest(BaseModel):
