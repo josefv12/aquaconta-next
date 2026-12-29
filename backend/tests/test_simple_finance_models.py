@@ -62,6 +62,15 @@ def test_immediate_transaction_requires_a_cash_account():
         SimpleTransactionRequest(**payload)
 
 
+def test_shared_expenses_must_be_registered_as_immediately_paid():
+    import inspect
+    from app.main import create_simple_finance_transaction
+
+    source = inspect.getsource(create_simple_finance_transaction)
+    assert "request.is_shared_expense and not request.record_immediately" in source
+    assert "Los gastos compartidos se registran como pagados" in source
+
+
 def test_pending_obligation_cannot_select_cash_account():
     payload = {
         "category_id": uuid4(),
