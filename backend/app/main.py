@@ -4303,7 +4303,7 @@ def simple_finance_dashboard(
                 )
                 inventory_movement_rows = [row["payload"] for row in cursor.fetchall()]
                 cursor.execute(
-                    """SELECT l.id,l.principal_amount,l.annual_interest_rate,l.start_date,
+                    """SELECT l.id,l.principal_amount,l.annual_interest_rate,l.start_date,l.maturity_date,
                               l.installments_count,l.grace_period_months,l.grace_interest_pending,
                               l.outstanding_balance,l.status,
                               COALESCE(ARRAY_AGG(DISTINCT p.installment_number)
@@ -4687,7 +4687,7 @@ def simple_financial_statements(
                 )
                 loan_row=cursor.fetchone()
                 cursor.execute(
-                    """SELECT l.id,l.principal_amount,l.annual_interest_rate,l.start_date,
+                    """SELECT l.id,l.principal_amount,l.annual_interest_rate,l.start_date,l.maturity_date,
                               l.installments_count,l.grace_period_months,l.grace_interest_pending,
                               l.outstanding_balance,l.status,
                               COALESCE(ARRAY_AGG(DISTINCT p.installment_number)
