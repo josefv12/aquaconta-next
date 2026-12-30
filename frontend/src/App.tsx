@@ -1001,7 +1001,20 @@ function SimpleReportsPage({token}:{token:string}){
       finally{if(!cancelled)setLoading(false);}
     }
     void load();
-    return ()=>{cancelled=true;};
+    // Keep the balance and statements live while this screen is open.
+    // Focus/visibility refreshes make changes made in another AquaConta section
+    // visible as soon as the user returns; the interval also catches updates
+    // from another browser tab or a concurrent session.
+    const refreshWhenActive=()=>{if(document.visibilityState==="visible")void load();};
+    window.addEventListener("focus",refreshWhenActive);
+    document.addEventListener("visibilitychange",refreshWhenActive);
+    const liveRefresh=window.setInterval(()=>{if(document.visibilityState==="visible")void load();},10000);
+    return ()=>{
+      cancelled=true;
+      window.clearInterval(liveRefresh);
+      window.removeEventListener("focus",refreshWhenActive);
+      document.removeEventListener("visibilitychange",refreshWhenActive);
+    };
   },[token,month,year,monthNumber,asOfDate,refreshKey]);
   const income=Number(data?.income_recognized||0),financialExpense=Number(data?.expenses_recognized||0);
   const bioflocCostsComplete=Boolean(data)&&dashboardSnapshot?.period_summary?.monthly_costs_complete===true;
