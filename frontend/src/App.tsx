@@ -1093,7 +1093,7 @@ function SimpleReportsPage({token}:{token:string}){
         <div className="report-section-heading statement-section-heading"><div><h3>Indicadores financieros disponibles</h3><p className="statement-section-hint">Señales rápidas para entender liquidez y nivel de deuda.</p></div></div>
         <div className="report-metric-grid statement-indicators-grid">
           <article className={Number(statements.indicators?.working_capital??0)>=0?"statement-indicator-positive":"statement-indicator-negative"}><span>Capital de trabajo conocido</span><strong>{cop(statements.indicators?.working_capital)}</strong><p>Activos corrientes identificados − cuentas por pagar.</p></article>
-          <article><span>Liquidez corriente conocida</span><strong>{statements.indicators?.current_ratio??"No disponible"}</strong><p>Activos corrientes identificados / cuentas por pagar; no incluye la porción corriente de préstamos.</p></article>
+          <article><span>Liquidez corriente conocida</span><strong>{statements.indicators?.current_ratio??"No disponible"}</strong><p>Activos corrientes identificados / cuentas por pagar y capital de préstamos exigible en los próximos 12 meses.</p></article>
           <article className="statement-indicator-negative"><span>Deuda identificada</span><strong>{cop(statements.indicators?.total_known_debt)}</strong><p>Préstamos y cuentas por pagar.</p></article>
         </div>
         </div>
