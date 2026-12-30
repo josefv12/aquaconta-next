@@ -1103,6 +1103,8 @@ def dashboard_report(
                     WHERE m.business_id=%s
                       AND m.movement_date>=%s AND m.movement_date<=%s
                       AND m.movement_type IN ('INCOME','EXPENSE')
+                      AND m.reversal_of_movement_id IS NULL
+                      AND NOT EXISTS (SELECT 1 FROM simple_cash_movements rev WHERE rev.business_id=m.business_id AND rev.reversal_of_movement_id=m.id)
                     """,
                     (identity["business_id"], period_month, period_end),
                 )
@@ -1119,6 +1121,8 @@ def dashboard_report(
                     LEFT JOIN simple_cash_movements m
                       ON m.business_id=a.business_id AND m.cash_location=a.account_type
                      AND (a.opening_balance_configured=FALSE OR m.movement_date>=a.opening_date) AND m.movement_date<=%s
+                     AND m.reversal_of_movement_id IS NULL
+                     AND NOT EXISTS (SELECT 1 FROM simple_cash_movements rev WHERE rev.business_id=m.business_id AND rev.reversal_of_movement_id=m.id)
                     WHERE a.business_id=%s AND a.is_active=TRUE
                     GROUP BY a.id,a.account_type,a.name,a.opening_balance,
                              a.opening_balance_configured,a.opening_date
@@ -3999,6 +4003,8 @@ def simple_finance_summary(
                              WHERE m.business_id=financial_transactions.business_id
                                AND m.transaction_id=financial_transactions.id
                                AND m.movement_type='INCOME' AND m.movement_date<=%s::date
+                               AND m.reversal_of_movement_id IS NULL
+                               AND NOT EXISTS (SELECT 1 FROM simple_cash_movements rev WHERE rev.business_id=m.business_id AND rev.reversal_of_movement_id=m.id)
                            ),0) END ELSE 0 END),0) AS receivable,
                          COALESCE(SUM(CASE WHEN transaction_type='EXPENSE' THEN
                            amount-CASE WHEN %s::date IS NULL THEN paid_amount ELSE COALESCE((
@@ -4006,6 +4012,8 @@ def simple_finance_summary(
                              WHERE m.business_id=financial_transactions.business_id
                                AND m.transaction_id=financial_transactions.id
                                AND m.movement_type='EXPENSE' AND m.movement_date<=%s::date
+                               AND m.reversal_of_movement_id IS NULL
+                               AND NOT EXISTS (SELECT 1 FROM simple_cash_movements rev WHERE rev.business_id=m.business_id AND rev.reversal_of_movement_id=m.id)
                            ),(
                              SELECT SUM(lp.interest_amount+lp.grace_interest_amount)
                              FROM simple_loan_payments lp
