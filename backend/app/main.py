@@ -3895,7 +3895,7 @@ def simple_finance_trend(
                              WHEN t.transaction_type='INCOME' AND c.name IN ('Venta de pescado','Venta de tilapia')
                              THEN t.amount ELSE 0 END),0)::numeric(18,2) AS income,
                            COALESCE(SUM(CASE
-                             WHEN t.transaction_type='INCOME' AND c.name='Aportes del propietario'
+                             WHEN t.transaction_type='INCOME' AND c.name='Aportes del propietario' AND t.status='PAID'
                              THEN t.amount ELSE 0 END),0)::numeric(18,2) AS owner_contributions,
                            COALESCE(SUM(CASE
                              WHEN t.transaction_type='EXPENSE' THEN t.amount ELSE 0 END),0)::numeric(18,2) AS expense
@@ -4680,7 +4680,7 @@ def simple_financial_statements(
                     f"""
                     SELECT
                       COALESCE(SUM(t.amount) FILTER (
-                        WHERE c.category_type='INCOME' AND c.name='Aportes del propietario'
+                        WHERE c.category_type='INCOME' AND c.name='Aportes del propietario' AND t.status='PAID'
                       ),0)::numeric(18,2) AS owner_contributions,
                       COALESCE(SUM(t.amount) FILTER (
                         WHERE c.category_type='INCOME' AND c.name IN ('Venta de pescado','Venta de tilapia')
