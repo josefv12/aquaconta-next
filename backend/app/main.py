@@ -4826,6 +4826,16 @@ def simple_financial_statements(
                 "synced_at":row["synced_at"].isoformat() if row.get("synced_at") else None,
             })
 
+    fixed_assets_value=None
+    total_assets=None if fixed_assets_value is None or not inventory_valuation["complete"] else (
+        closing_cash+receivable+inventory_value+fixed_assets_value
+    ).quantize(Decimal("0.01"))
+    total_liabilities=known_liabilities
+    total_equity=registered_equity
+    balance_difference=(
+        total_assets-total_liabilities-total_equity
+    ).quantize(Decimal("0.01")) if total_assets is not None and total_equity is not None else None
+
     return {
         "period":{"month":period_label,"start":period_start.isoformat(),"end":period_end.isoformat(),"basis":"ACCRUAL","all_history":all_periods},
         "income_statement":income_statement,
@@ -4834,27 +4844,30 @@ def simple_financial_statements(
             "cash_and_banks":str(closing_cash),
             "accounts_receivable":str(receivable),
             "inventory_value":str(inventory_value) if inventory_valuation["complete"] else None,
+            "fixed_assets_value":str(fixed_assets_value) if fixed_assets_value is not None else None,
             "inventory_valuation_complete":inventory_valuation["complete"],
             "inventory_movement_count":inventory_valuation["movement_count"],
             "known_current_assets":str(known_current_assets),
+            "total_assets":str(total_assets) if total_assets is not None else None,
             "accounts_payable":str(payable),
             "outstanding_loans":str(loan_debt),
             "known_liabilities":str(known_liabilities),
+            "total_liabilities":str(total_liabilities),
             "opening_balances":str(opening_balances),
             "owner_contributions":str(owner_contributions_total),
             "retained_earnings":str(retained_earnings) if retained_earnings is not None else None,
             "registered_equity":str(registered_equity) if registered_equity is not None else None,
+            "total_equity":str(total_equity) if total_equity is not None else None,
             "balance_difference":str(balance_difference) if balance_difference is not None else None,
             "products_with_stock":products_with_stock,
             "products_with_stock_without_financial_valuation":int(inventory_valuation["products_without_valuation"]),
             "status":"INCOMPLETE",
             "missing_components":[
                 *(["Inventario: no se pudo conciliar la valoración a partir del historial de movimientos de Biofloc."] if not inventory_valuation["complete"] else []),
-                "Activos fijos y otros activos no están registrados en el modelo financiero actual.",
-                "La porción corriente y no corriente de los préstamos aún no está separada.",
+                "Activos fijos: aún no existe un registro de activos para incorporarlos al balance.",
                 *(["El patrimonio y los resultados acumulados no pueden cerrarse mientras falten costos productivos históricos conciliados."] if retained_earnings is None else []),
             ],
-            "note":"El inventario se valora con entradas y salidas históricas de Biofloc y solo se incorpora cuando las cantidades concilian con el stock actual y todos los movimientos tienen costo. El patrimonio registrado se calcula con saldos iniciales, aportes del propietario y resultados acumulados conciliados. La diferencia no se fuerza a cero.",
+            "note":"El balance muestra únicamente los componentes identificados. El total de activos y la diferencia de comprobación permanecen pendientes mientras no se registren los activos fijos y se concilie el inventario. No se inventan saldos ni se fuerza la ecuación a cero.",
         },
         "cash_flow":{
             "opening_cash_and_banks":str(previous_cash),
