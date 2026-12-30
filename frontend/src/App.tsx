@@ -1038,21 +1038,22 @@ function SimpleReportsPage({token}:{token:string}){
         <div className="statement-group-card balance-statement-card">
         <div className="report-section-heading statement-section-heading"><div><h3>Balance de situación financiera</h3><p className="statement-section-hint">Lo que tienes, lo que debes y el patrimonio identificado.</p></div><span className="nature-tag">{statements.balance_sheet?.inventory_valuation_complete?"Balance parcial · inventario conciliado":"Balance parcial · inventario pendiente"}</span></div>
         <div className="voucher-table-wrap"><table className="template-table voucher-table statement-table balance-sheet-table"><tbody>
-          <tr className="statement-group-row"><td>Activos</td><td></td></tr>
+          <tr className="statement-group-row"><td>ACTIVOS</td><td></td></tr>
           <tr className="statement-positive-row"><td>Efectivo y bancos</td><td>{cop(statements.balance_sheet?.cash_and_banks)}</td></tr>
           <tr className="statement-positive-row"><td>Cuentas por cobrar</td><td>{cop(statements.balance_sheet?.accounts_receivable)}</td></tr>
-          <tr className="statement-positive-row"><td>Inventario valorizado</td><td>{cop(statements.balance_sheet?.inventory_value)}</td></tr>
-          <tr className="statement-subtotal-row statement-subtotal-assets statement-positive-row"><td>Activos corrientes identificados <small>Subtotal · efectivo, cuentas por cobrar e inventario</small></td><td>{cop(statements.balance_sheet?.known_current_assets)}</td></tr>
-          <tr className="statement-group-row"><td>Pasivos</td><td></td></tr>
+          <tr className="statement-positive-row"><td>Inventario</td><td>{cop(statements.balance_sheet?.inventory_value)}</td></tr>
+          <tr className="statement-positive-row"><td>Activos fijos</td><td>{cop(statements.balance_sheet?.fixed_assets_value)}</td></tr>
+          <tr className="statement-grand-total statement-positive-row"><td><strong>TOTAL ACTIVOS</strong></td><td><strong>{cop(statements.balance_sheet?.total_assets)}</strong></td></tr>
+          <tr className="statement-group-row"><td>PASIVOS</td><td></td></tr>
           <tr className="statement-negative-row"><td>Cuentas por pagar</td><td>{cop(statements.balance_sheet?.accounts_payable)}</td></tr>
           <tr className="statement-negative-row"><td>Préstamos pendientes</td><td>{cop(statements.balance_sheet?.outstanding_loans)}</td></tr>
-          <tr className="statement-subtotal-row statement-subtotal-liabilities statement-negative-row"><td>Obligaciones identificadas <small>Subtotal · total de cuentas por pagar y préstamos; no es una deuda adicional</small></td><td>{cop(statements.balance_sheet?.known_liabilities)}</td></tr>
-          <tr className="statement-group-row"><td>Patrimonio</td><td></td></tr>
-          <tr className="statement-equity-component-row"><td>Saldos iniciales registrados <small>Base patrimonial inicial reconocida</small></td><td>{cop(statements.balance_sheet?.opening_balances)}</td></tr>
-          <tr className="statement-equity-component-row statement-positive-row"><td>Aportes acumulados del propietario <small>Fondos aportados por el propietario; no son ventas</small></td><td>{cop(statements.balance_sheet?.owner_contributions)}</td></tr>
-          <tr className={"statement-equity-component-row "+(Number(statements.balance_sheet?.retained_earnings??0)>=0?"statement-positive-row":"statement-negative-row")}><td>Resultados acumulados <small>Ganancias o pérdidas reconocidas hasta la fecha</small></td><td>{cop(statements.balance_sheet?.retained_earnings)}</td></tr>
-          <tr className="statement-subtotal-row statement-subtotal-equity statement-positive-row"><td>Patrimonio registrado <small>Subtotal · saldos iniciales, aportes y resultados acumulados</small></td><td>{cop(statements.balance_sheet?.registered_equity)}</td></tr>
-          <tr className="statement-review-row"><td>Diferencia por conciliar</td><td>{cop(statements.balance_sheet?.balance_difference)}</td></tr>
+          <tr className="statement-subtotal-row statement-subtotal-liabilities statement-negative-row"><td><strong>TOTAL PASIVOS</strong></td><td><strong>{cop(statements.balance_sheet?.total_liabilities)}</strong></td></tr>
+          <tr className="statement-group-row"><td>PATRIMONIO</td><td></td></tr>
+          <tr className="statement-equity-component-row"><td>Saldos iniciales</td><td>{cop(statements.balance_sheet?.opening_balances)}</td></tr>
+          <tr className="statement-equity-component-row statement-positive-row"><td>Aportes del propietario</td><td>{cop(statements.balance_sheet?.owner_contributions)}</td></tr>
+          <tr className={"statement-equity-component-row "+(Number(statements.balance_sheet?.retained_earnings??0)>=0?"statement-positive-row":"statement-negative-row")}><td>Resultados acumulados</td><td>{cop(statements.balance_sheet?.retained_earnings)}</td></tr>
+          <tr className="statement-subtotal-row statement-subtotal-equity statement-positive-row"><td><strong>TOTAL PATRIMONIO</strong></td><td><strong>{cop(statements.balance_sheet?.total_equity)}</strong></td></tr>
+          <tr className="statement-review-row"><td>Diferencia · Activos − Pasivos − Patrimonio</td><td>{cop(statements.balance_sheet?.balance_difference)}</td></tr>
           <tr className="statement-review-row"><td>Productos con existencias sin valoración</td><td>{statements.balance_sheet?.products_with_stock_without_financial_valuation??0}</td></tr>
         </tbody></table></div>
         <p className="template-footnote">Este balance todavía no se considera completo. {statements.balance_sheet?.missing_components?.join(" ")}</p><p className="template-footnote">{statements.balance_sheet?.note}</p>
