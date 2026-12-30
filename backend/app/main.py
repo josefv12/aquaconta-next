@@ -626,6 +626,8 @@ def financial_documents_aging(
                                  AND m.transaction_id=t.id
                                  AND m.movement_type=t.transaction_type
                                  AND m.movement_date<=%s
+                                 AND m.reversal_of_movement_id IS NULL
+                                 AND NOT EXISTS (SELECT 1 FROM simple_cash_movements rev WHERE rev.business_id=m.business_id AND rev.reversal_of_movement_id=m.id)
                              ),(
                                SELECT SUM(lp.interest_amount+lp.grace_interest_amount)
                                FROM simple_loan_payments lp
@@ -1972,6 +1974,8 @@ def cycle_financial_summary(
                       FROM simple_cash_movements m
                       WHERE m.business_id=t.business_id AND m.transaction_id=t.id
                         AND m.movement_type=t.transaction_type AND m.movement_date<=%s
+                        AND m.reversal_of_movement_id IS NULL
+                        AND NOT EXISTS (SELECT 1 FROM simple_cash_movements rev WHERE rev.business_id=m.business_id AND rev.reversal_of_movement_id=m.id)
                     ) payments ON TRUE
                     WHERE t.business_id=%s AND t.cycle_external_id IS NOT NULL
                       AND (t.transaction_type<>'INCOME' OR c.name IN ('Venta de pescado','Venta de tilapia'))
@@ -3236,7 +3240,9 @@ def lock_and_get_cash_balance(cursor: Any, business_id: str, cash_location: str,
                ),0))::numeric(18,2) AS balance
            FROM simple_cash_movements
            WHERE business_id=%s AND cash_location=%s
-             AND (%s::boolean=FALSE OR movement_date>=%s::date)""",
+             AND (%s::boolean=FALSE OR movement_date>=%s::date)
+             AND reversal_of_movement_id IS NULL
+             AND NOT EXISTS (SELECT 1 FROM simple_cash_movements rev WHERE rev.business_id=simple_cash_movements.business_id AND rev.reversal_of_movement_id=simple_cash_movements.id)""",
         (account["opening_balance"] if account["opening_balance_configured"] else Decimal("0"),
          business_id,cash_location,account["opening_balance_configured"],account["opening_date"]),
     )
@@ -4092,6 +4098,8 @@ def simple_finance_summary(
                          AND COALESCE(m.description,'') NOT LIKE 'Traslado a %%'
                          AND (%s::date IS NULL OR m.movement_date<=%s::date)
                          AND (%s::date IS NULL OR date_trunc('month',m.movement_date)::date=%s::date)
+                         AND m.reversal_of_movement_id IS NULL
+                         AND NOT EXISTS (SELECT 1 FROM simple_cash_movements rev WHERE rev.business_id=m.business_id AND rev.reversal_of_movement_id=m.id)
                          AND (%s::text IS NULL OR t.cycle_external_id=%s)""",
                     (identity["business_id"],as_of,as_of,month_start,month_start,cycle_external_id,cycle_external_id),
                 )
