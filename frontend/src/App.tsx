@@ -1092,9 +1092,31 @@ function SimpleReportsPage({token}:{token:string}){
         <div className="statement-group-card indicators-statement-card">
         <div className="report-section-heading statement-section-heading"><div><h3>Indicadores financieros disponibles</h3><p className="statement-section-hint">Señales rápidas para entender liquidez y nivel de deuda.</p></div></div>
         <div className="report-metric-grid statement-indicators-grid">
-          <article className={Number(statements.indicators?.working_capital??0)>=0?"statement-indicator-positive":"statement-indicator-negative"}><span>Capital de trabajo conocido</span><strong>{cop(statements.indicators?.working_capital)}</strong><p>Activos corrientes identificados − cuentas por pagar.</p></article>
-          <article><span>Liquidez corriente conocida</span><strong>{statements.indicators?.current_ratio??"No disponible"}</strong><p>Activos corrientes identificados / cuentas por pagar y capital de préstamos exigible en los próximos 12 meses.</p></article>
-          <article className="statement-indicator-negative"><span>Deuda identificada</span><strong>{cop(statements.indicators?.total_known_debt)}</strong><p>Préstamos y cuentas por pagar.</p></article>
+          <article className={Number(statements.indicators?.working_capital??0)>=0?"statement-indicator-positive":"statement-indicator-negative"}><span>Capital de trabajo conocido</span><strong>{cop(statements.indicators?.working_capital)}</strong><p>Lo que queda al restar las obligaciones corrientes de los activos corrientes identificados.</p></article>
+          <article><span>Liquidez corriente conocida</span><strong>{statements.indicators?.current_ratio??"No disponible"}</strong><p>Pesos de activos corrientes identificados por cada peso de obligación corriente.</p></article>
+          <article className="statement-indicator-negative"><span>Deuda identificada</span><strong>{cop(statements.indicators?.total_known_debt)}</strong><p>Capital pendiente de préstamos y cuentas por pagar.</p></article>
+        </div>
+        <div className="statement-group-card indicator-breakdown-card">
+          <div className="report-section-heading statement-section-heading"><div><h3>Desglose de capital de trabajo</h3><p className="statement-section-hint">Así se obtiene el valor mostrado arriba.</p></div></div>
+          <div className="voucher-table-wrap"><table className="template-table voucher-table statement-table"><tbody>
+            <tr className="statement-group-row"><td>ACTIVOS CORRIENTES</td><td></td></tr>
+            <tr className="statement-positive-row"><td>Dinero en caja y bancos</td><td>{cop(statements.indicators?.current_assets_cash_and_banks)}</td></tr>
+            <tr className="statement-positive-row"><td>Cuentas por cobrar</td><td>{cop(statements.indicators?.current_assets_receivable)}</td></tr>
+            <tr className="statement-positive-row"><td>Inventario conciliado de Biofloc</td><td>{cop(statements.indicators?.current_assets_inventory)}</td></tr>
+            <tr className="statement-subtotal-row"><td><strong>Total activos corrientes identificados</strong></td><td><strong>{cop(statements.indicators?.current_assets_known)}</strong></td></tr>
+            <tr className="statement-group-row"><td>OBLIGACIONES CORRIENTES</td><td></td></tr>
+            <tr className="statement-negative-row"><td>Cuentas por pagar</td><td>{cop(statements.indicators?.current_liabilities_payable)}</td></tr>
+            <tr className="statement-negative-row"><td>Capital de préstamos exigible en los próximos 12 meses</td><td>{cop(statements.indicators?.current_loan_principal_due_12_months)}</td></tr>
+            <tr className="statement-subtotal-row statement-negative-row"><td><strong>Total obligaciones corrientes</strong></td><td><strong>{cop(statements.indicators?.current_liabilities_known)}</strong></td></tr>
+            <tr className={"statement-grand-total "+(Number(statements.indicators?.working_capital??0)>=0?"statement-positive-row":"statement-negative-row")}><td><strong>Capital de trabajo = activos corrientes − obligaciones corrientes</strong></td><td><strong>{cop(statements.indicators?.working_capital)}</strong></td></tr>
+          </tbody></table></div>
+          <div className="report-section-heading statement-section-heading"><div><h3>Desglose de liquidez corriente</h3><p className="statement-section-hint">La misma base de activos y obligaciones, expresada como una proporción.</p></div></div>
+          <div className="voucher-table-wrap"><table className="template-table voucher-table statement-table"><tbody>
+            <tr><td>Total activos corrientes identificados</td><td>{cop(statements.indicators?.current_assets_known)}</td></tr>
+            <tr><td>÷ Total obligaciones corrientes</td><td>{cop(statements.indicators?.current_liabilities_known)}</td></tr>
+            <tr className="statement-grand-total"><td><strong>Liquidez corriente</strong><small>Pesos de activos por cada peso de obligación</small></td><td><strong>{statements.indicators?.current_ratio??"No disponible"}</strong></td></tr>
+          </tbody></table></div>
+          <p className="template-footnote">El inventario tiene valor financiero, pero no es efectivo inmediato. Para saber cuánto dinero puedes usar hoy, consulta «Disponible actual» en este informe. Si el inventario no está conciliado, sus valores no deben interpretarse como definitivos.</p>
         </div>
         </div>
         {(statements.indicators?.fca_by_cycle??[]).length>0&&<><div className="report-section-heading"><h3>Indicadores productivos informados por Biofloc</h3></div><p className="template-footnote">Son los últimos valores recibidos en la sincronización, no una reconstrucción histórica del mes seleccionado.</p><div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Ciclo</th><th>FCA</th><th>Costo por kg</th><th>Actualizado</th></tr></thead><tbody>{statements.indicators.fca_by_cycle.map((item:any)=><tr key={item.cycle_external_id}><td>{item.cycle_external_id}</td><td>{item.fca??"—"}</td><td>{cop(item.cost_per_kg)}</td><td>{item.synced_at?new Date(item.synced_at).toLocaleString("es-CO"):"—"}</td></tr>)}</tbody></table></div></>}
