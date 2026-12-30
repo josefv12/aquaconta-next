@@ -1698,5 +1698,5 @@ def test_balance_sheet_status_and_missing_components_reflect_registered_fixed_as
     assert '"missing_components":balance_missing_components' in source
     assert 'abs(balance_difference)>Decimal("0.01")' in source
     assert 'not fixed_assets_registered' in source
-    assert 'fixed_assets_registered and fixed_assets_count == 0' in source
+    assert 'fixed_assets_registered and fixed_assets_count == 0' not in source
     assert 'aún no existe un registro de activos' not in source
