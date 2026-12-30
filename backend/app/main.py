@@ -4644,7 +4644,16 @@ def simple_financial_statements(
                     f"""
                     SELECT c.name,c.category_type,t.is_shared_expense,t.cycle_external_id,
                            COALESCE(SUM(t.amount) FILTER (
-                             WHERE t.transaction_type<>'EXPENSE' OR NOT ({purchase_match})
+                             WHERE t.transaction_type<>'EXPENSE'
+                                OR (
+                                  NOT ({purchase_match})
+                                  AND NOT EXISTS (
+                                    SELECT 1 FROM simple_fixed_assets fa
+                                    WHERE fa.business_id=t.business_id
+                                      AND fa.source_transaction_id=t.id
+                                      AND fa.is_active=TRUE
+                                  )
+                                )
                            ),0)::numeric(18,2) AS amount
                     FROM financial_transactions t
                     JOIN financial_categories c ON c.id=t.category_id
@@ -4687,11 +4696,24 @@ def simple_financial_statements(
                         WHERE c.category_type='INCOME' AND c.name IN ('Venta de pescado','Venta de tilapia')
                       ),0)::numeric(18,2) AS recognized_income,
                       COALESCE(SUM(t.amount) FILTER (
-                        WHERE c.category_type='EXPENSE' AND NOT ({purchase_match})
+                        WHERE c.category_type='EXPENSE'
+                          AND NOT ({purchase_match})
+                          AND NOT EXISTS (
+                            SELECT 1 FROM simple_fixed_assets fa
+                            WHERE fa.business_id=t.business_id
+                              AND fa.source_transaction_id=t.id
+                              AND fa.is_active=TRUE
+                          )
                       ),0)::numeric(18,2) AS recognized_expenses,
                       COALESCE(SUM(t.amount) FILTER (
                         WHERE c.category_type='EXPENSE'
                           AND NOT ({purchase_match})
+                          AND NOT EXISTS (
+                            SELECT 1 FROM simple_fixed_assets fa
+                            WHERE fa.business_id=t.business_id
+                              AND fa.source_transaction_id=t.id
+                              AND fa.is_active=TRUE
+                          )
                           AND c.name IN ('Alimento','Alevinos','Insumos de biofloc','Energía','Mano de obra','Sanidad y manejo')
                           AND t.cycle_external_id IS NOT NULL
                       ),0)::numeric(18,2) AS assigned_cycle_production_cost
