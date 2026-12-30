@@ -3356,8 +3356,6 @@ def create_simple_finance_transaction(request: SimpleTransactionRequest, identit
             raise HTTPException(status_code=422,detail="Una compra de activo fijo debe ser un gasto ya pagado desde Caja o Banco")
         if not request.fixed_asset_name or not request.fixed_asset_name.strip():
             raise HTTPException(status_code=422,detail="Indica el nombre del activo fijo")
-        if category["name"] != "Equipos":
-            raise HTTPException(status_code=422,detail="Solo las compras con concepto Equipos pueden registrarse como activo fijo")
         if request.is_shared_expense or request.cycle_external_id:
             raise HTTPException(status_code=422,detail="Una compra de activo fijo no puede marcarse como gasto compartido ni asociarse a un ciclo")
     elif request.fixed_asset_name:
@@ -3375,6 +3373,9 @@ def create_simple_finance_transaction(request: SimpleTransactionRequest, identit
                 category=cursor.fetchone()
                 if not category:
                     raise HTTPException(status_code=422, detail="La categoría no corresponde al tipo de movimiento")
+                # Validate the selected category only after loading it from the database.
+                if request.register_fixed_asset and category["name"] != "Equipos":
+                    raise HTTPException(status_code=422,detail="Solo las compras con concepto Equipos pueden registrarse como activo fijo")
                 if request.transaction_type == "INCOME" and category["name"] not in {"Venta de pescado", "Aportes del propietario"}:
                     raise HTTPException(status_code=422, detail="Los únicos ingresos permitidos son Venta de pescado o Aportes del propietario")
                 is_fish_sale=request.transaction_type=="INCOME" and category["name"]=="Venta de pescado"
