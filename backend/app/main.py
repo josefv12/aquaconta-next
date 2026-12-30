@@ -5233,9 +5233,15 @@ def update_simple_cash_account(
                 accounts = {row["account_type"]: row for row in cursor.fetchall()}
                 for location, account in accounts.items():
                     cursor.execute(
-                        """SELECT MIN(movement_date) AS first_movement_date
-                           FROM simple_cash_movements
-                           WHERE business_id=%s AND cash_location=%s""",
+                        """SELECT MIN(m.movement_date) AS first_movement_date
+                           FROM simple_cash_movements m
+                           WHERE m.business_id=%s AND m.cash_location=%s
+                             AND m.reversal_of_movement_id IS NULL
+                             AND NOT EXISTS (
+                               SELECT 1 FROM simple_cash_movements rev
+                               WHERE rev.business_id=m.business_id
+                                 AND rev.reversal_of_movement_id=m.id
+                             )""",
                         (identity["business_id"], location),
                     )
                     first_movement_date = cursor.fetchone()["first_movement_date"]
