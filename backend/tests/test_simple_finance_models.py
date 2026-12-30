@@ -1641,3 +1641,18 @@ def test_operating_revenue_counts_only_fish_sales_across_financial_views():
     assert "c.name IN ('Venta de pescado','Venta de tilapia')" in cycle_source
     assert "c.name IN ('Venta de pescado','Venta de tilapia')" in statements_source
     assert 'name in {"Venta de pescado","Venta de tilapia"}' in income_builder_source
+
+
+def test_effective_cash_movement_queries_exclude_both_reversal_sides():
+    from pathlib import Path
+    source = Path(__file__).resolve().parents[1] / "app" / "main.py"
+    code = source.read_text(encoding="utf-8")
+    assert "m.reversal_of_movement_id IS NULL" in code
+    assert "rev.reversal_of_movement_id=m.id" in code
+    assert "reversal_of_movement_id IS NULL" in inspect.getsource(lock_and_get_cash_balance)
+    assert "NOT EXISTS" in inspect.getsource(lock_and_get_cash_balance)
+    assert "def list_simple_cash_movements" in code
+    list_source = code.split('def list_simple_cash_movements', 1)[1].split('\n\n', 1)[0]
+    assert "reversal_of_movement_id IS NULL" in list_source
+    assert "NOT EXISTS" in list_source
+
