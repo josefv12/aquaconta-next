@@ -1700,3 +1700,16 @@ def test_balance_sheet_allows_empty_fixed_asset_register():
     assert 'not fixed_assets_registered' in source
     assert 'fixed_assets_registered and fixed_assets_count == 0' not in source
     assert 'aún no existe un registro de activos' not in source
+
+
+def test_financial_report_liquidity_includes_current_loan_principal_and_uses_biofloc_efficiency_path():
+    import inspect
+    from app.main import simple_financial_statements
+
+    source = inspect.getsource(simple_financial_statements)
+    assert "current_liabilities=(payable+current_loan_principal_due)" in source
+    assert '"current_loan_principal_due_12_months":str(current_loan_principal_due)' in source
+    assert "payload->'eficiencia'->>'costo_por_kg'" in source
+    assert "payload->'eficiencia'->>'costo_por_kg_motivo'" in source
+    assert "SELECT DISTINCT ON (payload->'lote'->>'codigo')" in source
+    assert "ORDER BY payload->'lote'->>'codigo',synced_at DESC" in source
