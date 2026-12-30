@@ -4137,6 +4137,8 @@ def simple_finance_summary(
                          AND m.cash_location=a.account_type
                          AND (a.opening_balance_configured=FALSE OR m.movement_date>=a.opening_date)
                          AND (%s::date IS NULL OR m.movement_date<=%s::date)
+                         AND m.reversal_of_movement_id IS NULL
+                         AND NOT EXISTS (SELECT 1 FROM simple_cash_movements rev WHERE rev.business_id=m.business_id AND rev.reversal_of_movement_id=m.id)
                        WHERE a.business_id=%s AND a.is_active=TRUE
                        GROUP BY a.id,a.account_type,a.opening_balance,a.opening_balance_configured,a.opening_date
                        ORDER BY a.account_type""",
@@ -4970,6 +4972,8 @@ def list_simple_cash_movements(
                        WHERE business_id=%s
                          AND (%s::text IS NULL OR cash_location=%s)
                          AND (%s::date IS NULL OR date_trunc('month',movement_date)::date=%s::date)
+                         AND reversal_of_movement_id IS NULL
+                         AND NOT EXISTS (SELECT 1 FROM simple_cash_movements rev WHERE rev.business_id=simple_cash_movements.business_id AND rev.reversal_of_movement_id=simple_cash_movements.id)
                        ORDER BY movement_date DESC,created_at DESC""",
                     (identity["business_id"], cash_location, cash_location, month_start, month_start),
                 )
