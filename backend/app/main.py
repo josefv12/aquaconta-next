@@ -4892,6 +4892,12 @@ def simple_financial_statements(
     balance_difference=(
         total_assets-total_liabilities-total_equity
     ).quantize(Decimal("0.01")) if total_assets is not None and total_equity is not None else None
+    balance_missing_components=[
+        *(["Inventario: no se pudo conciliar la valoración a partir del historial de movimientos de Biofloc."] if not inventory_valuation["complete"] else []),
+        *(["Activos fijos: todavía no hay activos registrados."] if fixed_assets_count == 0 else []),
+        *(["El patrimonio y los resultados acumulados no pueden cerrarse mientras falten costos productivos históricos conciliados."] if retained_earnings is None else []),
+    ]
+    balance_status="COMPLETE" if not balance_missing_components else "INCOMPLETE"
 
     return {
         "period":{"month":period_label,"start":period_start.isoformat(),"end":period_end.isoformat(),"basis":"ACCRUAL","all_history":all_periods},
@@ -4920,13 +4926,13 @@ def simple_financial_statements(
             "balance_difference":str(balance_difference) if balance_difference is not None else None,
             "products_with_stock":products_with_stock,
             "products_with_stock_without_financial_valuation":int(inventory_valuation["products_without_valuation"]),
-            "status":"INCOMPLETE",
-            "missing_components":[
-                *(["Inventario: no se pudo conciliar la valoración a partir del historial de movimientos de Biofloc."] if not inventory_valuation["complete"] else []),
-                "Activos fijos: aún no existe un registro de activos para incorporarlos al balance.",
-                *(["El patrimonio y los resultados acumulados no pueden cerrarse mientras falten costos productivos históricos conciliados."] if retained_earnings is None else []),
-            ],
-            "note":"El balance muestra únicamente los componentes identificados. El total de activos y la diferencia de comprobación permanecen pendientes mientras no se registren los activos fijos y se concilie el inventario. No se inventan saldos ni se fuerza la ecuación a cero.",
+            "status":balance_status,
+            "missing_components":balance_missing_components,
+            "note":(
+                "El balance muestra los componentes identificados y mantiene pendientes únicamente los elementos indicados en missing_components. "
+                "Los activos fijos se incorporan por su valor de adquisición registrado, sin depreciación automática. "
+                "No se inventan saldos ni se fuerza la ecuación a cero."
+            ),
         },
         "cash_flow":{
             "opening_cash_and_banks":str(previous_cash),
