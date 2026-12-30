@@ -983,7 +983,10 @@ function SimpleReportsPage({token}:{token:string}){
   const periodLabel=month==="all"?"Todo el historial":new Intl.DateTimeFormat("es-CO",{month:"long",year:"numeric",timeZone:"UTC"}).format(new Date(Date.UTC(year,monthNumber-1,1)));
   useEffect(()=>{
     let cancelled=false;
+    let requestInFlight=false;
     async function load(){
+      if(requestInFlight)return;
+      requestInFlight=true;
       setLoading(true);setError("");setData(null);setDashboardSnapshot(null);setStatements(null);setCash([]);setCycles([]);setUnassignedCosts([]);
       try{
         const headers={Authorization:"Bearer "+token};
@@ -998,7 +1001,7 @@ function SimpleReportsPage({token}:{token:string}){
         const [dashboard,cycleData,statementData]=await Promise.all([dashboardResponse.json(),cycleResponse.json(),statementsResponse.json()]);
         if(!cancelled){setDashboardSnapshot(dashboard);setData(dashboard.period_summary??{});setCash(dashboard.period_cash_balances??[]);setCycles(cycleData.cycles??[]);setUnassignedCosts(cycleData.unassigned_production_costs??[]);setStatements(statementData);}
       }catch(reason){if(!cancelled)setError(reason instanceof Error?reason.message:"Error de conexión.");}
-      finally{if(!cancelled)setLoading(false);}
+      finally{requestInFlight=false;if(!cancelled)setLoading(false);}
     }
     void load();
     // Keep the balance and statements live while this screen is open.
@@ -1008,12 +1011,14 @@ function SimpleReportsPage({token}:{token:string}){
     const refreshWhenActive=()=>{if(document.visibilityState==="visible")void load();};
     window.addEventListener("focus",refreshWhenActive);
     document.addEventListener("visibilitychange",refreshWhenActive);
+    window.addEventListener("aquaconta:financial-data-changed",refreshWhenActive);
     const liveRefresh=window.setInterval(()=>{if(document.visibilityState==="visible")void load();},10000);
     return ()=>{
       cancelled=true;
       window.clearInterval(liveRefresh);
       window.removeEventListener("focus",refreshWhenActive);
       document.removeEventListener("visibilitychange",refreshWhenActive);
+      window.removeEventListener("aquaconta:financial-data-changed",refreshWhenActive);
     };
   },[token,month,year,monthNumber,asOfDate,refreshKey]);
   const income=Number(data?.income_recognized||0),financialExpense=Number(data?.expenses_recognized||0);
@@ -1123,6 +1128,21 @@ function App() {
   const [monthlyTrend, setMonthlyTrend] = useState<{label:string;income:number;ownerContributions:number;expense:number;biofloc:number;bioflocComplete:boolean}[]>([]);
   const [monthlyBioflocCosts, setMonthlyBioflocCosts] = useState<{amount:number;complete:boolean;reason?:string}>({amount:0,complete:false});
   const [databaseName, setDatabaseName] = useState<string>("");
+
+  useEffect(() => {
+    const originalFetch = window.fetch.bind(window);
+    const apiBase = import.meta.env.VITE_API_URL || "";
+    window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const response = await originalFetch(input, init);
+      const requestUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const method = (init?.method || (typeof input !== "string" && !(input instanceof URL) ? input.method : "GET")).toUpperCase();
+      if (response.ok && method !== "GET" && method !== "HEAD" && apiBase && requestUrl.startsWith(apiBase + "/api/v1/")) {
+        window.dispatchEvent(new Event("aquaconta:financial-data-changed"));
+      }
+      return response;
+    }) as typeof window.fetch;
+    return () => { window.fetch = originalFetch; };
+  }, []);
 
   useEffect(() => {
     const apiUrl = import.meta.env.VITE_API_URL;
