@@ -1696,4 +1696,5 @@ def test_balance_sheet_status_and_missing_components_reflect_registered_fixed_as
     assert 'balance_status="COMPLETE" if not balance_missing_components else "INCOMPLETE"' in source
     assert '"status":balance_status' in source
     assert '"missing_components":balance_missing_components' in source
+    assert 'abs(balance_difference)>Decimal("0.01")' in source
     assert 'aún no existe un registro de activos' not in source
