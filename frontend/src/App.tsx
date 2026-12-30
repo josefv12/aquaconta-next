@@ -1149,7 +1149,7 @@ function FixedAssetsPage({ token }: { token: string }) {
   const total=assets.reduce((sum,asset)=>sum+Number(asset.purchase_value),0);
   return <section className="page-section">
     <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> FINANZAS</div><h1>Activos fijos</h1><p className="subtitle">Registra los bienes de la empresa por su valor de compra. No se calcula depreciación.</p></div></div>
-    <div className="metrics-grid"><div className="metric-card"><span>Activos registrados</span><strong>{assets.length}</strong></div><div className="metric-card"><span>Valor de compra registrado</span><strong>{formatCOP(total)}</strong></div></div>
+    <div className="metrics-grid"><div className="metric-card"><span>Activos registrados</span><strong>{assets.length}</strong></div><div className="metric-card"><span>Valor de compra registrado</span><strong>{cop(total)}</strong></div></div>
     <div className="report-section-heading"><div><h2>{editing?"Editar activo":"Registrar activo"}</h2><p>Solo se solicitan los datos necesarios.</p></div></div>
     <form className="form-card" onSubmit={save}>
       <label>Nombre del activo<input required minLength={2} maxLength={160} value={name} onChange={e=>setName(e.target.value)} placeholder="Ej. Estanque de geomembrana"/></label>
@@ -1159,7 +1159,7 @@ function FixedAssetsPage({ token }: { token: string }) {
     </form>
     {error&&<p className="form-error" role="alert">{error}</p>}{notice&&<p className="form-success" role="status">{notice}</p>}
     <div className="section-heading"><div><h2>Activos registrados</h2><p>Estos valores se reflejan automáticamente en el balance.</p></div></div>
-    {assets.length===0?<div className="empty-state"><h3>No hay activos registrados</h3><p>Cuando registres un activo, aparecerá aquí y se incorporará al balance.</p></div>:<div className="table-card"><div className="table-responsive"><table className="data-table"><thead><tr><th>Activo</th><th>Fecha de compra</th><th>Valor de compra</th><th>Acciones</th></tr></thead><tbody>{assets.map(asset=><tr key={asset.id}><td>{asset.name}</td><td>{asset.purchase_date}</td><td>{formatCOP(asset.purchase_value)}</td><td><button type="button" className="text-button" onClick={()=>edit(asset)}>Editar</button><button type="button" className="text-button danger" onClick={()=>archive(asset.id)}>Retirar</button></td></tr>)}</tbody></table></div></div>}
+    {assets.length===0?<div className="empty-state"><h3>No hay activos registrados</h3><p>Cuando registres un activo, aparecerá aquí y se incorporará al balance.</p></div>:<div className="table-card"><div className="table-responsive"><table className="data-table"><thead><tr><th>Activo</th><th>Fecha de compra</th><th>Valor de compra</th><th>Acciones</th></tr></thead><tbody>{assets.map(asset=><tr key={asset.id}><td>{asset.name}</td><td>{asset.purchase_date}</td><td>{cop(asset.purchase_value)}</td><td><button type="button" className="text-button" onClick={()=>edit(asset)}>Editar</button><button type="button" className="text-button danger" onClick={()=>archive(asset.id)}>Retirar</button></td></tr>)}</tbody></table></div></div>}
   </section>;
 }
 
