@@ -1687,12 +1687,12 @@ def test_fixed_asset_retirement_is_soft_and_preserves_history():
 
 
 
-def test_balance_sheet_status_and_missing_components_reflect_registered_fixed_assets():
+def test_balance_sheet_allows_empty_fixed_asset_register():
     import inspect
     from app.main import simple_financial_statements
 
     source = inspect.getsource(simple_financial_statements)
-    assert 'fixed_assets_count == 0' in source
+    assert 'fixed_assets_value=Decimal(fixed_assets_row["total"] or 0)' in source
     assert 'balance_status="COMPLETE" if not balance_missing_components else "INCOMPLETE"' in source
     assert '"status":balance_status' in source
     assert '"missing_components":balance_missing_components' in source
