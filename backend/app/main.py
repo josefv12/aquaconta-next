@@ -3346,6 +3346,8 @@ def create_simple_finance_transaction(request: SimpleTransactionRequest, identit
             raise HTTPException(status_code=422,detail="Una compra de activo fijo debe ser un gasto ya pagado desde Caja o Banco")
         if not request.fixed_asset_name or not request.fixed_asset_name.strip():
             raise HTTPException(status_code=422,detail="Indica el nombre del activo fijo")
+        if category["name"] != "Equipos":
+            raise HTTPException(status_code=422,detail="Solo las compras con concepto Equipos pueden registrarse como activo fijo")
         if request.is_shared_expense or request.cycle_external_id:
             raise HTTPException(status_code=422,detail="Una compra de activo fijo no puede marcarse como gasto compartido ni asociarse a un ciclo")
     elif request.fixed_asset_name:
