@@ -717,6 +717,22 @@ h1,h2,p{margin-top:0}h1{font:700 27px Manrope,sans-serif;letter-spacing:-.8px;ma
 .statement-table .statement-review-row td:last-child{color:#d8b477}
 .statement-table .statement-review-row td:first-child{color:#c4b18e}
 .statement-table .statement-review-row:hover{background:rgba(190,145,73,.07)}
+
+/* Los subtotales se distinguen de los componentes y nunca parecen movimientos adicionales. */
+.balance-sheet-table .statement-subtotal-row td{padding-top:15px;padding-bottom:15px;border-top:1px solid rgba(115,151,123,.42);border-bottom:1px solid rgba(115,151,123,.28);font-weight:800}
+.balance-sheet-table .statement-subtotal-row td:first-child{border-left:3px solid #6fae80;padding-left:12px}
+.balance-sheet-table .statement-subtotal-row td small{display:block;margin-top:3px;color:#91a696;font-size:8px;font-weight:500;line-height:1.45}
+.balance-sheet-table .statement-subtotal-assets td{background:rgba(52,111,72,.19)}
+.balance-sheet-table .statement-subtotal-liabilities td{background:rgba(117,55,51,.18)}
+.balance-sheet-table .statement-subtotal-liabilities td:first-child{border-left-color:#c87870}
+.balance-sheet-table .statement-subtotal-equity td{background:rgba(83,76,132,.18);border-top-color:rgba(145,133,196,.42)}
+.balance-sheet-table .statement-subtotal-equity td:first-child{border-left-color:#a69bd8}
+.balance-sheet-table .statement-subtotal-equity td:last-child{color:#c5b9f0}
+.balance-sheet-table .statement-equity-component-row td:first-child{padding-left:25px}
+.balance-sheet-table .statement-equity-component-row td:first-child:before{content:"—";display:inline-block;margin-left:-13px;margin-right:6px;color:#718779}
+.balance-sheet-table .statement-equity-component-row td:first-child small{display:block;margin:3px 0 0 0;color:#7f9685;font-size:8px;font-weight:500}
+.balance-sheet-table .statement-equity-component-row td:last-child{font-weight:600}
+
 @media(max-width:760px){.statement-color-guide{gap:8px 12px;padding:9px}.statement-color-guide span{font-size:8px}}
 
 /* Separación clara entre bloques del informe: lectura por secciones. */
