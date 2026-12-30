@@ -4687,6 +4687,41 @@ def simple_financial_statements(
                 )
                 loan_row=cursor.fetchone()
                 cursor.execute(
+                    """SELECT l.id,l.principal_amount,l.annual_interest_rate,l.start_date,
+                              l.installments_count,l.grace_period_months,l.grace_interest_pending,
+                              l.outstanding_balance,l.status,
+                              COALESCE(ARRAY_AGG(DISTINCT p.installment_number)
+                                FILTER (WHERE p.installment_number IS NOT NULL),ARRAY[]::integer[]) AS paid_installments
+                       FROM simple_loans l
+                       LEFT JOIN simple_loan_payments p ON p.loan_id=l.id
+                         AND p.payment_date<=%s
+                         AND (p.reversal_cash_movement_id IS NULL OR NOT EXISTS (
+                           SELECT 1 FROM simple_cash_movements rev
+                           WHERE rev.id=p.reversal_cash_movement_id AND rev.movement_date<=%s
+                         ))
+                       WHERE l.business_id=%s AND l.start_date<=%s
+                       GROUP BY l.id""",
+                    (period_end,period_end,identity["business_id"],period_end),
+                )
+                current_loan_rows=cursor.fetchall()
+                current_loan_principal_due=Decimal("0.00")
+                next_twelve_months=add_calendar_months(period_end,12)
+                for loan in current_loan_rows:
+                    if str(loan.get("status") or "").upper()!="ACTIVE":
+                        continue
+                    schedule=build_loan_schedule(
+                        loan,{int(number) for number in (loan.get("paid_installments") or [])}
+                    )
+                    current_loan_principal_due+=sum(
+                        (_statement_money(item["principal_amount"])
+                         for item in schedule
+                         if date.fromisoformat(item["due_date"])<=next_twelve_months),
+                        Decimal("0.00"),
+                    )
+                current_loan_principal_due=min(
+                    current_loan_principal_due,_statement_money(loan_row["outstanding_debt"])
+                ).quantize(Decimal("0.01"))
+                cursor.execute(
                     f"""
                     SELECT
                       COALESCE(SUM(t.amount) FILTER (
@@ -4766,12 +4801,13 @@ def simple_financial_statements(
                     SELECT
                       payload->'lote'->>'codigo' AS cycle_external_id,
                       NULLIF(payload->'eficiencia'->>'fca','') AS fca,
-                      NULLIF(payload->'cost_detail'->>'costo_por_kg','') AS cost_per_kg,
+                      NULLIF(payload->'eficiencia'->>'costo_por_kg','') AS cost_per_kg,
+                      NULLIF(payload->'eficiencia'->>'costo_por_kg_motivo','') AS cost_per_kg_reason,
                       synced_at
                     FROM integration_source_records
                     WHERE business_id=%s AND source_system='BIOFLOC_ERP'
                       AND source_entity='cycle_costs' AND source_deleted_at IS NULL
-                    ORDER BY source_external_id
+                    ORDER BY source_external_id,synced_at DESC
                     """,
                     (identity["business_id"],),
                 )
@@ -4860,7 +4896,7 @@ def simple_financial_statements(
         known_current_assets-known_liabilities-registered_equity
     ).quantize(Decimal("0.01")) if registered_equity is not None else None
     products_with_stock=int(inventory_valuation["products_with_stock"])
-    current_liabilities=payable
+    current_liabilities=(payable+current_loan_principal_due).quantize(Decimal("0.01"))
     working_capital=(known_current_assets-current_liabilities).quantize(Decimal("0.01"))
     current_ratio=(known_current_assets/current_liabilities).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP) if current_liabilities>0 else None
 
@@ -4974,6 +5010,8 @@ def simple_financial_statements(
             "working_capital":str(working_capital),
             "current_assets_known":str(known_current_assets),
             "current_liabilities_known":str(current_liabilities),
+            "current_liabilities_payable":str(payable),
+            "current_loan_principal_due_12_months":str(current_loan_principal_due),
             "current_ratio":str(current_ratio) if current_ratio is not None else None,
             "total_known_debt":str(known_liabilities),
             "fca_by_cycle":fca_by_cycle,
