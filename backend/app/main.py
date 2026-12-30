@@ -4826,7 +4826,25 @@ def simple_financial_statements(
                 "synced_at":row["synced_at"].isoformat() if row.get("synced_at") else None,
             })
 
-    fixed_assets_value=None
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """SELECT COALESCE(SUM(purchase_value),0)::numeric(18,2) AS total,
+                              COUNT(*)::integer AS asset_count
+                       FROM simple_fixed_assets
+                       WHERE business_id=%s AND is_active=TRUE AND purchase_date<=%s""",
+                    (identity["business_id"],period_end),
+                )
+                fixed_assets_row=cursor.fetchone()
+        fixed_assets_value=Decimal(fixed_assets_row["total"] or 0)
+        fixed_assets_registered=True
+        fixed_assets_count=int(fixed_assets_row["asset_count"] or 0)
+    except psycopg.Error as exc:
+        logger.exception("Could not load fixed assets for balance sheet")
+        fixed_assets_value=None
+        fixed_assets_registered=False
+        fixed_assets_count=None
     total_assets=None if fixed_assets_value is None or not inventory_valuation["complete"] else (
         closing_cash+receivable+inventory_value+fixed_assets_value
     ).quantize(Decimal("0.01"))
@@ -4845,6 +4863,8 @@ def simple_financial_statements(
             "accounts_receivable":str(receivable),
             "inventory_value":str(inventory_value) if inventory_valuation["complete"] else None,
             "fixed_assets_value":str(fixed_assets_value) if fixed_assets_value is not None else None,
+            "fixed_assets_registered":fixed_assets_registered,
+            "fixed_assets_count":fixed_assets_count,
             "inventory_valuation_complete":inventory_valuation["complete"],
             "inventory_movement_count":inventory_valuation["movement_count"],
             "known_current_assets":str(known_current_assets),
@@ -5974,3 +5994,91 @@ def biofloc_inventory(identity: dict[str, str] = Depends(current_identity)) -> d
         "last_successful_sync": sync["last_successful_sync"] if sync else None,
         "items": [{"source_id": row["source_external_id"], **(row["payload"] or {}), "synced_at": row["synced_at"]} for row in rows],
     }
+
+
+# Fixed assets: acquisition value only. AquaConta does not calculate depreciation.
+class SimpleFixedAssetInput(BaseModel):
+    name: str = Field(min_length=2, max_length=160)
+    purchase_value: Decimal = Field(gt=0, le=Decimal("9999999999999999"))
+    purchase_date: date
+
+
+@app.get("/api/v1/finance/fixed-assets", tags=["simple-finance"])
+def list_simple_fixed_assets(identity: dict[str,str] = Depends(current_identity)) -> dict[str,Any]:
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """SELECT id,name,purchase_value,purchase_date,created_at,updated_at
+                       FROM simple_fixed_assets
+                       WHERE business_id=%s AND is_active=TRUE
+                       ORDER BY purchase_date DESC,created_at DESC""",
+                    (identity["business_id"],),
+                )
+                rows=cursor.fetchall()
+    except psycopg.Error as exc:
+        logger.exception("Could not list fixed assets")
+        raise HTTPException(status_code=503,detail="No fue posible cargar los activos fijos") from exc
+    total=sum((Decimal(str(row["purchase_value"])) for row in rows),Decimal("0"))
+    return {"assets":rows,"total":str(total.quantize(Decimal("0.01"))),"count":len(rows)}
+
+
+@app.post("/api/v1/finance/fixed-assets",tags=["simple-finance"],status_code=201)
+def create_simple_fixed_asset(request: SimpleFixedAssetInput,identity: dict[str,str] = Depends(current_identity)) -> dict[str,Any]:
+    require_write_role(identity)
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """INSERT INTO simple_fixed_assets(business_id,name,purchase_value,purchase_date)
+                       VALUES (%s,%s,%s,%s)
+                       RETURNING id,name,purchase_value,purchase_date,created_at,updated_at""",
+                    (identity["business_id"],request.name.strip(),request.purchase_value,request.purchase_date),
+                )
+                row=cursor.fetchone()
+    except psycopg.Error as exc:
+        logger.exception("Could not create fixed asset")
+        raise HTTPException(status_code=503,detail="No fue posible guardar el activo fijo") from exc
+    return {"asset":row}
+
+
+@app.patch("/api/v1/finance/fixed-assets/{asset_id}",tags=["simple-finance"])
+def update_simple_fixed_asset(asset_id: UUID,request: SimpleFixedAssetInput,identity: dict[str,str] = Depends(current_identity)) -> dict[str,Any]:
+    require_write_role(identity)
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """UPDATE simple_fixed_assets
+                       SET name=%s,purchase_value=%s,purchase_date=%s,updated_at=now()
+                       WHERE id=%s AND business_id=%s AND is_active=TRUE
+                       RETURNING id,name,purchase_value,purchase_date,created_at,updated_at""",
+                    (request.name.strip(),request.purchase_value,request.purchase_date,asset_id,identity["business_id"]),
+                )
+                row=cursor.fetchone()
+    except psycopg.Error as exc:
+        logger.exception("Could not update fixed asset")
+        raise HTTPException(status_code=503,detail="No fue posible actualizar el activo fijo") from exc
+    if not row:
+        raise HTTPException(status_code=404,detail="Activo fijo no encontrado")
+    return {"asset":row}
+
+
+@app.delete("/api/v1/finance/fixed-assets/{asset_id}",tags=["simple-finance"])
+def archive_simple_fixed_asset(asset_id: UUID,identity: dict[str,str] = Depends(current_identity)) -> dict[str,Any]:
+    require_write_role(identity)
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """UPDATE simple_fixed_assets SET is_active=FALSE,updated_at=now()
+                       WHERE id=%s AND business_id=%s AND is_active=TRUE RETURNING id""",
+                    (asset_id,identity["business_id"]),
+                )
+                row=cursor.fetchone()
+    except psycopg.Error as exc:
+        logger.exception("Could not archive fixed asset")
+        raise HTTPException(status_code=503,detail="No fue posible retirar el activo fijo") from exc
+    if not row:
+        raise HTTPException(status_code=404,detail="Activo fijo no encontrado")
+    return {"id":str(asset_id),"archived":True}
