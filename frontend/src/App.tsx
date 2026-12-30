@@ -1054,7 +1054,7 @@ function SimpleReportsPage({token}:{token:string}){
         {!statements.income_statement?.costs_complete&&<p className="template-footnote">El resultado no se presenta como definitivo: {statements.income_statement?.incomplete_reason??"faltan costos productivos conciliados."}</p>}
         </div>
         <div className="statement-group-card balance-statement-card">
-        <div className="report-section-heading statement-section-heading"><div><h3>Balance de situación financiera</h3><p className="statement-section-hint">Lo que tienes, lo que debes y el patrimonio identificado.</p></div><span className="nature-tag">{statements.balance_sheet?.inventory_valuation_complete?"Balance parcial · inventario conciliado":"Balance parcial · inventario pendiente"}</span></div>
+        <div className="report-section-heading statement-section-heading"><div><h3>Balance de situación financiera</h3><p className="statement-section-hint">Lo que tienes, lo que debes y el patrimonio identificado.</p></div><span className={statements.balance_sheet?.status==="COMPLETE"?"posted-tag":"nature-tag"}>{statements.balance_sheet?.status==="COMPLETE"?"Balance completo":"Balance parcial"}</span></div>
         <div className="voucher-table-wrap"><table className="template-table voucher-table statement-table balance-sheet-table"><tbody>
           <tr className="statement-group-row"><td>ACTIVOS</td><td></td></tr>
           <tr className="statement-positive-row"><td>Efectivo y bancos</td><td>{cop(statements.balance_sheet?.cash_and_banks)}</td></tr>
@@ -1074,7 +1074,7 @@ function SimpleReportsPage({token}:{token:string}){
           <tr className="statement-review-row"><td>Diferencia · Activos − Pasivos − Patrimonio</td><td>{cop(statements.balance_sheet?.balance_difference)}</td></tr>
           <tr className="statement-review-row"><td>Productos con existencias sin valoración</td><td>{statements.balance_sheet?.products_with_stock_without_financial_valuation??0}</td></tr>
         </tbody></table></div>
-        <p className="template-footnote">Este balance todavía no se considera completo. {statements.balance_sheet?.missing_components?.join(" ")}</p><p className="template-footnote">{statements.balance_sheet?.note}</p>
+        {statements.balance_sheet?.status!=="COMPLETE"&&<p className="template-footnote">Componentes pendientes: {statements.balance_sheet?.missing_components?.join(" ")}</p>}<p className="template-footnote">{statements.balance_sheet?.note}</p>
         </div>
         <div className="statement-group-card cash-flow-statement-card">
         <div className="report-section-heading statement-section-heading"><div><h3>Flujo de efectivo</h3><p className="statement-section-hint">El dinero que entró y salió realmente de caja y bancos.</p></div><span className={statements.cash_flow?.reconciled?"posted-tag":"nature-tag"}>{statements.cash_flow?.reconciled?"Conciliado":"Revisar conciliación"}</span></div>
