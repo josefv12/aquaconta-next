@@ -1128,6 +1128,7 @@ function FixedAssetsPage({ token }: { token: string }) {
   const [value,setValue]=useState("");
   const [purchaseDate,setPurchaseDate]=useState(todayInBogota());
   const [editing,setEditing]=useState<string|null>(null);
+  const [formOpen,setFormOpen]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
@@ -1142,25 +1143,28 @@ function FixedAssetsPage({ token }: { token: string }) {
   async function save(event:FormEvent<HTMLFormElement>){event.preventDefault();setBusy(true);setError("");setNotice("");
     try{const response=await fetch(`${api}/api/v1/finance/fixed-assets${editing?`/${editing}`:""}`,{method:editing?"PATCH":"POST",headers,body:JSON.stringify({name:name.trim(),purchase_value:value,purchase_date:purchaseDate})});
       const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible guardar el activo");
-      reset();setReload(v=>v+1);setNotice(editing?"Activo actualizado.":"Activo registrado.");
+      reset();setFormOpen(false);setReload(v=>v+1);setNotice(editing?"Activo actualizado.":"Activo registrado.");
     }catch(err){setError(err instanceof Error?err.message:"Error al guardar");}finally{setBusy(false);}}
   function edit(asset:Asset){setEditing(asset.id);setName(asset.name);setValue(String(asset.purchase_value));setPurchaseDate(asset.purchase_date);}
   async function archive(id:string){if(!window.confirm("¿Retirar este activo del balance? El registro quedará en el historial."))return;
     setError("");try{const response=await fetch(`${api}/api/v1/finance/fixed-assets/${id}`,{method:"DELETE",headers:{Authorization:`Bearer ${token}`}});const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible retirar el activo");setReload(v=>v+1);setNotice("Activo retirado del balance.");}catch(err){setError(err instanceof Error?err.message:"Error al retirar");}}
   const total=assets.reduce((sum,asset)=>sum+Number(asset.purchase_value),0);
-  return <section className="page-section">
-    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> FINANZAS</div><h1>Activos fijos</h1><p className="subtitle">Registra los bienes de la empresa por su valor de compra. No se calcula depreciación.</p></div></div>
-    <div className="metrics-grid"><div className="metric-card"><span>Activos registrados</span><strong>{assets.length}</strong></div><div className="metric-card"><span>Valor de compra registrado</span><strong>{formatCOP(total)}</strong></div></div>
-    <div className="report-section-heading"><div><h2>{editing?"Editar activo":"Registrar activo"}</h2><p>Solo se solicitan los datos necesarios.</p></div></div>
-    <form className="form-card" onSubmit={save}>
-      <label>Nombre del activo<input required minLength={2} maxLength={160} value={name} onChange={e=>setName(e.target.value)} placeholder="Ej. Estanque de geomembrana"/></label>
-      <label>Valor de compra (COP)<MoneyInput required value={value} onChange={setValue} placeholder="0"/></label>
-      <label>Fecha de compra<input required type="date" value={purchaseDate} onChange={e=>setPurchaseDate(e.target.value)}/></label>
-      <div className="form-actions"><button className="primary-button" type="submit" disabled={busy}>{busy?"Guardando...":editing?"Guardar cambios":"Registrar activo"}</button>{editing&&<button className="secondary-button" type="button" onClick={reset}>Cancelar</button>}</div>
-    </form>
-    {error&&<p className="form-error" role="alert">{error}</p>}{notice&&<p className="form-success" role="status">{notice}</p>}
-    <div className="section-heading"><div><h2>Activos registrados</h2><p>Estos valores se reflejan automáticamente en el balance.</p></div></div>
-    {assets.length===0?<div className="empty-state"><h3>No hay activos registrados</h3><p>Cuando registres un activo, aparecerá aquí y se incorporará al balance.</p></div>:<div className="table-card"><div className="table-responsive"><table className="data-table"><thead><tr><th>Activo</th><th>Fecha de compra</th><th>Valor de compra</th><th>Acciones</th></tr></thead><tbody>{assets.map(asset=><tr key={asset.id}><td>{asset.name}</td><td>{asset.purchase_date}</td><td>{formatCOP(asset.purchase_value)}</td><td><button type="button" className="text-button" onClick={()=>edit(asset)}>Editar</button><button type="button" className="text-button danger" onClick={()=>archive(asset.id)}>Retirar</button></td></tr>)}</tbody></table></div></div>}
+  return <section className="fixed-assets-page">
+    <div className="fixed-assets-header">
+      <div><div className="eyebrow"><span className="live-dot"/> FINANZAS / PATRIMONIO</div><h1>Activos fijos</h1><p className="subtitle">Control de bienes registrados y su valor de adquisición.</p></div>
+      <button type="button" className="fixed-assets-add" onClick={()=>{reset();setError("");setNotice("");setFormOpen(true);}}><span>＋</span> Agregar activo</button>
+    </div>
+    <div className="fixed-assets-summary">
+      <div className="fixed-assets-summary-card"><span>BIENES REGISTRADOS</span><strong>{assets.length}</strong><small>Activos en el registro</small></div>
+      <div className="fixed-assets-summary-card fixed-assets-summary-total"><span>VALOR DE ADQUISICIÓN</span><strong>{formatCOP(total)}</strong><small>Valor acumulado de compra</small></div>
+    </div>
+    {error&&!formOpen&&<p className="form-error" role="alert">{error}</p>}{notice&&!formOpen&&<p className="form-success" role="status">{notice}</p>}
+    <div className="fixed-assets-list">
+      <div className="fixed-assets-list-head"><div><h2>Registro de activos</h2><p>Los bienes registrados se incorporan automáticamente al balance general.</p></div><span>{assets.length} {assets.length===1?"registro":"registros"}</span></div>
+      {assets.length===0?<div className="fixed-assets-empty"><div className="fixed-assets-empty-icon"><Building2 size={23}/></div><h3>Aún no hay activos registrados</h3><p>Agrega el primer bien para que su valor de compra aparezca en el balance general.</p><button type="button" className="fixed-assets-empty-action" onClick={()=>{reset();setError("");setFormOpen(true);}}>Agregar primer activo</button></div>:<div className="fixed-assets-table-wrap"><table className="fixed-assets-table"><thead><tr><th>Nombre del activo</th><th>Fecha de compra</th><th>Valor de compra</th><th></th></tr></thead><tbody>{assets.map(asset=><tr key={asset.id}><td><div className="fixed-assets-name"><span><Building2 size={16}/></span><strong>{asset.name}</strong></div></td><td>{asset.purchase_date}</td><td className="fixed-assets-money">{formatCOP(asset.purchase_value)}</td><td><div className="fixed-assets-actions"><button type="button" onClick={()=>{edit(asset);setError("");setNotice("");setFormOpen(true);}}>Editar</button><button type="button" className="retire" onClick={()=>archive(asset.id)}>Retirar</button></div></td></tr>)}</tbody></table></div>}
+    </div>
+    <p className="fixed-assets-footnote"><Info size={14}/> El balance presenta el valor de adquisición de los activos registrados. No se aplica depreciación ni se estima el valor comercial actual.</p>
+    {formOpen&&<div className="fixed-assets-modal-backdrop" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget&&!busy){reset();setFormOpen(false);}}}><div className="fixed-assets-modal" role="dialog" aria-modal="true" aria-labelledby="fixed-assets-modal-title"><div className="fixed-assets-modal-head"><div><span>{editing?"ACTUALIZAR REGISTRO":"NUEVO REGISTRO"}</span><h2 id="fixed-assets-modal-title">{editing?"Editar activo":"Agregar activo fijo"}</h2><p>Completa la información de adquisición del bien.</p></div><button type="button" aria-label="Cerrar" onClick={()=>{reset();setFormOpen(false);}}>×</button></div><form onSubmit={async event=>{await save(event);}}><div className="fixed-assets-fields"><label>Nombre del activo<input required minLength={2} maxLength={160} value={name} onChange={e=>setName(e.target.value)} placeholder="Ej. Estanque de geomembrana"/></label><label>Valor de compra (COP)<MoneyInput required value={value} onChange={setValue} placeholder="0"/></label><label>Fecha de compra<input required type="date" value={purchaseDate} onChange={e=>setPurchaseDate(e.target.value)}/></label></div>{error&&<p className="form-error" role="alert">{error}</p>}<div className="fixed-assets-modal-actions"><button type="button" className="fixed-assets-cancel" disabled={busy} onClick={()=>{reset();setError("");setFormOpen(false);}}>Cancelar</button><button type="submit" className="fixed-assets-save" disabled={busy}>{busy?"Guardando…":editing?"Guardar cambios":"Registrar activo"}</button></div></form></div></div>}
   </section>;
 }
 
