@@ -4798,7 +4798,7 @@ def simple_financial_statements(
                 inventory_movement_rows=[row["payload"] for row in cursor.fetchall()]
                 cursor.execute(
                     """
-                    SELECT
+                    SELECT DISTINCT ON (payload->'lote'->>'codigo')
                       payload->'lote'->>'codigo' AS cycle_external_id,
                       NULLIF(payload->'eficiencia'->>'fca','') AS fca,
                       NULLIF(payload->'eficiencia'->>'costo_por_kg','') AS cost_per_kg,
@@ -4807,7 +4807,7 @@ def simple_financial_statements(
                     FROM integration_source_records
                     WHERE business_id=%s AND source_system='BIOFLOC_ERP'
                       AND source_entity='cycle_costs' AND source_deleted_at IS NULL
-                    ORDER BY source_external_id,synced_at DESC
+                    ORDER BY payload->'lote'->>'codigo',synced_at DESC
                     """,
                     (identity["business_id"],),
                 )
