@@ -4894,7 +4894,8 @@ def simple_financial_statements(
     ).quantize(Decimal("0.01")) if total_assets is not None and total_equity is not None else None
     balance_missing_components=[
         *(["Inventario: no se pudo conciliar la valoración a partir del historial de movimientos de Biofloc."] if not inventory_valuation["complete"] else []),
-        *(["Activos fijos: todavía no hay activos registrados."] if fixed_assets_count == 0 else []),
+        *(["Activos fijos: no fue posible consultar el registro."] if not fixed_assets_registered else []),
+        *(["Activos fijos: todavía no hay activos registrados."] if fixed_assets_registered and fixed_assets_count == 0 else []),
         *(["El patrimonio y los resultados acumulados no pueden cerrarse mientras falten costos productivos históricos conciliados."] if retained_earnings is None else []),
         *(["La ecuación contable presenta una diferencia entre activos, pasivos y patrimonio."] if balance_difference is None or abs(balance_difference)>Decimal("0.01") else []),
     ]
