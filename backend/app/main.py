@@ -3184,6 +3184,8 @@ class SimpleTransactionRequest(BaseModel):
     unit_price_per_kg: Decimal | None = Field(default=None, gt=0, le=Decimal("999999999999"))
     record_immediately: bool = False
     cash_location: Literal["CASH","BANK"] | None = None
+    register_fixed_asset: bool = False
+    fixed_asset_name: str | None = Field(default=None, min_length=2, max_length=160)
 
     @model_validator(mode="after")
     def validate_recording_mode(self):
@@ -3339,6 +3341,15 @@ def create_simple_finance_transaction(request: SimpleTransactionRequest, identit
         raise HTTPException(status_code=422, detail="Un gasto compartido no puede asociarse directamente a un ciclo; distribúyelo desde Gastos compartidos")
     if request.is_shared_expense and not request.record_immediately:
         raise HTTPException(status_code=422, detail="Los gastos compartidos se registran como pagados; las obligaciones pendientes deben registrarse en Cuentas por pagar")
+    if request.register_fixed_asset:
+        if request.transaction_type != "EXPENSE" or not request.record_immediately:
+            raise HTTPException(status_code=422,detail="Una compra de activo fijo debe ser un gasto ya pagado desde Caja o Banco")
+        if not request.fixed_asset_name or not request.fixed_asset_name.strip():
+            raise HTTPException(status_code=422,detail="Indica el nombre del activo fijo")
+        if request.is_shared_expense or request.cycle_external_id:
+            raise HTTPException(status_code=422,detail="Una compra de activo fijo no puede marcarse como gasto compartido ni asociarse a un ciclo")
+    elif request.fixed_asset_name:
+        raise HTTPException(status_code=422,detail="El nombre del activo solo se envía al registrar un activo fijo")
     amount = quantized_money(request.amount)
     try:
         with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
@@ -3388,6 +3399,14 @@ def create_simple_finance_transaction(request: SimpleTransactionRequest, identit
                         (identity["business_id"],row["id"],request.transaction_type,request.cash_location,amount,
                          request.transaction_date,request.description.strip()),
                     )
+                if request.register_fixed_asset:
+                    cursor.execute(
+                        """INSERT INTO simple_fixed_assets(business_id,name,purchase_value,purchase_date,source_transaction_id)
+                           VALUES (%s,%s,%s,%s,%s)
+                           RETURNING id,name,purchase_value,purchase_date,source_transaction_id""",
+                        (identity["business_id"],request.fixed_asset_name.strip(),amount,request.transaction_date,row["id"]),
+                    )
+                    row["fixed_asset"] = cursor.fetchone()
     except HTTPException:
         raise
     except psycopg.Error as exc:
@@ -6009,7 +6028,7 @@ def list_simple_fixed_assets(identity: dict[str,str] = Depends(current_identity)
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
-                    """SELECT id,name,purchase_value,purchase_date,created_at,updated_at
+                    """SELECT id,name,purchase_value,purchase_date,source_transaction_id,created_at,updated_at
                        FROM simple_fixed_assets
                        WHERE business_id=%s AND is_active=TRUE
                        ORDER BY purchase_date DESC,created_at DESC""",
