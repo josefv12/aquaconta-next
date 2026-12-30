@@ -1179,7 +1179,7 @@ function App() {
       const response = await originalFetch(input, init);
       const requestUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       const method = (init?.method || (typeof input !== "string" && !(input instanceof URL) ? input.method : "GET")).toUpperCase();
-      const financialMutation = /\/api\/v1\/(finance|accounting|loans|receivables|payables|shared-expenses|cash|movements)(\/|\?|$)/.test(requestUrl.slice(apiBase.length));
+      const financialMutation = /\/api\/v1\/(finance|accounting|loans|receivables|payables|shared-expenses|cash|movements|integrations\/biofloc)(\/|\?|$)/.test(requestUrl.slice(apiBase.length));
       if (response.ok && method !== "GET" && method !== "HEAD" && apiBase && requestUrl.startsWith(apiBase + "/api/v1/") && financialMutation) {
         window.dispatchEvent(new Event("aquaconta:financial-data-changed"));
       }
