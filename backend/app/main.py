@@ -4896,6 +4896,7 @@ def simple_financial_statements(
         *(["Inventario: no se pudo conciliar la valoración a partir del historial de movimientos de Biofloc."] if not inventory_valuation["complete"] else []),
         *(["Activos fijos: todavía no hay activos registrados."] if fixed_assets_count == 0 else []),
         *(["El patrimonio y los resultados acumulados no pueden cerrarse mientras falten costos productivos históricos conciliados."] if retained_earnings is None else []),
+        *(["La ecuación contable presenta una diferencia entre activos, pasivos y patrimonio."] if balance_difference is None or abs(balance_difference)>Decimal("0.01") else []),
     ]
     balance_status="COMPLETE" if not balance_missing_components else "INCOMPLETE"
 
