@@ -4803,6 +4803,10 @@ def simple_financial_statements(
                       NULLIF(payload->'eficiencia'->>'fca','') AS fca,
                       NULLIF(payload->'eficiencia'->>'costo_por_kg','') AS cost_per_kg,
                       NULLIF(payload->'eficiencia'->>'costo_por_kg_motivo','') AS cost_per_kg_reason,
+                      NULLIF(payload->'eficiencia'->>'alimento_real_acumulado_kg','') AS feed_supplied_kg,
+                      NULLIF(payload->'eficiencia'->>'ganancia_biomasa_kg','') AS biomass_gain_kg,
+                      NULLIF(payload->'eficiencia'->>'mortalidad_porcentaje','') AS mortality_pct,
+                      NULLIF(payload->'eficiencia'->>'supervivencia_porcentaje','') AS survival_pct,
                       synced_at
                     FROM integration_source_records
                     WHERE business_id=%s AND source_system='BIOFLOC_ERP'
@@ -4916,11 +4920,24 @@ def simple_financial_statements(
         except (ValueError,TypeError,ArithmeticError):
             fca=None
             cost_per_kg=None
-        if fca is not None or cost_per_kg is not None:
+        def optional_metric(key: str) -> str | None:
+            try:
+                return str(Decimal(str(row[key]))) if row.get(key) is not None else None
+            except (ValueError,TypeError,ArithmeticError):
+                return None
+        if any(row.get(key) is not None for key in (
+            "fca","cost_per_kg","feed_supplied_kg","biomass_gain_kg",
+            "mortality_pct","survival_pct","cost_per_kg_reason"
+        )):
             fca_by_cycle.append({
                 "cycle_external_id":row.get("cycle_external_id"),
                 "fca":str(fca) if fca is not None else None,
                 "cost_per_kg":str(cost_per_kg) if cost_per_kg is not None else None,
+                "cost_per_kg_reason":row.get("cost_per_kg_reason"),
+                "feed_supplied_kg":optional_metric("feed_supplied_kg"),
+                "biomass_gain_kg":optional_metric("biomass_gain_kg"),
+                "mortality_pct":optional_metric("mortality_pct"),
+                "survival_pct":optional_metric("survival_pct"),
                 "synced_at":row["synced_at"].isoformat() if row.get("synced_at") else None,
             })
 
