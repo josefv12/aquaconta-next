@@ -1675,3 +1675,12 @@ def test_owner_contributions_only_count_paid_transactions_in_equity_and_trend():
     statements_source = inspect.getsource(simple_financial_statements)
     assert "c.name='Aportes del propietario' AND t.status='PAID'" in trend_source
     assert "c.name='Aportes del propietario' AND t.status='PAID'" in statements_source
+
+
+def test_fixed_asset_retirement_is_soft_and_preserves_history():
+    import inspect
+    from app.main import archive_simple_fixed_asset
+
+    source = inspect.getsource(archive_simple_fixed_asset)
+    assert "SET is_active=FALSE" in source
+    assert "DELETE FROM simple_fixed_assets" not in source
