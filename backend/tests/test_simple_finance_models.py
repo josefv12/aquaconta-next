@@ -1655,3 +1655,13 @@ def test_effective_cash_movement_queries_exclude_both_reversal_sides():
     assert "reversal_of_movement_id IS NULL" in list_source
     assert "NOT EXISTS" in list_source
 
+
+
+
+def test_reversed_movements_do_not_block_cash_opening_date_validation():
+    import inspect
+    from app.main import update_simple_cash_account
+
+    source = inspect.getsource(update_simple_cash_account)
+    assert "m.reversal_of_movement_id IS NULL" in source
+    assert "rev.reversal_of_movement_id=m.id" in source
