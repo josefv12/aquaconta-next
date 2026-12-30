@@ -608,6 +608,8 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
   const [cycle,setCycle]=useState("");
   const [thirdParty,setThirdParty]=useState("");
   const [isSharedExpense,setIsSharedExpense]=useState(false);
+  const [registerFixedAsset,setRegisterFixedAsset]=useState(false);
+  const [fixedAssetName,setFixedAssetName]=useState("");
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
   const [loading,setLoading]=useState(true);
@@ -677,6 +679,7 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
   useEffect(()=>{if(openSharedExpense){setType("EXPENSE");setIsSharedExpense(true);setShowForm(true);setSettling(null);}},[openSharedExpense]);
   const selectedCategory=categories.find(c=>c.id===category);
   const isFishSale=type==="INCOME"&&selectedCategory?.name==="Venta de pescado";
+  const isEquipmentPurchase=type==="EXPENSE"&&selectedCategory?.name==="Equipos";
   useEffect(()=>{const match=salesOnly?categories.find(c=>c.category_type==="INCOME"&&c.name==="Venta de pescado"):categories.find(c=>c.category_type===type);if(match)setCategory(match.id);},[type,categories,salesOnly]);
   async function save(e:FormEvent){
     e.preventDefault();setSaving(true);setError("");setNotice("");
@@ -686,11 +689,13 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
         quantity_kg:isFishSale?quantityKg:null,unit_price_per_kg:isFishSale?unitPricePerKg:null,
         due_date:dueDate||null,cycle_external_id:cycle.trim()||null,third_party_name:thirdParty.trim()||null,
         is_shared_expense:type==="EXPENSE"&&isSharedExpense,
+        register_fixed_asset:!editing&&registerFixedAsset,
+        fixed_asset_name:!editing&&registerFixedAsset?fixedAssetName.trim():null,
         record_immediately:!filter&&!salesOnly,cash_location:!filter&&!salesOnly?cashLocation:null
       })});
       const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible guardar.");
       const successMessage=editing?"Movimiento corregido. Se conservó el historial de cambios.":!filter&&!salesOnly?(openSharedExpense?"Gasto compartido registrado y pagado en ":"Movimiento de dinero registrado en ")+(cashLocation==="CASH"?"Caja":"Banco")+".":"Cuenta pendiente registrada correctamente.";
-      setEditing(null);setDescription("");setAmount("");setQuantityKg("");setUnitPricePerKg("");setDueDate("");setCycle("");setThirdParty("");setIsSharedExpense(false);setShowForm(false);
+      setEditing(null);setDescription("");setAmount("");setQuantityKg("");setUnitPricePerKg("");setDueDate("");setCycle("");setThirdParty("");setIsSharedExpense(false);setRegisterFixedAsset(false);setFixedAssetName("");setShowForm(false);
       await load();setNotice(successMessage);
     }catch(e){setError(e instanceof Error?e.message:"Error al guardar");}
     finally{setSaving(false);}
@@ -805,7 +810,8 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
           {(!!filter||salesOnly)&&<label>Vencimiento (opcional)<input type="date" value={dueDate} onChange={e=>setDueDate(e.target.value)}/></label>}
           <label>Persona o empresa (opcional)<input value={thirdParty} onChange={e=>setThirdParty(e.target.value)} placeholder="Proveedor o cliente"/></label>
           <label>Ciclo productivo (opcional)<input value={cycle} disabled={isSharedExpense} onChange={e=>setCycle(e.target.value)} placeholder={isSharedExpense?"No aplica a gastos compartidos":"Código del ciclo en Biofloc"}/>{isSharedExpense&&<small>Un gasto compartido se distribuye después entre los ciclos; no lo asocies aquí a uno solo.</small>}</label>
-          {type==="EXPENSE"&&<label className="shared-expense-checkbox"><input type="checkbox" checked={isSharedExpense} onChange={e=>{setIsSharedExpense(e.target.checked);if(e.target.checked)setCycle("");}}/> Marcar como gasto compartido <small>Se mostrará en Gastos compartidos para distribuirlo entre ciclos.</small></label>}
+          {type==="EXPENSE"&&<label className="shared-expense-checkbox"><input type="checkbox" checked={isSharedExpense} disabled={registerFixedAsset} onChange={e=>{setIsSharedExpense(e.target.checked);if(e.target.checked)setCycle("");}}/> Marcar como gasto compartido <small>Se mostrará en Gastos compartidos para distribuirlo entre ciclos.</small></label>}
+          {!filter&&!salesOnly&&!editing&&isEquipmentPurchase&&<div className="fixed-asset-purchase-option"><label className="shared-expense-checkbox"><input type="checkbox" checked={registerFixedAsset} onChange={e=>{setRegisterFixedAsset(e.target.checked);if(e.target.checked)setIsSharedExpense(false);else setFixedAssetName("");}}/> Registrar esta compra como activo fijo <small>La compra se guardará como salida de dinero y el equipo se incorporará automáticamente al módulo Activos fijos, sin duplicar el pago.</small></label>{registerFixedAsset&&<label>Nombre del activo fijo<input value={fixedAssetName} onChange={e=>setFixedAssetName(e.target.value)} minLength={2} maxLength={160} required placeholder="Ej. Planta eléctrica"/></label>}</div>}
         </div><div className="voucher-form-actions"><button className="primary-action" disabled={saving||!category}>{saving?"Guardando…":editing?"Guardar corrección":"Guardar movimiento"}</button></div>
       </form></section>}
     {settling&&<section className="panel voucher-form-panel"><div className="panel-heading"><div><h2>{settling.transaction_type==="INCOME"?"Registrar cobro":"Registrar pago"}</h2><p>Saldo pendiente: {cop(settling.pending_amount)}</p></div></div>
