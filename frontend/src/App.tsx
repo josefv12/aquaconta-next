@@ -1185,6 +1185,12 @@ function App() {
   }
 
   const [reportMonthSelection, setReportMonthSelection] = useState(todayInBogota().slice(0,7));
+  const [financialRefreshKey, setFinancialRefreshKey] = useState(0);
+  useEffect(() => {
+    const refresh = () => setFinancialRefreshKey(value => value + 1);
+    window.addEventListener("aquaconta:financial-data-changed", refresh);
+    return () => window.removeEventListener("aquaconta:financial-data-changed", refresh);
+  }, []);
   const [reportYear, reportMonth] = (reportMonthSelection === "all" ? todayInBogota().slice(0,7) : reportMonthSelection).split("-").map(Number);
   const currentMonthLimit = todayInBogota().slice(0,7);
   const formatCOP = (value: string | number) => new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 2 }).format(Number(value || 0));
@@ -1236,7 +1242,7 @@ function App() {
         }
       });
     return () => { cancelled = true; };
-  }, [token, reportMonthSelection]);
+  }, [token, reportMonthSelection, financialRefreshKey]);
 
   useEffect(() => {
     if (!token) { setMonthlyTrend([]); return; }
