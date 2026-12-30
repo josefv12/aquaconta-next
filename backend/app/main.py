@@ -5009,6 +5009,9 @@ def simple_financial_statements(
         "indicators":{
             "working_capital":str(working_capital),
             "current_assets_known":str(known_current_assets),
+            "current_assets_cash_and_banks":str(closing_cash),
+            "current_assets_receivable":str(receivable),
+            "current_assets_inventory":str(inventory_value),
             "current_liabilities_known":str(current_liabilities),
             "current_liabilities_payable":str(payable),
             "current_loan_principal_due_12_months":str(current_loan_principal_due),
