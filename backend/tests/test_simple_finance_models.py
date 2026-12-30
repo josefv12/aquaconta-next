@@ -1665,3 +1665,13 @@ def test_reversed_movements_do_not_block_cash_opening_date_validation():
     source = inspect.getsource(update_simple_cash_account)
     assert "m.reversal_of_movement_id IS NULL" in source
     assert "rev.reversal_of_movement_id=m.id" in source
+
+
+def test_owner_contributions_only_count_paid_transactions_in_equity_and_trend():
+    import inspect
+    from app.main import simple_finance_trend, simple_financial_statements
+
+    trend_source = inspect.getsource(simple_finance_trend)
+    statements_source = inspect.getsource(simple_financial_statements)
+    assert "c.name='Aportes del propietario' AND t.status='PAID'" in trend_source
+    assert "c.name='Aportes del propietario' AND t.status='PAID'" in statements_source
