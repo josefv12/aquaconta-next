@@ -26,7 +26,7 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
     repo_root = Path(__file__).resolve().parents[2]
     migration_dir = repo_root / "database" / "migrations"
     migrations = sorted(migration_dir.glob("[0-9][0-9][0-9][0-9]_*.sql"))
-    assert len(migrations) == 43, "Update this smoke test when adding a migration"
+    assert len(migrations) == 44, "Update this smoke test when adding a migration"
 
     for migration in migrations:
         subprocess.run(
@@ -42,7 +42,7 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
         ).fetchall()
         applied_versions = {row[0] for row in applied}
         assert {"0001", "0002", "0005", "0006", "0020", "0021", "0022", "0023", "0024", "0025", "0026", "0027", "0028"} <= applied_versions
-        assert applied[-1][0] == "0043"
+        assert applied[-1][0] == "0044"
 
         login_limit_columns = {
             row[0]
@@ -81,6 +81,20 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
                WHERE table_schema='public' AND table_name='integration_source_records'"""
         ).fetchall()
         assert {"last_seen_sync_run_id", "source_deleted_at"} <= {row[0] for row in source_columns}
+
+        fixed_asset_indexes = connection.execute(
+            """SELECT indexname, indexdef FROM pg_indexes
+               WHERE schemaname='public' AND tablename='simple_fixed_assets'"""
+        ).fetchall()
+        fixed_asset_index_defs = {row[0]: row[1] for row in fixed_asset_indexes}
+        assert "uq_simple_fixed_assets_source_transaction" not in fixed_asset_index_defs
+        assert "ix_simple_fixed_assets_business_source_transaction" in fixed_asset_index_defs
+        hard_delete_trigger = connection.execute(
+            """SELECT tgname FROM pg_trigger
+               WHERE tgrelid='public.simple_fixed_assets'::regclass
+                 AND NOT tgisinternal"""
+        ).fetchall()
+        assert ("trg_prevent_simple_fixed_asset_hard_delete",) in hard_delete_trigger
 
         reversal_constraint = connection.execute(
             """
