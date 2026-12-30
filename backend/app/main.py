@@ -5446,7 +5446,11 @@ def build_loan_schedule(
         if grace_interest_due <= 0:
             return []
         installment_number = remaining_numbers[0]
-        due = add_calendar_months(start, grace_months + installment_number)
+        due = (
+            loan.get("maturity_date")
+            if installment_number == installments_count and loan.get("maturity_date")
+            else add_calendar_months(start, grace_months + installment_number)
+        )
         amount = grace_interest_due.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         return [{
             "installment_number": installment_number,
@@ -5466,7 +5470,11 @@ def build_loan_schedule(
     installment = installment.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     scheduled = []
     for index, installment_number in enumerate(remaining_numbers):
-        due = add_calendar_months(start, grace_months + installment_number)
+        due = (
+            loan.get("maturity_date")
+            if installment_number == installments_count and loan.get("maturity_date")
+            else add_calendar_months(start, grace_months + installment_number)
+        )
         interest = (principal_balance * monthly_rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         capital = (installment - interest).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         if index == remaining_count - 1 or capital > principal_balance:
@@ -5555,7 +5563,7 @@ def list_simple_loans(identity: dict[str,str] = Depends(current_identity)) -> di
             with connection.cursor() as cursor:
                 cursor.execute(
                     """SELECT id,lender_name,description,principal_amount,annual_interest_rate,start_date,
-                              installments_count,has_grace_period,grace_period_months,first_payment_date,
+                              installments_count,has_grace_period,grace_period_months,first_payment_date,maturity_date,
                               grace_interest_pending,outstanding_balance,status
                        FROM simple_loans WHERE business_id=%s ORDER BY start_date DESC""",
                     (identity["business_id"],),
