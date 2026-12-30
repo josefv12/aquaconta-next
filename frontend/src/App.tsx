@@ -1006,21 +1006,13 @@ function SimpleReportsPage({token}:{token:string}){
       finally{requestInFlight=false;if(!cancelled)setLoading(false);}
     }
     void load();
-    // Keep the balance and statements live while this screen is open.
-    // Focus/visibility refreshes make changes made in another AquaConta section
-    // visible as soon as the user returns; the interval also catches updates
-    // from another browser tab or a concurrent session.
-    const refreshWhenActive=()=>{if(document.visibilityState==="visible")void load();};
-    window.addEventListener("focus",refreshWhenActive);
-    document.addEventListener("visibilitychange",refreshWhenActive);
-    window.addEventListener("aquaconta:financial-data-changed",refreshWhenActive);
-    const liveRefresh=window.setInterval(()=>{if(document.visibilityState==="visible")void load();},10000);
+    // Refresh report data in place only after a successful financial mutation.
+    // No polling, tab-focus refresh, or page reload.
+    const refreshAfterFinancialChange=()=>void load();
+    window.addEventListener("aquaconta:financial-data-changed",refreshAfterFinancialChange);
     return ()=>{
       cancelled=true;
-      window.clearInterval(liveRefresh);
-      window.removeEventListener("focus",refreshWhenActive);
-      document.removeEventListener("visibilitychange",refreshWhenActive);
-      window.removeEventListener("aquaconta:financial-data-changed",refreshWhenActive);
+      window.removeEventListener("aquaconta:financial-data-changed",refreshAfterFinancialChange);
     };
   },[token,month,year,monthNumber,asOfDate,refreshKey]);
   const income=Number(data?.income_recognized||0),financialExpense=Number(data?.expenses_recognized||0);
@@ -1187,7 +1179,8 @@ function App() {
       const response = await originalFetch(input, init);
       const requestUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       const method = (init?.method || (typeof input !== "string" && !(input instanceof URL) ? input.method : "GET")).toUpperCase();
-      if (response.ok && method !== "GET" && method !== "HEAD" && apiBase && requestUrl.startsWith(apiBase + "/api/v1/")) {
+      const financialMutation = /\/api\/v1\/(finance|accounting|loans|receivables|payables|shared-expenses|cash|movements)(\/|\?|$)/.test(requestUrl.slice(apiBase.length));
+      if (response.ok && method !== "GET" && method !== "HEAD" && apiBase && requestUrl.startsWith(apiBase + "/api/v1/") && financialMutation) {
         window.dispatchEvent(new Event("aquaconta:financial-data-changed"));
       }
       return response;
