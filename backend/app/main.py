@@ -2179,6 +2179,12 @@ def cycle_financial_summary(
             "income":{"recognized":str(income_settlement["recognized"]),"collected":str(income_settlement["settled"]),"receivable":str(income_settlement["pending"])},
             "scope":"AquaConta transactions linked directly to this cycle; Biofloc source costs and shared allocations are excluded from cash settlement totals."
         }
+        component_values=[safe_cost_component("alevinos"),safe_cost_component("alimento"),safe_cost_component("biofloc_insumos"),safe_cost_component("otros","otros_costos_directos")]
+        components_total=None
+        components_difference=None
+        if all(value is not None for value in component_values):
+            components_total=sum((Decimal(value) for value in component_values),Decimal("0.00")).quantize(Decimal("0.01"))
+            components_difference=(reported_direct_cost-components_total).quantize(Decimal("0.01"))
         result.append({
             "cycle_external_id":code,
             "lot":lot,
@@ -2195,6 +2201,8 @@ def cycle_financial_summary(
                 "biofloc_supplies":safe_cost_component("biofloc_insumos"),
                 "other_direct":safe_cost_component("otros","otros_costos_directos"),
             },
+            "biofloc_cost_components_total":str(components_total) if components_total is not None else None,
+            "biofloc_cost_components_difference":str(components_difference) if components_difference is not None else None,
             "harvested_kg":safe_cost_component("kg_cosechados"),
             "sold_kg":safe_cost_component("kg_vendidos"),
             "biofloc_cost_to_period":str(biofloc_cost_to_period),
