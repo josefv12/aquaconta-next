@@ -1142,6 +1142,19 @@ function SimpleReportsPage({token}:{token:string}){
           <article><span>Costo Biofloc incorporado al periodo</span><strong>{cop(cycle.biofloc_cost_to_period)}</strong><p>Valor incorporado al resultado acumulado cuando la conciliación está completa.</p></article>
           <article><span>Costos productivos sin asignar</span><strong>{cop(cycle.unassigned_production_cost)}</strong><p>Costos registrados que todavía no están vinculados correctamente a un ciclo.</p></article>
         </div>
+        <div className="report-section-heading statement-section-heading"><div><h3>Composición del costo directo de producción</h3><p className="statement-section-hint">Detalle recibido desde Biofloc; no representa pagos adicionales en AquaConta.</p></div></div>
+        <div className="voucher-table-wrap"><table className="template-table voucher-table statement-table"><thead><tr><th>Componente</th><th>Valor</th></tr></thead><tbody>
+          <tr><td>Alevinos</td><td>{cop(cycle.biofloc_cost_components?.fingerlings)}</td></tr>
+          <tr><td>Alimento consumido</td><td>{cop(cycle.biofloc_cost_components?.feed)}</td></tr>
+          <tr><td>Insumos de Biofloc</td><td>{cop(cycle.biofloc_cost_components?.biofloc_supplies)}</td></tr>
+          <tr><td>Otros costos directos</td><td>{cop(cycle.biofloc_cost_components?.other_direct)}</td></tr>
+          <tr className="statement-grand-total"><td><strong>Total costo directo informado</strong></td><td><strong>{cop(cycle.biofloc_direct_cost)}</strong></td></tr>
+        </tbody></table></div>
+        <div className="report-metric-grid">
+          <article><span>Kg cosechados</span><strong>{Number(cycle.harvested_kg??0).toLocaleString("es-CO",{maximumFractionDigits:3})} kg</strong><p>Producción cosechada registrada en Biofloc.</p></article>
+          <article><span>Kg vendidos</span><strong>{Number(cycle.sold_kg??0).toLocaleString("es-CO",{maximumFractionDigits:3})} kg</strong><p>Volumen de pescado vendido registrado en Biofloc.</p></article>
+        </div>
+        <p className="template-footnote">El costo por kilogramo cosechado no se puede determinar mientras no haya kilos cosechados registrados y el costo total del ciclo esté completo. El costo directo acumulado sí se muestra, pero no debe confundirse con el costo final por kg.</p>
         <p className="template-footnote">Los gastos e ingresos de la conciliación corresponden a movimientos financieros de AquaConta vinculados directamente al ciclo. Los costos directos de Biofloc y los gastos compartidos se muestran por separado para evitar duplicarlos. El resultado permanece pendiente si falta validar o conciliar el costo productivo.</p>
       </section>)}
       <p className="template-footnote">El acumulado incluye registros desde el inicio del ciclo hasta el corte consultado. El mensual contiene únicamente los movimientos del mes de corte. Los ciclos finalizados permanecen disponibles para consulta histórica.</p>
