@@ -2019,6 +2019,38 @@ def cycle_financial_summary(
                     (identity["business_id"],period_end,period_end,period_month,period_end),
                 )
                 allocation_rows=cursor.fetchall()
+                cursor.execute(
+                    """
+                    SELECT a.cycle_external_id,
+                           date_trunc('month',(r.payload->>'fecha')::date)::date AS period_month,
+                           c.name AS category_name,
+                           source_transaction.description,
+                           SUM(a.amount)::numeric(18,2) AS allocated_amount
+                    FROM expense_allocations a
+                    JOIN expense_allocation_batches b ON b.id=a.batch_id
+                    JOIN integration_source_records r ON r.id=b.source_record_id
+                    JOIN financial_transactions source_transaction
+                      ON source_transaction.business_id=b.business_id
+                     AND source_transaction.id::text=r.source_external_id
+                     AND source_transaction.transaction_type='EXPENSE'
+                    JOIN financial_categories c ON c.id=source_transaction.category_id
+                    WHERE b.business_id=%s
+                      AND (b.status='POSTED' OR (
+                        b.status='REVERSED' AND source_transaction.status='CANCELLED'
+                        AND source_transaction.cancelled_at::date>%s
+                      ))
+                      AND r.source_system='AQUACONTA' AND r.source_entity='expenses'
+                      AND (source_transaction.status<>'CANCELLED' OR source_transaction.cancelled_at::date>%s)
+                      AND date_trunc('month',(r.payload->>'fecha')::date)::date<=%s
+                      AND (r.payload->>'fecha')::date<=%s
+                    GROUP BY a.cycle_external_id,
+                             date_trunc('month',(r.payload->>'fecha')::date)::date,
+                             c.name,source_transaction.description
+                    ORDER BY a.cycle_external_id,period_month,c.name,source_transaction.description
+                    """,
+                    (identity["business_id"],period_end,period_end,period_month,period_end),
+                )
+                allocation_detail_rows=cursor.fetchall()
     except psycopg.Error as exc:
         raise HTTPException(status_code=503,detail="Could not calculate cycle financial summaries") from exc
 
@@ -2026,6 +2058,7 @@ def cycle_financial_summary(
     monthly_by_cycle:dict[str,dict[str,Decimal]]={}
     allocated_by_cycle:dict[str,Decimal]={}
     monthly_allocated_by_cycle:dict[str,Decimal]={}
+    allocation_details_by_cycle:dict[str,list[dict[str,Any]]]={}
     manual_production_cost_categories_by_cycle:dict[str,set[str]]={}
     manual_production_cost_categories_by_cycle_month:dict[str,set[str]]={}
     settlement_by_cycle:dict[str,dict[str,dict[str,Decimal]]]={}
@@ -2041,6 +2074,14 @@ def cycle_financial_summary(
         allocated_by_cycle[code]=allocated_by_cycle.get(code,Decimal("0.00"))+allocation["allocated_amount"]
         if allocation["period_month"]==period_month:
             monthly_allocated_by_cycle[code]=monthly_allocated_by_cycle.get(code,Decimal("0.00"))+allocation["allocated_amount"]
+    for allocation in allocation_detail_rows:
+        code=allocation["cycle_external_id"]
+        allocation_details_by_cycle.setdefault(code,[]).append({
+            "period_month":allocation["period_month"].isoformat() if allocation.get("period_month") else None,
+            "category":allocation["category_name"],
+            "description":allocation["description"],
+            "amount":str(allocation["allocated_amount"]),
+        })
     for row in financial_rows:
         code=row["cycle_external_id"]
         values=actual_by_cycle.setdefault(code,{"income":Decimal("0.00"),"production_cost":Decimal("0.00"),"operating_expenses":Decimal("0.00"),"operating_result":Decimal("0.00")})
@@ -2189,6 +2230,7 @@ def cycle_financial_summary(
             "cycle_external_id":code,
             "lot":lot,
             "financial_reconciliation":reconciliation,
+            "shared_expense_details":allocation_details_by_cycle.get(code,[]),
             "accumulated":{**{key:str(value) for key,value in accumulated.items()},"allocated_shared_expenses":str(accumulated_allocated),"result_after_shared_allocations":str(accumulated["operating_result"]-accumulated_allocated),"result_complete":biofloc_costs_complete,"result_unavailable_reason":None if biofloc_costs_complete else biofloc_costs_reason or "BIOFLOC_COSTS_INCOMPLETE","unassigned_production_cost":str(unassigned_production_cost)},
             "monthly":{**{key:str(value) for key,value in monthly.items()},"allocated_shared_expenses":str(monthly_allocated),"result_after_shared_allocations":str(monthly["operating_result"]-monthly_allocated),"result_complete":biofloc_month_complete,"result_unavailable_reason":None if biofloc_month_complete else biofloc_month_reason or "BIOFLOC_COSTS_INCOMPLETE","unassigned_production_cost":str(unassigned_production_cost_month)},
             "biofloc_costs_complete":biofloc_costs_complete,
