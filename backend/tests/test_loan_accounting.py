@@ -28,6 +28,7 @@ def test_loan_schedule_uses_effective_monthly_rate_and_reconciles_principal():
     assert len(schedule) == 2
     assert schedule[0]["installment_number"] == 1
     assert schedule[0]["due_date"] == "2026-11-14"
+    assert schedule[1]["due_date"] == "2026-12-14"
     assert Decimal(schedule[0]["interest_amount"]) == Decimal("1944.60")
     assert sum(
         (Decimal(item["principal_amount"]) for item in schedule),
