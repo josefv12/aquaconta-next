@@ -4929,11 +4929,11 @@ def simple_financial_statements(
                       NULLIF(payload->'eficiencia'->>'costo_por_kg','') AS cost_per_kg,
                       NULLIF(payload->'eficiencia'->>'costo_por_kg_motivo','') AS cost_per_kg_reason,
                       NULLIF(payload->'eficiencia'->>'alimento_real_acumulado_kg','') AS feed_supplied_kg,
-                      NULLIF(payload->'eficiencia'->>'ganancia_biomasa_kg','') AS biomass_gain_kg,
+                      NULLIF(payload->'productividad'->>'ganancia_biomasa_kg','') AS biomass_gain_kg,
                       NULLIF(payload->'productividad'->>'peso_cosechado_kg','') AS harvested_kg,
                       NULLIF(payload->'productividad'->>'biomasa_actual_kg','') AS current_biomass_kg,
-                      NULLIF(payload->'eficiencia'->>'mortalidad_porcentaje','') AS mortality_pct,
-                      NULLIF(payload->'eficiencia'->>'supervivencia_porcentaje','') AS survival_pct,
+                      NULLIF(payload->'productividad'->>'mortalidad_porcentaje','') AS mortality_pct,
+                      NULLIF(payload->'productividad'->>'supervivencia_porcentaje','') AS survival_pct,
                       synced_at
                     FROM integration_source_records
                     WHERE business_id=%s AND source_system='BIOFLOC_ERP'
