@@ -1726,3 +1726,14 @@ def test_cycle_financial_report_exposes_direct_cost_components_and_harvest_volum
     assert '"biofloc_supplies"' in source
     assert '"harvested_kg"' in source
     assert '"sold_kg"' in source
+
+
+def test_cycle_financial_summary_exposes_shared_expense_details():
+    import inspect
+    from app.main import cycle_financial_summary
+
+    source = inspect.getsource(cycle_financial_summary)
+    assert "allocation_detail_rows=cursor.fetchall()" in source
+    assert '"shared_expense_details":allocation_details_by_cycle.get(code,[])' in source
+    assert '"category":allocation["category_name"]' in source
+    assert '"description":allocation["description"]' in source
