@@ -3371,8 +3371,6 @@ def lock_and_get_cash_balance(cursor: Any, business_id: str, cash_location: str,
            FROM simple_cash_movements
            WHERE business_id=%s AND cash_location=%s
              AND (%s::boolean=FALSE OR movement_date>=%s::date)
-             AND reversal_of_movement_id IS NULL
-             AND NOT EXISTS (SELECT 1 FROM simple_cash_movements rev WHERE rev.business_id=simple_cash_movements.business_id AND rev.reversal_of_movement_id=simple_cash_movements.id)""",
         (account["opening_balance"] if account["opening_balance_configured"] else Decimal("0"),
          business_id,cash_location,account["opening_balance_configured"],account["opening_date"]),
     )
@@ -4143,8 +4141,6 @@ def simple_finance_summary(
                              WHERE m.business_id=financial_transactions.business_id
                                AND m.transaction_id=financial_transactions.id
                                AND m.movement_type='INCOME' AND m.movement_date<=%s::date
-                               AND m.reversal_of_movement_id IS NULL
-                               AND NOT EXISTS (SELECT 1 FROM simple_cash_movements rev WHERE rev.business_id=m.business_id AND rev.reversal_of_movement_id=m.id)
                            ),0) END ELSE 0 END),0) AS receivable,
                          COALESCE(SUM(CASE WHEN transaction_type='EXPENSE' THEN
                            amount-CASE WHEN %s::date IS NULL THEN paid_amount ELSE COALESCE((
@@ -4152,8 +4148,6 @@ def simple_finance_summary(
                              WHERE m.business_id=financial_transactions.business_id
                                AND m.transaction_id=financial_transactions.id
                                AND m.movement_type='EXPENSE' AND m.movement_date<=%s::date
-                               AND m.reversal_of_movement_id IS NULL
-                               AND NOT EXISTS (SELECT 1 FROM simple_cash_movements rev WHERE rev.business_id=m.business_id AND rev.reversal_of_movement_id=m.id)
                            ),(
                              SELECT SUM(lp.interest_amount+lp.grace_interest_amount)
                              FROM simple_loan_payments lp
@@ -4246,8 +4240,6 @@ def simple_finance_summary(
                          AND COALESCE(m.description,'') NOT LIKE 'Traslado a %%'
                          AND (%s::date IS NULL OR m.movement_date<=%s::date)
                          AND (%s::date IS NULL OR date_trunc('month',m.movement_date)::date=%s::date)
-                         AND m.reversal_of_movement_id IS NULL
-                         AND NOT EXISTS (SELECT 1 FROM simple_cash_movements rev WHERE rev.business_id=m.business_id AND rev.reversal_of_movement_id=m.id)
                          AND (%s::text IS NULL OR t.cycle_external_id=%s)""",
                     (identity["business_id"],as_of,as_of,month_start,month_start,cycle_external_id,cycle_external_id),
                 )
@@ -4277,8 +4269,6 @@ def simple_finance_summary(
                          AND m.cash_location=a.account_type
                          AND (a.opening_balance_configured=FALSE OR m.movement_date>=a.opening_date)
                          AND (%s::date IS NULL OR m.movement_date<=%s::date)
-                         AND m.reversal_of_movement_id IS NULL
-                         AND NOT EXISTS (SELECT 1 FROM simple_cash_movements rev WHERE rev.business_id=m.business_id AND rev.reversal_of_movement_id=m.id)
                        WHERE a.business_id=%s AND a.is_active=TRUE
                        GROUP BY a.id,a.account_type,a.opening_balance,a.opening_balance_configured,a.opening_date
                        ORDER BY a.account_type""",
@@ -5373,8 +5363,6 @@ def create_simple_cash_transfer(
                        FROM simple_cash_movements
                        WHERE business_id=%s AND cash_location=%s AND movement_date<=%s::date
                          AND (%s::boolean=FALSE OR movement_date>=%s::date)
-                         AND reversal_of_movement_id IS NULL
-                         AND NOT EXISTS (SELECT 1 FROM simple_cash_movements rev WHERE rev.business_id=simple_cash_movements.business_id AND rev.reversal_of_movement_id=simple_cash_movements.id)""",
                     (source["opening_balance"],identity["business_id"],request.source,request.movement_date,
                      source["opening_balance_configured"],source["opening_date"]),
                 )
