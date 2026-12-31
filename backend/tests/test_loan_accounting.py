@@ -1,0 +1,92 @@
+from datetime import date
+from decimal import Decimal
+
+import pytest
+from fastapi import HTTPException
+
+from app.main import (
+    build_loan_schedule,
+    loan_monthly_rate,
+    validate_simple_loan_reversal_date,
+)
+
+
+def test_loan_schedule_uses_effective_monthly_rate_and_reconciles_principal():
+    loan = {
+        "principal_amount": Decimal("100000.00"),
+        "outstanding_balance": Decimal("100000.00"),
+        "annual_interest_rate": Decimal("26.00000"),
+        "installments_count": 2,
+        "grace_period_months": 0,
+        "grace_interest_pending": Decimal("0.00"),
+        "start_date": date(2026, 10, 14),
+        "maturity_date": date(2026, 12, 14),
+    }
+
+    schedule = build_loan_schedule(loan)
+
+    assert len(schedule) == 2
+    assert schedule[0]["installment_number"] == 1
+    assert schedule[0]["due_date"] == "2026-11-14"
+    assert Decimal(schedule[0]["interest_amount"]) == Decimal("1945.00")
+    assert sum(
+        (Decimal(item["principal_amount"]) for item in schedule),
+        Decimal("0.00"),
+    ) == Decimal("100000.00")
+    assert Decimal(schedule[-1]["closing_balance"]) == Decimal("0.00")
+
+
+def test_remaining_schedule_recalculates_interest_on_outstanding_principal():
+    loan = {
+        "principal_amount": Decimal("100000.00"),
+        "outstanding_balance": Decimal("50000.00"),
+        "annual_interest_rate": Decimal("26.00000"),
+        "installments_count": 2,
+        "grace_period_months": 0,
+        "grace_interest_pending": Decimal("0.00"),
+        "start_date": date(2026, 10, 14),
+        "maturity_date": date(2026, 12, 14),
+    }
+
+    schedule = build_loan_schedule(loan, {1})
+
+    assert len(schedule) == 1
+    assert schedule[0]["installment_number"] == 2
+    assert Decimal(schedule[0]["opening_balance"]) == Decimal("50000.00")
+    assert Decimal(schedule[0]["principal_amount"]) == Decimal("50000.00")
+    assert Decimal(schedule[0]["interest_amount"]) == Decimal("972.00")
+    assert Decimal(schedule[0]["closing_balance"]) == Decimal("0.00")
+
+
+def test_loan_monthly_rate_is_effective_annual_conversion():
+    rate = loan_monthly_rate(Decimal("26"))
+    assert rate > Decimal("0.019")
+    assert rate < Decimal("0.020")
+
+
+def test_reversal_date_cannot_precede_original_payment():
+    with pytest.raises(HTTPException) as exc:
+        validate_simple_loan_reversal_date(
+            date(2026, 11, 13),
+            date(2026, 11, 14),
+            today=date(2026, 12, 31),
+        )
+    assert exc.value.status_code == 422
+
+
+def test_reversal_date_cannot_be_in_the_future():
+    with pytest.raises(HTTPException) as exc:
+        validate_simple_loan_reversal_date(
+            date(2027, 1, 1),
+            date(2026, 11, 14),
+            today=date(2026, 12, 31),
+        )
+    assert exc.value.status_code == 422
+
+
+def test_reversal_date_accepts_today_or_later_than_payment():
+    validate_simple_loan_reversal_date(
+        date(2026, 12, 31),
+        date(2026, 11, 14),
+        today=date(2026, 12, 31),
+    )
