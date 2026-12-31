@@ -1391,6 +1391,25 @@ def _biofloc_costs_complete_with_aquaconta_allocations(
     )
 
 
+def _started_cycle_costs_complete(cycles: list[dict[str, Any]], as_of: date) -> bool:
+    """Require accumulated cost completeness for every cycle started by the reporting cutoff."""
+    for cycle in cycles:
+        lot = cycle.get("lot") or {}
+        raw_sowing_date = lot.get("fecha_siembra")
+        if not raw_sowing_date:
+            return False
+        try:
+            sowing_date = date.fromisoformat(str(raw_sowing_date)[:10])
+        except (TypeError, ValueError):
+            return False
+        if sowing_date > as_of:
+            continue
+        accumulated = cycle.get("accumulated") or {}
+        if accumulated.get("result_complete") is not True:
+            return False
+    return True
+
+
 def _validate_biofloc_inventory_snapshot(
     items: list[dict[str, Any]],
     existing_active_count: int,
@@ -4450,8 +4469,7 @@ def simple_finance_dashboard(
                 if all_periods:
                     cursor.execute(
                         """SELECT
-                             COALESCE(SUM((detail->>'costo_total')::numeric),0)::numeric(18,2) AS total,
-                             COALESCE(BOOL_AND(COALESCE((r.payload->'cost_detail'->'finanzas'->>'costos_completos')::boolean,TRUE)),TRUE) AS complete
+                             COALESCE(SUM((detail->>'costo_total')::numeric),0)::numeric(18,2) AS total
                            FROM integration_source_records r
                            CROSS JOIN LATERAL jsonb_array_elements(COALESCE(r.payload->'cost_detail'->'detalle','[]'::jsonb)) detail
                            WHERE r.business_id=%s AND r.source_system='BIOFLOC_ERP'
@@ -4471,7 +4489,12 @@ def simple_finance_dashboard(
                     )
                     all_biofloc_row = cursor.fetchone()
                     all_biofloc_cost = _statement_money(all_biofloc_row["total"])
-                    all_biofloc_complete = bool(all_biofloc_row["complete"])
+                    # Use the same accumulated per-cycle validation as the cycle report.
+                    # The old SQL read a legacy JSON path and could silently treat a
+                    # missing flag as complete, publishing an unsupported historical result.
+                    all_biofloc_complete = _started_cycle_costs_complete(
+                        current_cycle_data.get("cycles", []), today
+                    )
     except psycopg.Error as exc:
         logger.exception(
             "simple_finance_dashboard database failure business_id=%s month=%s",
