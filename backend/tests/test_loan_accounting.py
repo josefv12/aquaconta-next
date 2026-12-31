@@ -7,6 +7,7 @@ from fastapi import HTTPException
 from app.main import (
     build_loan_schedule,
     loan_monthly_rate,
+    validate_simple_loan_payment_date,
     validate_simple_loan_reversal_date,
 )
 
@@ -63,6 +64,20 @@ def test_loan_monthly_rate_is_effective_annual_conversion():
     rate = loan_monthly_rate(Decimal("26"))
     assert rate > Decimal("0.019")
     assert rate < Decimal("0.020")
+
+
+def test_loan_payment_date_cannot_be_in_the_future():
+    with pytest.raises(HTTPException) as exc:
+        validate_simple_loan_payment_date(
+            date(2027, 1, 1),
+            today=date(2026, 12, 31),
+        )
+    assert exc.value.status_code == 422
+
+
+def test_loan_payment_date_accepts_today_and_past_dates():
+    validate_simple_loan_payment_date(date(2026, 12, 31), today=date(2026, 12, 31))
+    validate_simple_loan_payment_date(date(2026, 11, 14), today=date(2026, 12, 31))
 
 
 def test_reversal_date_cannot_precede_original_payment():
