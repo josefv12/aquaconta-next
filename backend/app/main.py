@@ -4311,6 +4311,19 @@ def _statement_money(value: Any) -> Decimal:
     return Decimal(str(value or "0")).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
 
 
+def _calculate_known_working_capital(
+    current_assets: Decimal,
+    accounts_payable: Decimal,
+    current_loan_principal_due: Decimal,
+) -> Decimal:
+    """Current assets less trade payables and loan principal due within twelve months."""
+    return (
+        _statement_money(current_assets)
+        - _statement_money(accounts_payable)
+        - _statement_money(current_loan_principal_due)
+    ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
 def _calculate_inventory_valuation(
     stock_rows: list[dict[str,Any]],
     movement_type_rows: list[dict[str,Any]],
@@ -4563,13 +4576,13 @@ def simple_finance_dashboard(
         current_cash + receivable + (inventory_value or Decimal("0.00"))
     ).quantize(Decimal("0.01"))
     total_debt = (payable + outstanding_loans).quantize(Decimal("0.01"))
-    # Match the known-working-capital definition used by financial statements:
-    # identified current assets less accounts payable. Loan capital due within
-    # twelve months is exposed separately because the reports do not yet classify
-    # every loan component into current/non-current liabilities.
-    current_liabilities = payable
+    # Keep the dashboard aligned with the statements: include loan principal
+    # contractually due within the next twelve months in current liabilities.
+    current_liabilities = (payable + current_loan_principal).quantize(Decimal("0.01"))
     working_capital = (
-        (known_current_assets - current_liabilities).quantize(Decimal("0.01"))
+        _calculate_known_working_capital(
+            known_current_assets, payable, current_loan_principal
+        )
         if inventory_value is not None else None
     )
 
@@ -5049,7 +5062,9 @@ def simple_financial_statements(
     ).quantize(Decimal("0.01")) if registered_equity is not None else None
     products_with_stock=int(inventory_valuation["products_with_stock"])
     current_liabilities=(payable+current_loan_principal_due).quantize(Decimal("0.01"))
-    working_capital=(known_current_assets-current_liabilities).quantize(Decimal("0.01"))
+    working_capital=_calculate_known_working_capital(
+        known_current_assets,payable,current_loan_principal_due
+    )
     current_ratio=(known_current_assets/current_liabilities).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP) if current_liabilities>0 else None
 
     cash_collections=_statement_money(current_summary.get("cash_collections"))
