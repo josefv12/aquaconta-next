@@ -329,9 +329,7 @@ function BioflocCyclesPage({token,activeOnly=false}:{token:string;activeOnly?:bo
   const [runs,setRuns]=useState<BioflocSyncRun[]>([]);
   const [entities,setEntities]=useState<{source_entity:string;records:number;last_synced_at:string}[]>([]);
   const [inventory,setInventory]=useState<{source_id:string;codigo:string;nombre:string;unidad:string;unidad_comercial:string;stock_actual:string|number;stock_minimo:string|number;financial_inventory_value:string|null;financial_unit_value:string|null;synced_at:string}[]>([]);
-  const [inventoryValuation,setInventoryValuation]=useState<{complete:boolean;value:string|null;movement_count:number}>({complete:false,value:null,movement_count:0});
   const [unassignedCosts,setUnassignedCosts]=useState<{id:number;transaction_date:string;description:string;amount:string;category_name:string;status:string;third_party_name:string|null}[]>([]);
-  const [inventorySyncAt,setInventorySyncAt]=useState<string|null>(null);
   const [selectedCode,setSelectedCode]=useState("");
   const [cycleTab,setCycleTab]=useState<"resumen"|"produccion"|"costos"|"finanzas"|"conciliacion">("resumen");
   const [costCategoryFilter,setCostCategoryFilter]=useState("TODOS");
@@ -377,7 +375,7 @@ function BioflocCyclesPage({token,activeOnly=false}:{token:string;activeOnly?:bo
       ]);
       if(!cycleRes.ok||!financeRes.ok||(statusRes&&!statusRes.ok)||(inventoryRes&&!inventoryRes.ok))throw new Error("No fue posible consultar la información de los ciclos.");
       const [cycleData,statusData,financeData,inventoryData]=await Promise.all([cycleRes.json(),statusRes?statusRes.json():Promise.resolve(null),financeRes.json(),inventoryRes?inventoryRes.json():Promise.resolve(null)]);
-      if(!activeOnly){setInventory(inventoryData?.items??[]);setInventoryValuation({complete:inventoryData?.valuation_complete===true,value:inventoryData?.inventory_value??null,movement_count:Number(inventoryData?.movement_count??0)});setInventorySyncAt(inventoryData?.last_successful_sync??null);setRuns(statusData?.runs??[]);setEntities(statusData?.entities??[]);}
+      if(!activeOnly){setInventory(inventoryData?.items??[]);setRuns(statusData?.runs??[]);setEntities(statusData?.entities??[]);}
       const financeMap:Record<string,CycleFinancialView>={};
       for(const item of financeData.cycles as CycleFinancialView[])financeMap[item.cycle_external_id]=item;
       const nextCycles=(cycleData.cycles as BioflocCycle[]).map(item=>({...item,finance:financeMap[item.lot.codigo]}));
