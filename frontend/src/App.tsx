@@ -306,7 +306,7 @@ function InventoryPage({token}:{token:string}){
   useEffect(()=>{void load();},[token]);
   const totalProducts=items.length;
   const lowStock=items.filter(item=>Number(item.stock_actual)<Number(item.stock_minimo)).length;
-  const totalUnits=items.reduce((sum,item)=>sum+Number(item.stock_actual??0),0);
+  const productsWithStock=items.filter(item=>Number(item.stock_actual)>0).length;
   return <section className="vouchers-page">
     <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> INVENTARIO · CONSULTA OPERATIVA</div><h1>Inventario</h1><p className="subtitle">Existencias físicas y valorización de los productos sincronizados desde Biofloc ERP.</p></div><button className="primary-action" onClick={()=>void load()} disabled={loading}>{loading?"Consultando…":"↻ Actualizar vista"}</button></div>
     {error&&<div className="inline-error">{error}</div>}
@@ -314,7 +314,7 @@ function InventoryPage({token}:{token:string}){
       <p className="template-footnote">Última sincronización correcta: {syncedAt?new Date(syncedAt).toLocaleString("es-CO"):"Sin sincronización registrada"}. «Actualizar vista» vuelve a consultar el último espejo guardado; no ejecuta movimientos ni modifica existencias.</p>
       <div className="cycle-overview-grid">
         <article className="cycle-kpi"><span>Productos recibidos</span><strong>{loading?"—":totalProducts}</strong><small>Referencias del inventario de Biofloc</small></article>
-        <article className="cycle-kpi"><span>Existencia total informada</span><strong>{loading?"—":totalUnits.toLocaleString("es-CO",{maximumFractionDigits:3})}</strong><small>Suma de cantidades; respeta la unidad de cada producto</small></article>
+        <article className="cycle-kpi"><span>Productos con existencias</span><strong>{loading?"—":productsWithStock}</strong><small>Referencias con stock actual mayor que cero</small></article>
         <article className="cycle-kpi"><span>Productos bajo mínimo</span><strong>{loading?"—":lowStock}</strong><small>Comparación con el stock mínimo informado</small></article>
         <article className="cycle-kpi"><span>Valor financiero restante</span><strong>{loading?"—":valuation.complete&&valuation.value!==null?money(valuation.value):"Pendiente"}</strong><small>{valuation.complete?"Valor conciliado con movimientos":"Pendiente de conciliar existencias y movimientos"} · {valuation.movement_count} movimientos</small></article>
       </div>
