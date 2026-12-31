@@ -4475,7 +4475,9 @@ def simple_finance_dashboard(
                 cursor.execute(
                     """SELECT l.id,l.principal_amount,l.annual_interest_rate,l.start_date,l.maturity_date,
                               l.installments_count,l.grace_period_months,l.grace_interest_pending,
-                              l.outstanding_balance,l.status,
+                              GREATEST(l.principal_amount-COALESCE(SUM(p.principal_amount),0),0)::numeric(18,2)
+                                AS outstanding_balance,
+                              l.status,
                               COALESCE(ARRAY_AGG(DISTINCT p.installment_number)
                                 FILTER (WHERE p.installment_number IS NOT NULL),ARRAY[]::integer[]) AS paid_installments
                        FROM simple_loans l
@@ -4549,27 +4551,17 @@ def simple_finance_dashboard(
         _statement_money(inventory["value"]) if inventory["complete"] else None
     )
 
-    outstanding_loans = Decimal("0.00")
-    current_loan_principal = Decimal("0.00")
-    next_twelve_months = add_calendar_months(today, 12)
-    for loan in loan_rows:
-        if str(loan.get("status") or "").upper() != "ACTIVE":
-            continue
-        outstanding_loans += _statement_money(loan.get("outstanding_balance"))
-        schedule = build_loan_schedule(
-            loan, {int(number) for number in (loan.get("paid_installments") or [])}
-        )
-        current_loan_principal += sum(
-            (
-                _statement_money(item["principal_amount"])
-                for item in schedule
-                if date.fromisoformat(item["due_date"]) <= next_twelve_months
-            ),
-            Decimal("0.00"),
-        )
-    outstanding_loans = outstanding_loans.quantize(Decimal("0.01"))
+    outstanding_loans = sum(
+        (
+            _statement_money(loan.get("outstanding_balance"))
+            for loan in loan_rows
+            if str(loan.get("status") or "").upper() == "ACTIVE"
+        ),
+        Decimal("0.00"),
+    ).quantize(Decimal("0.01"))
     current_loan_principal = min(
-        current_loan_principal, outstanding_loans
+        _loan_principal_due_within_twelve_months(loan_rows, today),
+        outstanding_loans,
     ).quantize(Decimal("0.01"))
 
     known_current_assets = (
@@ -4873,20 +4865,9 @@ def simple_financial_statements(
                     (period_end,period_end,identity["business_id"],period_end),
                 )
                 current_loan_rows=cursor.fetchall()
-                current_loan_principal_due=Decimal("0.00")
-                next_twelve_months=add_calendar_months(period_end,12)
-                for loan in current_loan_rows:
-                    if str(loan.get("status") or "").upper()!="ACTIVE":
-                        continue
-                    schedule=build_loan_schedule(
-                        loan,{int(number) for number in (loan.get("paid_installments") or [])}
-                    )
-                    current_loan_principal_due+=sum(
-                        (_statement_money(item["principal_amount"])
-                         for item in schedule
-                         if date.fromisoformat(item["due_date"])<=next_twelve_months),
-                        Decimal("0.00"),
-                    )
+                current_loan_principal_due=_loan_principal_due_within_twelve_months(
+                    current_loan_rows,period_end
+                )
                 current_loan_principal_due=min(
                     current_loan_principal_due,_statement_money(loan_row["outstanding_debt"])
                 ).quantize(Decimal("0.01"))
@@ -5696,6 +5677,30 @@ def build_loan_schedule(
         })
         principal_balance = closing
     return scheduled
+
+
+def _loan_principal_due_within_twelve_months(
+    loan_rows: list[dict[str, Any]],
+    as_of: date,
+) -> Decimal:
+    """Sum scheduled principal due within twelve months using each row's as-of balance."""
+    cutoff = add_calendar_months(as_of, 12)
+    due_total = Decimal("0.00")
+    for loan in loan_rows:
+        if _statement_money(loan.get("outstanding_balance")) <= 0:
+            continue
+        schedule = build_loan_schedule(
+            loan, {int(number) for number in (loan.get("paid_installments") or [])}
+        )
+        due_total += sum(
+            (
+                _statement_money(item["principal_amount"])
+                for item in schedule
+                if date.fromisoformat(item["due_date"]) <= cutoff
+            ),
+            Decimal("0.00"),
+        )
+    return due_total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
 def sync_simple_loan_interest_accruals(
