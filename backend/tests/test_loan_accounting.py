@@ -5,6 +5,7 @@ import pytest
 from fastapi import HTTPException
 
 from app.main import (
+    _calculate_known_working_capital,
     build_loan_schedule,
     loan_monthly_rate,
     validate_simple_loan_payment_date,
@@ -76,6 +77,26 @@ def test_remaining_schedule_recalculates_interest_on_outstanding_principal():
     assert Decimal(schedule[0]["principal_amount"]) == Decimal("50000.00")
     assert Decimal(schedule[0]["interest_amount"]) == Decimal("972.30")
     assert Decimal(schedule[0]["closing_balance"]) == Decimal("0.00")
+
+
+def test_working_capital_includes_loan_principal_due_within_twelve_months():
+    working_capital = _calculate_known_working_capital(
+        Decimal("2739812.50"),
+        Decimal("0.00"),
+        Decimal("50000.00"),
+    )
+
+    assert working_capital == Decimal("2689812.50")
+
+
+def test_working_capital_subtracts_accounts_payable_and_current_loan_principal():
+    working_capital = _calculate_known_working_capital(
+        Decimal("1000000.00"),
+        Decimal("120000.00"),
+        Decimal("80000.00"),
+    )
+
+    assert working_capital == Decimal("800000.00")
 
 
 def test_loan_monthly_rate_is_effective_annual_conversion():
