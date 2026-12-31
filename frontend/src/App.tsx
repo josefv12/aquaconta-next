@@ -1132,7 +1132,17 @@ function SimpleReportsPage({token}:{token:string}){
           <tr><td>Acumulado</td><td>{cop(cycle.accumulated?.income)}</td><td>{cop(cycle.accumulated?.production_cost)}</td><td>{cop(cycle.accumulated?.operating_expenses)}</td><td>{cop(cycle.accumulated?.allocated_shared_expenses)}</td><td>{cycle.accumulated?.result_complete===false?"Pendiente":cop(cycle.accumulated?.result_after_shared_allocations)}</td></tr>
           <tr><td>Mensual</td><td>{cop(cycle.monthly?.income)}</td><td>{cop(cycle.monthly?.production_cost)}</td><td>{cop(cycle.monthly?.operating_expenses)}</td><td>{cop(cycle.monthly?.allocated_shared_expenses)}</td><td>{cycle.monthly?.result_complete===false?"Pendiente":cop(cycle.monthly?.result_after_shared_allocations)}</td></tr>
         </tbody></table></div>
-        <p className="template-footnote">Costo directo consumido de Biofloc: {cop(cycle.biofloc_direct_cost)}. Se incorpora al costo del ciclo únicamente cuando el detalle de consumo concilia con el total y no hay costos productivos manuales pendientes de revisar.</p>
+        <div className="report-section-heading statement-section-heading"><div><h3>Conciliación financiera del ciclo</h3><p className="statement-section-hint">Diferencia entre lo reconocido en el informe y lo que efectivamente se ha pagado o cobrado.</p></div></div>
+        <div className="voucher-table-wrap"><table className="template-table voucher-table statement-table"><thead><tr><th>Concepto</th><th>Reconocido</th><th>Pagado / cobrado</th><th>Pendiente</th></tr></thead><tbody>
+          <tr><td>Gastos del ciclo</td><td>{cop(cycle.financial_reconciliation?.expenses?.recognized)}</td><td>{cop(cycle.financial_reconciliation?.expenses?.paid)}</td><td>{cop(cycle.financial_reconciliation?.expenses?.pending)}</td></tr>
+          <tr><td>Ingresos del ciclo</td><td>{cop(cycle.financial_reconciliation?.income?.recognized)}</td><td>{cop(cycle.financial_reconciliation?.income?.collected)}</td><td>{cop(cycle.financial_reconciliation?.income?.receivable)}</td></tr>
+        </tbody></table></div>
+        <div className="report-metric-grid">
+          <article><span>Costo directo informado por Biofloc</span><strong>{cop(cycle.biofloc_direct_cost)}</strong><p>Consumo directo acumulado reportado por el sistema productivo.</p></article>
+          <article><span>Costo Biofloc incorporado al periodo</span><strong>{cop(cycle.biofloc_cost_to_period)}</strong><p>Valor incorporado al resultado acumulado cuando la conciliación está completa.</p></article>
+          <article><span>Costos productivos sin asignar</span><strong>{cop(cycle.unassigned_production_cost)}</strong><p>Costos registrados que todavía no están vinculados correctamente a un ciclo.</p></article>
+        </div>
+        <p className="template-footnote">Los gastos e ingresos de la conciliación corresponden a movimientos financieros de AquaConta vinculados directamente al ciclo. Los costos directos de Biofloc y los gastos compartidos se muestran por separado para evitar duplicarlos. El resultado permanece pendiente si falta validar o conciliar el costo productivo.</p>
       </section>)}
       <p className="template-footnote">El acumulado incluye registros desde el inicio del ciclo hasta el corte consultado. El mensual contiene únicamente los movimientos del mes de corte. Los ciclos finalizados permanecen disponibles para consulta histórica.</p>
     </>}
