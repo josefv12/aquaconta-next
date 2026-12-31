@@ -5593,6 +5593,16 @@ def loan_monthly_rate(annual_rate: Decimal) -> Decimal:
     return (Decimal("1") + annual_rate / Decimal("100")) ** (Decimal("1") / Decimal("12")) - Decimal("1")
 
 
+def validate_simple_loan_payment_date(
+    payment_date: date,
+    today: date | None = None,
+) -> None:
+    """A loan payment cannot be recorded before the cash actually leaves."""
+    effective_today = today or datetime.now(ZoneInfo("America/Bogota")).date()
+    if payment_date > effective_today:
+        raise HTTPException(status_code=422, detail="La fecha del pago no puede ser futura")
+
+
 def validate_simple_loan_reversal_date(
     reversal_date: date,
     payment_date: date,
@@ -6094,6 +6104,7 @@ def get_simple_loan_detail(loan_id: UUID,identity: dict[str,str] = Depends(curre
 @app.post("/api/v1/finance/loans/{loan_id}/payments",tags=["simple-finance"],status_code=201)
 def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict[str,str] = Depends(current_identity)) -> dict[str,Any]:
     require_write_role(identity)
+    validate_simple_loan_payment_date(request.payment_date)
     principal_amount=quantized_money(request.principal_amount)
     interest_amount=quantized_money(request.interest_amount)
     grace_interest_amount=quantized_money(request.grace_interest_amount)
