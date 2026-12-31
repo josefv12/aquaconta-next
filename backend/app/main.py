@@ -4285,7 +4285,7 @@ def _calculate_inventory_valuation(
     movement_rows: list[dict[str,Any]],
     as_of: date,
 ) -> dict[str,Any]:
-    """Value inventory from Biofloc's immutable weighted-average inventory movements."""
+    """Reconcile Biofloc stock quantities and value remaining stock at weighted-average cost."""
     stock_by_product={
         str(row.get("producto_id")):Decimal(str(row.get("stock_actual") or "0"))
         for row in stock_rows if row.get("producto_id") is not None
@@ -4318,13 +4318,22 @@ def _calculate_inventory_valuation(
     if not stock_rows:
         complete=False
     current_quantity:dict[str,Decimal]={}
-    value_to_date:dict[str,Decimal]={}
-    for timestamp,_movement_id,product_id,quantity,affects_stock,cost_total in ordered:
-        current_quantity[product_id]=current_quantity.get(product_id,Decimal("0"))+quantity*affects_stock
-        if current_quantity[product_id]<0:
-            complete=False
-        if timestamp.date()<=as_of:
-            value_to_date[product_id]=value_to_date.get(product_id,Decimal("0"))+cost_total*affects_stock
+    inventory_value_by_product:dict[str,Decimal]={}
+    for _timestamp,_movement_id,product_id,quantity,affects_stock,cost_total in ordered:
+        previous_quantity=current_quantity.get(product_id,Decimal("0"))
+        previous_value=inventory_value_by_product.get(product_id,Decimal("0.00"))
+        if affects_stock==1:
+            current_quantity[product_id]=previous_quantity+quantity
+            inventory_value_by_product[product_id]=previous_value+cost_total
+        else:
+            if previous_quantity<=0 or quantity>previous_quantity:
+                complete=False
+                current_quantity[product_id]=previous_quantity-quantity
+                continue
+            average_unit_cost=previous_value/previous_quantity
+            salida_value=(average_unit_cost*quantity).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
+            current_quantity[product_id]=previous_quantity-quantity
+            inventory_value_by_product[product_id]=max(Decimal("0.00"),previous_value-salida_value)
 
     for product_id,stock in stock_by_product.items():
         calculated=current_quantity.get(product_id,Decimal("0"))
@@ -4335,12 +4344,17 @@ def _calculate_inventory_valuation(
             complete=False
 
     products_with_stock=sum(1 for quantity in stock_by_product.values() if quantity>0)
-    inventory_value=sum(value_to_date.values(),Decimal("0.00")).quantize(Decimal("0.01"))
+    for product_id,quantity in stock_by_product.items():
+        if quantity>0 and product_id not in inventory_value_by_product:
+            complete=False
+        if quantity==0 and abs(inventory_value_by_product.get(product_id,Decimal("0")))>Decimal("0.01"):
+            complete=False
+    inventory_value=sum(inventory_value_by_product.values(),Decimal("0.00")).quantize(Decimal("0.01"))
     if inventory_value<0:
         complete=False
     product_values={
         product_id:str(value.quantize(Decimal("0.01")))
-        for product_id,value in value_to_date.items()
+        for product_id,value in inventory_value_by_product.items()
     }
     return {
         "complete":complete,
@@ -4350,7 +4364,6 @@ def _calculate_inventory_valuation(
         "products_without_valuation":products_with_stock if not complete else 0,
         "movement_count":len(movement_rows),
     }
-
 
 
 @app.get("/api/v1/finance/dashboard", tags=["reports"])
