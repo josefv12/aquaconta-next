@@ -270,6 +270,7 @@ type CycleFinancialView = {
   accumulated:{income:string;production_cost:string;operating_expenses:string;operating_result:string;allocated_shared_expenses:string;result_after_shared_allocations:string;result_complete?:boolean;result_unavailable_reason?:string|null;unassigned_production_cost?:string};
   monthly:{income:string;production_cost:string;operating_expenses:string;operating_result:string;allocated_shared_expenses:string;result_after_shared_allocations:string;result_complete?:boolean;result_unavailable_reason?:string|null;unassigned_production_cost?:string};
   financial_reconciliation?:{expenses:{recognized:string;paid:string;pending:string};income:{recognized:string;collected:string;receivable:string};scope:string};
+  shared_expense_details?:{period_month:string|null;category:string;description:string;amount:string}[];
 };
 type BioflocCycle = {
   source_id:string;
@@ -1137,6 +1138,8 @@ function SimpleReportsPage({token}:{token:string}){
           <tr><td>Gastos del ciclo</td><td>{cop(cycle.financial_reconciliation?.expenses?.recognized)}</td><td>{cop(cycle.financial_reconciliation?.expenses?.paid)}</td><td>{cop(cycle.financial_reconciliation?.expenses?.pending)}</td></tr>
           <tr><td>Ingresos del ciclo</td><td>{cop(cycle.financial_reconciliation?.income?.recognized)}</td><td>{cop(cycle.financial_reconciliation?.income?.collected)}</td><td>{cop(cycle.financial_reconciliation?.income?.receivable)}</td></tr>
         </tbody></table></div>
+        <div className="report-section-heading statement-section-heading"><div><h3>Detalle de gastos compartidos asignados</h3><p className="statement-section-hint">Cada gasto se muestra por su importe distribuido a este ciclo.</p></div></div>
+        {(cycle.shared_expense_details??[]).length===0?<p className="template-footnote">No hay gastos compartidos asignados a este ciclo en el periodo.</p>:<div className="voucher-table-wrap"><table className="template-table voucher-table statement-table"><thead><tr><th>Mes</th><th>Categoría</th><th>Concepto</th><th>Valor asignado</th></tr></thead><tbody>{cycle.shared_expense_details?.map((item:any,index:number)=><tr key={item.period_month+"-"+item.category+"-"+item.description+"-"+index}><td>{item.period_month?new Date(item.period_month+"T12:00:00").toLocaleDateString("es-CO",{month:"long",year:"numeric"}):"—"}</td><td>{item.category}</td><td>{item.description}</td><td>{cop(item.amount)}</td></tr>)}</tbody></table></div>}
         <div className="report-metric-grid">
           <article><span>Costo directo informado por Biofloc</span><strong>{cop(cycle.biofloc_direct_cost)}</strong><p>Consumo directo acumulado reportado por el sistema productivo.</p></article>
           <article><span>Costo Biofloc incorporado al periodo</span><strong>{cop(cycle.biofloc_cost_to_period)}</strong><p>Valor incorporado al resultado acumulado cuando la conciliación está completa.</p></article>
