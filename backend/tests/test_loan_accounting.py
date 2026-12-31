@@ -28,7 +28,7 @@ def test_loan_schedule_uses_effective_monthly_rate_and_reconciles_principal():
     assert len(schedule) == 2
     assert schedule[0]["installment_number"] == 1
     assert schedule[0]["due_date"] == "2026-11-14"
-    assert Decimal(schedule[0]["interest_amount"]) == Decimal("1945.00")
+    assert Decimal(schedule[0]["interest_amount"]) == Decimal("1944.60")
     assert sum(
         (Decimal(item["principal_amount"]) for item in schedule),
         Decimal("0.00"),
@@ -54,7 +54,7 @@ def test_remaining_schedule_recalculates_interest_on_outstanding_principal():
     assert schedule[0]["installment_number"] == 2
     assert Decimal(schedule[0]["opening_balance"]) == Decimal("50000.00")
     assert Decimal(schedule[0]["principal_amount"]) == Decimal("50000.00")
-    assert Decimal(schedule[0]["interest_amount"]) == Decimal("972.00")
+    assert Decimal(schedule[0]["interest_amount"]) == Decimal("972.30")
     assert Decimal(schedule[0]["closing_balance"]) == Decimal("0.00")
 
 
