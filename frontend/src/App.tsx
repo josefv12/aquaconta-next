@@ -13,6 +13,7 @@ import {
   Landmark,
   Menu,
   Info,
+  Package,
   LoaderCircle,
   RotateCcw,
   Wallet,
@@ -71,7 +72,7 @@ function todayInBogota(): string {
 const navigation = [
   {
     label: "GENERAL",
-    items: [{ name: "Resumen", icon: LayoutDashboard }, { name: "Ciclos activos", icon: Fish }, { name: "Ciclos productivos", icon: Fish }, { name: "Ventas", icon: Fish }],
+    items: [{ name: "Resumen", icon: LayoutDashboard }, { name: "Ciclos activos", icon: Fish }, { name: "Ciclos productivos", icon: Fish }, { name: "Inventario", icon: Package }, { name: "Ventas", icon: Fish }],
   },
   {
     label: "FINANZAS",
@@ -281,6 +282,48 @@ type BioflocCycle = {
 };
 type BioflocSyncRun = {id:string;started_at:string;finished_at:string|null;status:string;records_read:number;records_written:number;error_summary:string|null};
 
+
+function InventoryPage({token}:{token:string}){
+  type InventoryItem={source_id:string;codigo:string;nombre:string;unidad:string;unidad_comercial:string;stock_actual:string|number;stock_minimo:string|number;financial_inventory_value:string|null;financial_unit_value:string|null;synced_at:string};
+  const [items,setItems]=useState<InventoryItem[]>([]);
+  const [valuation,setValuation]=useState<{complete:boolean;value:string|null;movement_count:number}>({complete:false,value:null,movement_count:0});
+  const [syncedAt,setSyncedAt]=useState<string|null>(null);
+  const [loading,setLoading]=useState(true);
+  const [error,setError]=useState("");
+  const money=(value:string|number|null|undefined)=>value==null?"Pendiente":new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value));
+  async function load(){
+    setLoading(true);setError("");
+    try{
+      const response=await fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/inventory",{headers:{Authorization:"Bearer "+token}});
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.detail??"No fue posible consultar el inventario sincronizado.");
+      setItems(data.items??[]);
+      setValuation({complete:data.valuation_complete===true,value:data.inventory_value??null,movement_count:Number(data.movement_count??0)});
+      setSyncedAt(data.last_successful_sync??null);
+    }catch(reason){setError(reason instanceof Error?reason.message:"Error de conexión al consultar inventario.");}
+    finally{setLoading(false);}
+  }
+  useEffect(()=>{void load();},[token]);
+  const totalProducts=items.length;
+  const lowStock=items.filter(item=>Number(item.stock_actual)<Number(item.stock_minimo)).length;
+  const totalUnits=items.reduce((sum,item)=>sum+Number(item.stock_actual??0),0);
+  return <section className="vouchers-page">
+    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> INVENTARIO · CONSULTA OPERATIVA</div><h1>Inventario</h1><p className="subtitle">Existencias físicas y valorización de los productos sincronizados desde Biofloc ERP.</p></div><button className="primary-action" onClick={()=>void load()} disabled={loading}>{loading?"Consultando…":"↻ Actualizar vista"}</button></div>
+    {error&&<div className="inline-error">{error}</div>}
+    <section className="panel sync-status-panel"><div className="panel-heading"><div><h2>Inventario de Biofloc · solo lectura</h2><p>AquaConta consulta el inventario; Biofloc conserva su administración y registra compras, entradas, consumos y salidas.</p></div><span className="period-label">{totalProducts} PRODUCTOS</span></div>
+      <p className="template-footnote">Última sincronización correcta: {syncedAt?new Date(syncedAt).toLocaleString("es-CO"):"Sin sincronización registrada"}. «Actualizar vista» vuelve a consultar el último espejo guardado; no ejecuta movimientos ni modifica existencias.</p>
+      <div className="cycle-overview-grid">
+        <article className="cycle-kpi"><span>Productos recibidos</span><strong>{loading?"—":totalProducts}</strong><small>Referencias del inventario de Biofloc</small></article>
+        <article className="cycle-kpi"><span>Existencia total informada</span><strong>{loading?"—":totalUnits.toLocaleString("es-CO",{maximumFractionDigits:3})}</strong><small>Suma de cantidades; respeta la unidad de cada producto</small></article>
+        <article className="cycle-kpi"><span>Productos bajo mínimo</span><strong>{loading?"—":lowStock}</strong><small>Comparación con el stock mínimo informado</small></article>
+        <article className="cycle-kpi"><span>Valor financiero restante</span><strong>{loading?"—":valuation.complete&&valuation.value!==null?money(valuation.value):"Pendiente"}</strong><small>{valuation.complete?"Valor conciliado con movimientos":"Pendiente de conciliar existencias y movimientos"} · {valuation.movement_count} movimientos</small></article>
+      </div>
+      {loading?<div className="table-empty">Consultando existencias…</div>:items.length===0?<div className="table-empty">No hay existencias sincronizadas desde Biofloc.</div>:<div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Código</th><th>Producto</th><th>Unidad</th><th>Existencia</th><th>Costo unitario promedio</th><th>Valor restante</th><th>Stock mínimo</th><th>Estado</th></tr></thead><tbody>{items.map(item=><tr key={item.source_id}><td className="account-code">{item.codigo||"—"}</td><td>{item.nombre||"—"}</td><td>{item.unidad_comercial||item.unidad||"—"}</td><td>{Number(item.stock_actual).toLocaleString("es-CO",{maximumFractionDigits:3})}</td><td>{money(item.financial_unit_value)}</td><td>{money(item.financial_inventory_value)}</td><td>{Number(item.stock_minimo).toLocaleString("es-CO",{maximumFractionDigits:3})}</td><td>{Number(item.stock_actual)<Number(item.stock_minimo)?<span className="nature-tag">Bajo mínimo</span>:<span className="posted-tag">Disponible</span>}</td></tr>)}</tbody></table></div>}
+    </section>
+    <p className="template-footnote">Este módulo es de consulta y control. No permite crear productos, editar existencias ni registrar entradas o salidas, para evitar que AquaConta duplique la administración del inventario físico de Biofloc.</p>
+  </section>;
+}
+
 function BioflocCyclesPage({token,activeOnly=false}:{token:string;activeOnly?:boolean}){
   const [cycles,setCycles]=useState<BioflocCycle[]>([]);
   const [runs,setRuns]=useState<BioflocSyncRun[]>([]);
@@ -372,11 +415,6 @@ function BioflocCyclesPage({token,activeOnly=false}:{token:string;activeOnly?:bo
       <div className="sync-summary"><div><span>Última ejecución</span><strong>{latest?.finished_at?new Date(latest.finished_at).toLocaleString("es-CO"):"—"}</strong></div><div><span>Registros leídos</span><strong>{latest?.records_read??"—"}</strong></div><div><span>Registros actualizados</span><strong>{latest?.records_written??"—"}</strong></div></div>
       {latest?.error_summary&&<p className="template-footnote">{latest.error_summary}</p>}
       <div className="sync-entities">{entities.map(entity=><span key={entity.source_entity}>{entityNames[entity.source_entity]??entity.source_entity}<strong>{entity.records}</strong></span>)}</div>
-    </section>}
-    {!activeOnly&&<section className="panel vouchers-list-panel"><div className="panel-heading"><div><h2>Inventario de Biofloc · solo lectura</h2><p>Existencias físicas informadas por Biofloc. No se pueden editar desde AquaConta.</p></div><span className="period-label">{inventory.length} PRODUCTOS</span></div>
-      <p className="template-footnote">Última sincronización correcta: {inventorySyncAt?new Date(inventorySyncAt).toLocaleString("es-CO"):"Sin sincronización registrada"}. Si el dato está desactualizado, sincroniza los ciclos y costos para actualizar el espejo.</p>
-      <div className="cycle-overview-grid"><article className="cycle-kpi"><span>Valor financiero del inventario restante</span><strong>{inventoryValuation.complete&&inventoryValuation.value!==null?money(inventoryValuation.value):"Pendiente"}</strong><small>{inventoryValuation.complete?"Movimientos valorizados y cantidades conciliadas": "No se publica valor hasta conciliar cantidades y movimientos"} ({inventoryValuation.movement_count} movimientos)</small></article></div>
-      {inventory.length===0?<div className="table-empty">No hay existencias sincronizadas desde Biofloc.</div>:<div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Código</th><th>Producto</th><th>Unidad</th><th>Existencia</th><th>Costo unitario promedio</th><th>Valor restante</th><th>Stock mínimo</th><th>Estado</th></tr></thead><tbody>{inventory.map(item=><tr key={item.source_id}><td className="account-code">{item.codigo||"—"}</td><td>{item.nombre||"—"}</td><td>{item.unidad_comercial||item.unidad||"—"}</td><td>{Number(item.stock_actual).toLocaleString("es-CO",{maximumFractionDigits:3})}</td><td>{item.financial_unit_value!==null?money(item.financial_unit_value):"Pendiente"}</td><td>{item.financial_inventory_value!==null?money(item.financial_inventory_value):"Pendiente"}</td><td>{Number(item.stock_minimo).toLocaleString("es-CO",{maximumFractionDigits:3})}</td><td>{Number(item.stock_actual)<Number(item.stock_minimo)?<span className="nature-tag">Bajo mínimo</span>:<span className="posted-tag">Disponible</span>}</td></tr>)}</tbody></table></div>}
     </section>}
     <section className={activeOnly?"active-cycles-section":"panel vouchers-list-panel"}><div className="panel-heading"><div><h2>{activeOnly?"Ciclos en producción":"Ciclos recibidos"}</h2><p>{activeOnly?"Cada tarjeta representa un ciclo activo. Haz clic para abrir su información completa.":"Ciclos, costos consumidos, cantidad de registros y estado de integridad recibidos desde Biofloc. Los costos incompletos se identifican sin convertirlos en rentabilidad definitiva."}</p></div><span className="period-label">{visibleCycles.length} {activeOnly?"ACTIVOS":"CICLOS"}</span></div>
       {loading?<div className="table-empty">Consultando ciclos…</div> :visibleCycles.length===0?<div className="table-empty active-cycle-empty"><Fish size={28}/><strong>{activeOnly?"No hay ciclos en producción":"Aún no hay ciclos sincronizados"}</strong><p>{activeOnly?"Cuando exista un lote activo, su tarjeta aparecerá aquí con la información disponible.":"Ejecuta la sincronización para traer los lotes y sus costos."}</p></div>:activeOnly?<div className="active-cycle-grid">{visibleCycles.map(item=><button type="button" className={"active-cycle-card "+(selectedCode===item.lot.codigo?"selected":"")} key={item.source_id} onClick={()=>{setSelectedCode(item.lot.codigo);setCycleTab("resumen");}}><div className="active-cycle-card-top"><span className="active-cycle-icon"><Fish size={20}/></span><span className="posted-tag">{cycleStatusName(item)}</span></div><div className="active-cycle-card-title"><strong>{item.lot.codigo}</strong><span>Estanque {item.lot.estanque_id}</span></div><div className="active-cycle-card-species">{item.lot.especie?.nombre_comun??"Especie no informada"}</div><div className="active-cycle-card-stats"><div><span>Peces sembrados</span><strong>{Number(item.lot.cantidad_sembrada??0).toLocaleString("es-CO")}</strong></div><div><span>Costo directo</span><strong>{money(item.costs?.cost_detail?.costo_directo_lote??item.finance?.biofloc_direct_cost)}</strong></div></div><div className="active-cycle-card-bottom"><span>Siembra: {item.lot.fecha_siembra?new Date(item.lot.fecha_siembra+"T12:00:00").toLocaleDateString("es-CO"):"—"}</span><span className="active-cycle-open">Ver información →</span></div></button>)}</div>:<div className="voucher-table-wrap"><table className="template-table voucher-table cycle-table"><thead><tr><th>Ciclo</th><th>Estanque</th><th>Estado</th><th>Siembra</th><th>Cosecha estimada</th><th>Costo directo</th><th>Detalle de costos</th><th>Integridad</th><th>Finanzas</th></tr></thead><tbody>{visibleCycles.map(item=><tr key={item.source_id}><td className="account-code">{item.lot.codigo}</td><td>{item.lot.estanque_id}</td><td>{cycleStatusName(item)}</td><td>{new Date(item.lot.fecha_siembra+"T12:00:00").toLocaleDateString("es-CO")}</td><td>{item.lot.fecha_estimada_cosecha?new Date(item.lot.fecha_estimada_cosecha+"T12:00:00").toLocaleDateString("es-CO"):"—"}</td><td><div className="cycle-cost-summary"><strong>{money(item.costs?.cost_detail?.costo_directo_lote??item.finance?.biofloc_direct_cost)}</strong><small>Alimento: {money(item.costs?.cost_detail?.alimento)}</small><small>Alevinos: {money(item.costs?.cost_detail?.alevinos)}</small><small>Insumos Biofloc: {money(item.costs?.cost_detail?.biofloc_insumos)}</small>{Number(item.costs?.cost_detail?.otros_costos_directos??0)>0&&<small>Otros: {money(item.costs?.cost_detail?.otros_costos_directos)}</small>}</div></td><td>{item.costs?.cost_detail?.detalle?.length??0} registros</td><td>{item.costs?.finanzas?.costos_completos===true?<span className="posted-tag">Completo</span>:<span className="nature-tag" title={item.costs?.finanzas?.costos_completos_motivo??"Requiere revisión"}>Incompleto</span>}</td><td><button className="secondary-action" onClick={()=>setSelectedCode(item.lot.codigo)}>Ver detalle</button></td></tr>)}</tbody></table></div>}
@@ -1383,7 +1421,7 @@ function App() {
         </header>
 
         <div className="content">
-          {active === "Ciclos activos" ? <BioflocCyclesPage token={token ?? ""} activeOnly /> : active === "Ciclos productivos" ? <BioflocCyclesPage token={token ?? ""} /> : active === "Ventas" ? <SimpleFinancePage token={token ?? ""} salesOnly /> : active === "Movimientos" ? <SimpleFinancePage token={token ?? ""} /> : active === "Registrar gasto compartido" ? <SimpleFinancePage token={token ?? ""} openSharedExpense /> : active === "Cuentas por cobrar" ? <SimpleFinancePage token={token ?? ""} filter="INCOME" /> : active === "Cuentas por pagar" ? <SimpleFinancePage token={token ?? ""} filter="EXPENSE" /> : active === "Caja y bancos" ? <SimpleCashPage token={token ?? ""} /> : active === "Gastos compartidos" ? <SharedExpensesPage token={token ?? ""} onRegister={()=>setActive("Registrar gasto compartido")} /> : active === "Terceros" ? <ThirdPartiesPage token={token ?? ""} /> : active === "Presupuestos" ? <SimpleBudgetsPage token={token ?? ""} /> : active === "Préstamos" ? <SimpleLoansPage token={token ?? ""} /> : active === "Activos fijos" ? <FixedAssetsPage token={token ?? ""} /> : active === "Informes financieros" ? <SimpleReportsPage token={token ?? ""} /> : active !== "Resumen" ? (
+          {active === "Ciclos activos" ? <BioflocCyclesPage token={token ?? ""} activeOnly /> : active === "Ciclos productivos" ? <BioflocCyclesPage token={token ?? ""} /> : active === "Inventario" ? <InventoryPage token={token ?? ""} /> : active === "Ventas" ? <SimpleFinancePage token={token ?? ""} salesOnly /> : active === "Movimientos" ? <SimpleFinancePage token={token ?? ""} /> : active === "Registrar gasto compartido" ? <SimpleFinancePage token={token ?? ""} openSharedExpense /> : active === "Cuentas por cobrar" ? <SimpleFinancePage token={token ?? ""} filter="INCOME" /> : active === "Cuentas por pagar" ? <SimpleFinancePage token={token ?? ""} filter="EXPENSE" /> : active === "Caja y bancos" ? <SimpleCashPage token={token ?? ""} /> : active === "Gastos compartidos" ? <SharedExpensesPage token={token ?? ""} onRegister={()=>setActive("Registrar gasto compartido")} /> : active === "Terceros" ? <ThirdPartiesPage token={token ?? ""} /> : active === "Presupuestos" ? <SimpleBudgetsPage token={token ?? ""} /> : active === "Préstamos" ? <SimpleLoansPage token={token ?? ""} /> : active === "Activos fijos" ? <FixedAssetsPage token={token ?? ""} /> : active === "Informes financieros" ? <SimpleReportsPage token={token ?? ""} /> : active !== "Resumen" ? (
             <section className="module-placeholder">
               <div className="eyebrow"><span className="live-dot" /> AQUACONTA</div>
               <h1>{active}</h1>
