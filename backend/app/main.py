@@ -626,8 +626,6 @@ def financial_documents_aging(
                                  AND m.transaction_id=t.id
                                  AND m.movement_type=t.transaction_type
                                  AND m.movement_date<=%s
-                                 AND m.reversal_of_movement_id IS NULL
-                                 AND NOT EXISTS (SELECT 1 FROM simple_cash_movements rev WHERE rev.business_id=m.business_id AND rev.reversal_of_movement_id=m.id)
                              ),(
                                SELECT SUM(lp.interest_amount+lp.grace_interest_amount)
                                FROM simple_loan_payments lp
@@ -1103,8 +1101,6 @@ def dashboard_report(
                     WHERE m.business_id=%s
                       AND m.movement_date>=%s AND m.movement_date<=%s
                       AND m.movement_type IN ('INCOME','EXPENSE')
-                      AND m.reversal_of_movement_id IS NULL
-                      AND NOT EXISTS (SELECT 1 FROM simple_cash_movements rev WHERE rev.business_id=m.business_id AND rev.reversal_of_movement_id=m.id)
                     """,
                     (identity["business_id"], period_month, period_end),
                 )
@@ -1121,8 +1117,6 @@ def dashboard_report(
                     LEFT JOIN simple_cash_movements m
                       ON m.business_id=a.business_id AND m.cash_location=a.account_type
                      AND (a.opening_balance_configured=FALSE OR m.movement_date>=a.opening_date) AND m.movement_date<=%s
-                     AND m.reversal_of_movement_id IS NULL
-                     AND NOT EXISTS (SELECT 1 FROM simple_cash_movements rev WHERE rev.business_id=m.business_id AND rev.reversal_of_movement_id=m.id)
                     WHERE a.business_id=%s AND a.is_active=TRUE
                     GROUP BY a.id,a.account_type,a.name,a.opening_balance,
                              a.opening_balance_configured,a.opening_date
@@ -1999,8 +1993,6 @@ def cycle_financial_summary(
                       FROM simple_cash_movements m
                       WHERE m.business_id=t.business_id AND m.transaction_id=t.id
                         AND m.movement_type=t.transaction_type AND m.movement_date<=%s
-                        AND m.reversal_of_movement_id IS NULL
-                        AND NOT EXISTS (SELECT 1 FROM simple_cash_movements rev WHERE rev.business_id=m.business_id AND rev.reversal_of_movement_id=m.id)
                     ) payments ON TRUE
                     WHERE t.business_id=%s AND t.cycle_external_id IS NOT NULL
                       AND (t.transaction_type<>'INCOME' OR c.name IN ('Venta de pescado','Venta de tilapia'))
