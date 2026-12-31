@@ -4912,6 +4912,7 @@ def simple_financial_statements(
                       NULLIF(payload->'eficiencia'->>'costo_por_kg_motivo','') AS cost_per_kg_reason,
                       NULLIF(payload->'eficiencia'->>'alimento_real_acumulado_kg','') AS feed_supplied_kg,
                       NULLIF(payload->'eficiencia'->>'ganancia_biomasa_kg','') AS biomass_gain_kg,
+                      NULLIF(payload->'productividad'->>'peso_cosechado_kg','') AS harvested_kg,
                       NULLIF(payload->'eficiencia'->>'mortalidad_porcentaje','') AS mortality_pct,
                       NULLIF(payload->'eficiencia'->>'supervivencia_porcentaje','') AS survival_pct,
                       synced_at
@@ -5033,7 +5034,7 @@ def simple_financial_statements(
             except (ValueError,TypeError,ArithmeticError):
                 return None
         if any(row.get(key) is not None for key in (
-            "fca","cost_per_kg","feed_supplied_kg","biomass_gain_kg",
+            "fca","cost_per_kg","feed_supplied_kg","biomass_gain_kg","harvested_kg",
             "mortality_pct","survival_pct","cost_per_kg_reason"
         )):
             fca_by_cycle.append({
@@ -5043,6 +5044,7 @@ def simple_financial_statements(
                 "cost_per_kg_reason":row.get("cost_per_kg_reason"),
                 "feed_supplied_kg":optional_metric("feed_supplied_kg"),
                 "biomass_gain_kg":optional_metric("biomass_gain_kg"),
+                "harvested_kg":optional_metric("harvested_kg"),
                 "mortality_pct":optional_metric("mortality_pct"),
                 "survival_pct":optional_metric("survival_pct"),
                 "synced_at":row["synced_at"].isoformat() if row.get("synced_at") else None,
