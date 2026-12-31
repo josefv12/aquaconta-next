@@ -38,6 +38,24 @@ def test_loan_schedule_uses_effective_monthly_rate_and_reconciles_principal():
     assert Decimal(schedule[-1]["closing_balance"]) == Decimal("0.00")
 
 
+def test_loan_schedule_ignores_stale_maturity_date_and_uses_monthly_installment_count():
+    loan = {
+        "principal_amount": Decimal("100000.00"),
+        "outstanding_balance": Decimal("100000.00"),
+        "annual_interest_rate": Decimal("0"),
+        "installments_count": 2,
+        "grace_period_months": 0,
+        "grace_interest_pending": Decimal("0.00"),
+        "start_date": date(2026, 10, 14),
+        # Legacy records may have maturity_date one month after the real last installment.
+        "maturity_date": date(2027, 1, 14),
+    }
+
+    schedule = build_loan_schedule(loan)
+
+    assert [item["due_date"] for item in schedule] == ["2026-11-14", "2026-12-14"]
+
+
 def test_remaining_schedule_recalculates_interest_on_outstanding_principal():
     loan = {
         "principal_amount": Decimal("100000.00"),
