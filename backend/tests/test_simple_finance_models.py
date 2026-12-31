@@ -1713,3 +1713,16 @@ def test_financial_report_liquidity_includes_current_loan_principal_and_uses_bio
     assert "payload->'eficiencia'->>'costo_por_kg_motivo'" in source
     assert "SELECT DISTINCT ON (payload->'lote'->>'codigo')" in source
     assert "ORDER BY payload->'lote'->>'codigo',synced_at DESC" in source
+
+
+def test_cycle_financial_report_exposes_direct_cost_components_and_harvest_volume():
+    import inspect
+    from app.main import cycle_financial_summary
+
+    source = inspect.getsource(cycle_financial_summary)
+    assert '"biofloc_cost_components"' in source
+    assert '"fingerlings"' in source
+    assert '"feed"' in source
+    assert '"biofloc_supplies"' in source
+    assert '"harvested_kg"' in source
+    assert '"sold_kg"' in source
