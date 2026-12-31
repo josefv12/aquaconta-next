@@ -3978,6 +3978,19 @@ def _biofloc_purchase_match_sql(transaction_alias: str, category_alias: str) -> 
     """
 
 
+def _fixed_asset_purchase_exclusion_sql(transaction_alias: str) -> str:
+    """Exclude capitalized asset purchases from expenses even after an asset is archived."""
+    if not transaction_alias.isidentifier():
+        raise ValueError("Invalid SQL transaction alias")
+    return f"""
+        NOT EXISTS (
+          SELECT 1 FROM simple_fixed_assets fa
+          WHERE fa.business_id={transaction_alias}.business_id
+            AND fa.source_transaction_id={transaction_alias}.id
+        )
+    """
+
+
 @app.get("/api/v1/finance/trend", tags=["simple-finance"])
 def simple_finance_trend(
     end_month: str | None = None,
@@ -4795,12 +4808,7 @@ def simple_financial_statements(
                              WHERE t.transaction_type<>'EXPENSE'
                                 OR (
                                   NOT ({purchase_match})
-                                  AND NOT EXISTS (
-                                    SELECT 1 FROM simple_fixed_assets fa
-                                    WHERE fa.business_id=t.business_id
-                                      AND fa.source_transaction_id=t.id
-                                      AND fa.is_active=TRUE
-                                  )
+                                  AND {_fixed_asset_purchase_exclusion_sql("t")}
                                 )
                            ),0)::numeric(18,2) AS amount
                     FROM financial_transactions t
@@ -4881,22 +4889,12 @@ def simple_financial_statements(
                       COALESCE(SUM(t.amount) FILTER (
                         WHERE c.category_type='EXPENSE'
                           AND NOT ({purchase_match})
-                          AND NOT EXISTS (
-                            SELECT 1 FROM simple_fixed_assets fa
-                            WHERE fa.business_id=t.business_id
-                              AND fa.source_transaction_id=t.id
-                              AND fa.is_active=TRUE
-                          )
+                          AND {_fixed_asset_purchase_exclusion_sql("t")}
                       ),0)::numeric(18,2) AS recognized_expenses,
                       COALESCE(SUM(t.amount) FILTER (
                         WHERE c.category_type='EXPENSE'
                           AND NOT ({purchase_match})
-                          AND NOT EXISTS (
-                            SELECT 1 FROM simple_fixed_assets fa
-                            WHERE fa.business_id=t.business_id
-                              AND fa.source_transaction_id=t.id
-                              AND fa.is_active=TRUE
-                          )
+                          AND {_fixed_asset_purchase_exclusion_sql("t")}
                           AND c.name IN ('Alimento','Alevinos','Insumos de biofloc','Energía','Mano de obra','Sanidad y manejo')
                           AND t.cycle_external_id IS NOT NULL
                       ),0)::numeric(18,2) AS assigned_cycle_production_cost
