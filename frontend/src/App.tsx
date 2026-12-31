@@ -1144,15 +1144,15 @@ function SimpleReportsPage({token}:{token:string}){
         </div>
         <div className="report-section-heading statement-section-heading"><div><h3>Composición del costo directo de producción</h3><p className="statement-section-hint">Detalle recibido desde Biofloc; no representa pagos adicionales en AquaConta.</p></div></div>
         <div className="voucher-table-wrap"><table className="template-table voucher-table statement-table"><thead><tr><th>Componente</th><th>Valor</th></tr></thead><tbody>
-          <tr><td>Alevinos</td><td>{cop(cycle.biofloc_cost_components?.fingerlings)}</td></tr>
-          <tr><td>Alimento consumido</td><td>{cop(cycle.biofloc_cost_components?.feed)}</td></tr>
-          <tr><td>Insumos de Biofloc</td><td>{cop(cycle.biofloc_cost_components?.biofloc_supplies)}</td></tr>
-          <tr><td>Otros costos directos</td><td>{cop(cycle.biofloc_cost_components?.other_direct)}</td></tr>
+          <tr><td>Alevinos</td><td>{cycle.biofloc_cost_components?.fingerlings!==null&&cycle.biofloc_cost_components?.fingerlings!==undefined?cop(cycle.biofloc_cost_components.fingerlings):"No informado"}</td></tr>
+          <tr><td>Alimento consumido</td><td>{cycle.biofloc_cost_components?.feed!==null&&cycle.biofloc_cost_components?.feed!==undefined?cop(cycle.biofloc_cost_components.feed):"No informado"}</td></tr>
+          <tr><td>Insumos de Biofloc</td><td>{cycle.biofloc_cost_components?.biofloc_supplies!==null&&cycle.biofloc_cost_components?.biofloc_supplies!==undefined?cop(cycle.biofloc_cost_components.biofloc_supplies):"No informado"}</td></tr>
+          <tr><td>Otros costos directos</td><td>{cycle.biofloc_cost_components?.other_direct!==null&&cycle.biofloc_cost_components?.other_direct!==undefined?cop(cycle.biofloc_cost_components.other_direct):"No informado"}</td></tr>
           <tr className="statement-grand-total"><td><strong>Total costo directo informado</strong></td><td><strong>{cop(cycle.biofloc_direct_cost)}</strong></td></tr>
         </tbody></table></div>
         <div className="report-metric-grid">
-          <article><span>Kg cosechados</span><strong>{Number(cycle.harvested_kg??0).toLocaleString("es-CO",{maximumFractionDigits:3})} kg</strong><p>Producción cosechada registrada en Biofloc.</p></article>
-          <article><span>Kg vendidos</span><strong>{Number(cycle.sold_kg??0).toLocaleString("es-CO",{maximumFractionDigits:3})} kg</strong><p>Volumen de pescado vendido registrado en Biofloc.</p></article>
+          <article><span>Kg cosechados</span><strong>{cycle.harvested_kg!==null&&cycle.harvested_kg!==undefined?Number(cycle.harvested_kg).toLocaleString("es-CO",{maximumFractionDigits:3})+" kg":"No informado"}</strong><p>Producción cosechada registrada en Biofloc.</p></article>
+          <article><span>Kg vendidos</span><strong>{cycle.sold_kg!==null&&cycle.sold_kg!==undefined?Number(cycle.sold_kg).toLocaleString("es-CO",{maximumFractionDigits:3})+" kg":"No informado"}</strong><p>Volumen de pescado vendido registrado en Biofloc.</p></article>
         </div>
         <p className="template-footnote">El costo por kilogramo cosechado no se puede determinar mientras no haya kilos cosechados registrados y el costo total del ciclo esté completo. El costo directo acumulado sí se muestra, pero no debe confundirse con el costo final por kg.</p>
         <p className="template-footnote">Los gastos e ingresos de la conciliación corresponden a movimientos financieros de AquaConta vinculados directamente al ciclo. Los costos directos de Biofloc y los gastos compartidos se muestran por separado para evitar duplicarlos. El resultado permanece pendiente si falta validar o conciliar el costo productivo.</p>
