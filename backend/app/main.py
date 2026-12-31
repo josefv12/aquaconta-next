@@ -5629,11 +5629,7 @@ def build_loan_schedule(
         if grace_interest_due <= 0:
             return []
         installment_number = remaining_numbers[0]
-        due = (
-            loan.get("maturity_date")
-            if installment_number == installments_count and loan.get("maturity_date")
-            else add_calendar_months(start, grace_months + installment_number)
-        )
+        due = add_calendar_months(start, grace_months + installment_number)
         amount = grace_interest_due.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         return [{
             "installment_number": installment_number,
@@ -5767,6 +5763,9 @@ def list_simple_loans(identity: dict[str,str] = Depends(current_identity)) -> di
         paid_by_loan.setdefault(payment["loan_id"],set()).add(int(payment["installment_number"]))
     today=datetime.now(ZoneInfo("America/Bogota")).date().isoformat()
     for row in rows:
+        row["maturity_date"] = add_calendar_months(
+            row["start_date"], int(row["grace_period_months"]) + int(row["installments_count"])
+        )
         row["monthly_interest_rate"] = str(loan_monthly_rate(Decimal(str(row["annual_interest_rate"]))))
         open_schedule=build_loan_schedule(row,paid_by_loan.get(row["id"],set()))
         due_dates=[item["due_date"] for item in open_schedule]
@@ -5800,14 +5799,15 @@ def create_simple_loan(request: SimpleLoanInput,identity: dict[str,str] = Depend
                 cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(uuid4())))
                 cursor.execute(
                     """INSERT INTO simple_loans(business_id,lender_name,description,principal_amount,annual_interest_rate,
-                           start_date,installments_count,has_grace_period,grace_period_months,first_payment_date,
+                           start_date,maturity_date,installments_count,has_grace_period,grace_period_months,first_payment_date,
                            grace_interest_pending,outstanding_balance)
-                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                       RETURNING id,lender_name,description,principal_amount,annual_interest_rate,start_date,
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                       RETURNING id,lender_name,description,principal_amount,annual_interest_rate,start_date,maturity_date,
                            installments_count,has_grace_period,grace_period_months,first_payment_date,
                            grace_interest_pending,outstanding_balance,status""",
                     (identity["business_id"],request.lender_name.strip(),request.description.strip(),
                      quantized_money(request.principal_amount),request.annual_interest_rate,request.start_date,
+                     add_calendar_months(request.start_date,request.grace_period_months+request.installments_count),
                      request.installments_count,request.has_grace_period,request.grace_period_months,
                      first_payment_date,grace_interest,quantized_money(request.principal_amount)),
                 )
@@ -6041,7 +6041,7 @@ def get_simple_loan_detail(loan_id: UUID,identity: dict[str,str] = Depends(curre
         with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
-                    """SELECT id,lender_name,description,principal_amount,annual_interest_rate,start_date,
+                    """SELECT id,lender_name,description,principal_amount,annual_interest_rate,start_date,maturity_date,
                               installments_count,has_grace_period,grace_period_months,first_payment_date,
                               grace_interest_pending,outstanding_balance,status
                        FROM simple_loans WHERE id=%s AND business_id=%s""",
@@ -6062,6 +6062,9 @@ def get_simple_loan_detail(loan_id: UUID,identity: dict[str,str] = Depends(curre
     except psycopg.Error as exc:
         raise HTTPException(status_code=503,detail="No fue posible consultar el detalle del préstamo") from exc
 
+    loan["maturity_date"] = add_calendar_months(
+        loan["start_date"], int(loan["grace_period_months"]) + int(loan["installments_count"])
+    )
     unpaid_grace_interest = Decimal(str(loan["grace_interest_pending"]))
     paid_installments={int(payment["installment_number"]) for payment in payments
                        if payment["installment_number"] is not None and payment["reversed_at"] is None}
