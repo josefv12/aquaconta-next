@@ -8,6 +8,7 @@ from app.main import (
     _calculate_known_working_capital,
     build_loan_schedule,
     loan_monthly_rate,
+    _loan_principal_due_within_twelve_months,
     validate_simple_loan_payment_date,
     validate_simple_loan_reversal_date,
 )
@@ -77,6 +78,44 @@ def test_remaining_schedule_recalculates_interest_on_outstanding_principal():
     assert Decimal(schedule[0]["principal_amount"]) == Decimal("50000.00")
     assert Decimal(schedule[0]["interest_amount"]) == Decimal("972.30")
     assert Decimal(schedule[0]["closing_balance"]) == Decimal("0.00")
+
+
+def test_historical_current_loan_principal_uses_balance_at_report_cutoff():
+    # The loan is now paid, but at the historical cutoff the full principal was due.
+    loan = {
+        "principal_amount": Decimal("100000.00"),
+        "outstanding_balance": Decimal("100000.00"),
+        "annual_interest_rate": Decimal("0"),
+        "installments_count": 2,
+        "grace_period_months": 0,
+        "grace_interest_pending": Decimal("0.00"),
+        "start_date": date(2026, 10, 14),
+        "maturity_date": date(2027, 1, 14),
+        "status": "PAID",
+        "paid_installments": [],
+    }
+
+    due = _loan_principal_due_within_twelve_months([loan], date(2026, 10, 31))
+
+    assert due == Decimal("100000.00")
+
+
+def test_current_loan_principal_uses_only_unpaid_installments():
+    loan = {
+        "principal_amount": Decimal("100000.00"),
+        "outstanding_balance": Decimal("50000.00"),
+        "annual_interest_rate": Decimal("26"),
+        "installments_count": 2,
+        "grace_period_months": 0,
+        "grace_interest_pending": Decimal("0.00"),
+        "start_date": date(2026, 10, 14),
+        "status": "ACTIVE",
+        "paid_installments": [1],
+    }
+
+    due = _loan_principal_due_within_twelve_months([loan], date(2026, 12, 31))
+
+    assert due == Decimal("50000.00")
 
 
 def test_working_capital_includes_loan_principal_due_within_twelve_months():
