@@ -5659,11 +5659,9 @@ def build_loan_schedule(
     installment = installment.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     scheduled = []
     for index, installment_number in enumerate(remaining_numbers):
-        due = (
-            loan.get("maturity_date")
-            if installment_number == installments_count and loan.get("maturity_date")
-            else add_calendar_months(start, grace_months + installment_number)
-        )
+        # The installment count and grace period define the contractual monthly dates.
+        # Do not trust legacy maturity_date values: older records may be one month late.
+        due = add_calendar_months(start, grace_months + installment_number)
         interest = (principal_balance * monthly_rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         capital = (installment - interest).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         if index == remaining_count - 1 or capital > principal_balance:
