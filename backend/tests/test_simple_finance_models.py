@@ -455,7 +455,7 @@ def test_biofloc_missing_prorations_are_resolved_by_aquaconta_allocations():
         "costos_completos_motivo": "COSTOS_INCOMPLETOS_SIN_PRORRATEOS",
     }
     assert main_module._biofloc_costs_complete_with_aquaconta_allocations(
-        finances, Decimal("180000.00"), Decimal("0.00")
+        finances, Decimal("180000.00"), True, Decimal("0.00")
     )
 
 
@@ -465,7 +465,27 @@ def test_biofloc_missing_prorations_remain_incomplete_if_expenses_are_unassigned
         "costos_completos_motivo": "COSTOS_INCOMPLETOS_SIN_PRORRATEOS",
     }
     assert not main_module._biofloc_costs_complete_with_aquaconta_allocations(
-        finances, Decimal("180000.00"), Decimal("25000.00")
+        finances, Decimal("180000.00"), True, Decimal("25000.00")
+    )
+
+
+def test_biofloc_missing_prorations_remain_incomplete_when_shared_expenses_are_partially_allocated():
+    finances = {
+        "costos_completos": False,
+        "costos_completos_motivo": "COSTOS_INCOMPLETOS_SIN_PRORRATEOS",
+    }
+    assert not main_module._biofloc_costs_complete_with_aquaconta_allocations(
+        finances, Decimal("180000.00"), False, Decimal("0.00")
+    )
+
+
+def test_biofloc_missing_prorations_remain_incomplete_when_no_shared_expenses_exist():
+    finances = {
+        "costos_completos": False,
+        "costos_completos_motivo": "COSTOS_INCOMPLETOS_SIN_PRORRATEOS",
+    }
+    assert not main_module._biofloc_costs_complete_with_aquaconta_allocations(
+        finances, Decimal("0.00"), True, Decimal("0.00")
     )
 
 
@@ -475,7 +495,7 @@ def test_biofloc_other_incomplete_reasons_are_not_overridden_by_allocations():
         "costos_completos_motivo": "COSTOS_INCOMPLETOS_SIN_CONCILIACION",
     }
     assert not main_module._biofloc_costs_complete_with_aquaconta_allocations(
-        finances, Decimal("180000.00"), Decimal("0.00")
+        finances, Decimal("180000.00"), True, Decimal("0.00")
     )
 
 
