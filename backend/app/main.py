@@ -2082,6 +2082,16 @@ def cycle_financial_summary(
             inventory_reconciled=False
             feed_cost_present=False
             fingerling_cost_present=False
+        def safe_cost_component(key: str, fallback_key: str | None = None) -> str | None:
+            raw=cost_detail.get(key)
+            if raw is None and fallback_key:
+                raw=cost_detail.get(fallback_key)
+            if raw is None:
+                return None
+            try:
+                return str(Decimal(str(raw)).quantize(Decimal("0.01")))
+            except (ValueError,TypeError,ArithmeticError):
+                return None
         biofloc_other_cost=Decimal(str(cost_detail.get("otros",cost_detail.get("otros_costos_directos","0")) or "0"))
         source_cost_categories={"Alimento","Alevinos","Insumos de biofloc"}
         if biofloc_other_cost>0:
@@ -2180,13 +2190,13 @@ def cycle_financial_summary(
             "biofloc_costs_reason":biofloc_costs_reason,
             "biofloc_direct_cost":str(reported_direct_cost),
             "biofloc_cost_components":{
-                "fingerlings":str(Decimal(str(cost_detail.get("alevinos") or "0"))),
-                "feed":str(Decimal(str(cost_detail.get("alimento") or "0"))),
-                "biofloc_supplies":str(Decimal(str(cost_detail.get("biofloc_insumos") or "0"))),
-                "other_direct":str(Decimal(str(cost_detail.get("otros",cost_detail.get("otros_costos_directos","0")) or "0"))),
+                "fingerlings":safe_cost_component("alevinos"),
+                "feed":safe_cost_component("alimento"),
+                "biofloc_supplies":safe_cost_component("biofloc_insumos"),
+                "other_direct":safe_cost_component("otros","otros_costos_directos"),
             },
-            "harvested_kg":str(Decimal(str(cost_detail.get("kg_cosechados") or "0"))),
-            "sold_kg":str(Decimal(str(cost_detail.get("kg_vendidos") or "0"))),
+            "harvested_kg":safe_cost_component("kg_cosechados"),
+            "sold_kg":safe_cost_component("kg_vendidos"),
             "biofloc_cost_to_period":str(biofloc_cost_to_period),
             "biofloc_cost_to_month":str(biofloc_cost_to_month),
             "unassigned_production_cost":str(unassigned_production_cost),
