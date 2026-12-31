@@ -1377,14 +1377,16 @@ def _biofloc_source_costs_complete(finances: dict[str, Any]) -> bool:
 def _biofloc_costs_complete_with_aquaconta_allocations(
     finances: dict[str, Any],
     allocated_shared_expenses: Decimal,
+    shared_allocations_complete: bool,
     unassigned_production_cost: Decimal,
 ) -> bool:
-    """Resolve Biofloc's missing-proration warning only when AquaConta has allocated it."""
+    """Resolve Biofloc's missing-proration warning only when every shared expense is fully allocated."""
     if _biofloc_source_costs_complete(finances):
         return True
     return (
         finances.get("costos_completos_motivo") == "COSTOS_INCOMPLETOS_SIN_PRORRATEOS"
         and allocated_shared_expenses > Decimal("0.00")
+        and shared_allocations_complete
         and unassigned_production_cost <= Decimal("0.00")
     )
 
@@ -2021,6 +2023,37 @@ def cycle_financial_summary(
                 allocation_rows=cursor.fetchall()
                 cursor.execute(
                     """
+                    SELECT COUNT(*) FILTER (
+                             WHERE ABS(t.amount-COALESCE(alloc.allocated_amount,0))>0.01
+                           ) AS incomplete_count,
+                           COUNT(*) AS shared_expense_count
+                    FROM financial_transactions t
+                    LEFT JOIN LATERAL (
+                      SELECT SUM(a.amount)::numeric(18,2) AS allocated_amount
+                      FROM integration_source_records r
+                      JOIN expense_allocation_batches b ON b.source_record_id=r.id
+                      JOIN expense_allocations a ON a.batch_id=b.id
+                      WHERE r.business_id=t.business_id
+                        AND r.source_system='AQUACONTA' AND r.source_entity='expenses'
+                        AND r.source_external_id=t.id::text
+                        AND (
+                          b.status='POSTED'
+                          OR (
+                            b.status='REVERSED' AND t.status='CANCELLED'
+                            AND t.cancelled_at::date>%s
+                          )
+                        )
+                    ) alloc ON TRUE
+                    WHERE t.business_id=%s AND t.transaction_type='EXPENSE'
+                      AND t.is_shared_expense=TRUE
+                      AND (t.status<>'CANCELLED' OR t.cancelled_at::date>%s)
+                      AND t.transaction_date<=%s
+                    """,
+                    (period_end,identity["business_id"],period_end,period_end),
+                )
+                shared_allocation_integrity=cursor.fetchone()
+                cursor.execute(
+                    """
                     SELECT a.cycle_external_id,
                            date_trunc('month',(r.payload->>'fecha')::date)::date AS period_month,
                            c.name AS category_name,
@@ -2141,8 +2174,14 @@ def cycle_financial_summary(
         manual_month_cost_conflict=bool(manual_production_cost_categories_by_cycle_month.get(code,set()) & source_cost_categories)
         unassigned_cost_conflict=unassigned_production_cost>0
         unassigned_month_cost_conflict=unassigned_production_cost_month>0
+        shared_allocations_complete=(
+            int(shared_allocation_integrity["incomplete_count"] or 0)==0
+        )
         biofloc_source_costs_complete=_biofloc_costs_complete_with_aquaconta_allocations(
-            biofloc_finances,accumulated_allocated,unassigned_production_cost
+            biofloc_finances,
+            accumulated_allocated,
+            shared_allocations_complete,
+            unassigned_production_cost,
         )
         # Detail validity and source-level completeness are separate concepts.
         # A reconciled consumption ledger can be recognized as an available cost even
