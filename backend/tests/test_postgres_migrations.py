@@ -873,7 +873,9 @@ def test_loan_payment_reversal_endpoint_round_trip_on_disposable_postgres(monkey
         assert listed_loan["overdue_installments_count"] == 2
         aging_after_reversal = client.get("/api/v1/financial-documents/aging?as_of=2026-12-26")
         assert aging_after_reversal.status_code == 200, aging_after_reversal.text
-        assert aging_after_reversal.json()["payable"]["total_balance"] == "24926.26"
+        # The legacy paid-interest row is reused as the reopened installment obligation;
+        # it must not be counted again as a separate pending payable.
+        assert aging_after_reversal.json()["payable"]["total_balance"] == "23426.26"
         assert aging_after_reversal.json()["receivable"]["total_balance"] == "20000.00"
 
         with psycopg.connect(TEST_DATABASE_URL) as connection:
@@ -887,7 +889,8 @@ def test_loan_payment_reversal_endpoint_round_trip_on_disposable_postgres(monkey
                 (payment_id,),
             ).fetchone()
             transaction = connection.execute(
-                """SELECT status,paid_amount,cancelled_at,cancelled_by
+                """SELECT status,paid_amount,cancelled_at,cancelled_by,
+                          simple_loan_id,simple_loan_installment_number
                    FROM financial_transactions WHERE id=%s""",
                 (transaction_id,),
             ).fetchone()
@@ -905,6 +908,8 @@ def test_loan_payment_reversal_endpoint_round_trip_on_disposable_postgres(monkey
             assert str(payment[3]) == body["reversal"]["id"]
             assert tuple(transaction[:2]) == ("PENDING", Decimal("0.00"))
             assert transaction[2] is None and transaction[3] is None
+            assert transaction[4] == loan_id
+            assert transaction[5] == 2
             assert len(movements) == 2
             assert sum((row[1] if row[0] == "INCOME" else -row[1] for row in movements), Decimal("0")) == 0
 
