@@ -5593,6 +5593,19 @@ def loan_monthly_rate(annual_rate: Decimal) -> Decimal:
     return (Decimal("1") + annual_rate / Decimal("100")) ** (Decimal("1") / Decimal("12")) - Decimal("1")
 
 
+def validate_simple_loan_reversal_date(
+    reversal_date: date,
+    payment_date: date,
+    today: date | None = None,
+) -> None:
+    """A reversal must not predate its payment or alter today's balance in advance."""
+    if reversal_date < payment_date:
+        raise HTTPException(status_code=422, detail="La fecha de reversión no puede ser anterior al pago")
+    effective_today = today or datetime.now(ZoneInfo("America/Bogota")).date()
+    if reversal_date > effective_today:
+        raise HTTPException(status_code=422, detail="La fecha de reversión no puede ser futura")
+
+
 def build_loan_schedule(
     loan: dict[str, Any],
     paid_installments: set[int] | None = None,
@@ -5881,8 +5894,7 @@ def reverse_simple_loan_payment(
                     raise HTTPException(status_code=404, detail="Cuota no encontrada")
                 if payment["reversed_at"] is not None:
                     raise HTTPException(status_code=409, detail="La cuota ya fue revertida")
-                if request.reversal_date < payment["payment_date"]:
-                    raise HTTPException(status_code=422, detail="La fecha de reversión no puede ser anterior al pago")
+                validate_simple_loan_reversal_date(request.reversal_date, payment["payment_date"])
                 cursor.execute(
                     """SELECT EXISTS(
                          SELECT 1 FROM simple_loan_payments
@@ -5918,7 +5930,8 @@ def reverse_simple_loan_payment(
                 interest_total = quantized_money(payment["interest_amount"] + payment["grace_interest_amount"])
                 if payment["financial_transaction_id"]:
                     cursor.execute(
-                        """SELECT id,status,amount,paid_amount FROM financial_transactions
+                        """SELECT id,status,amount,paid_amount,simple_loan_id,simple_loan_installment_number
+                           FROM financial_transactions
                            WHERE id=%s AND business_id=%s FOR UPDATE""",
                         (payment["financial_transaction_id"], identity["business_id"]),
                     )
@@ -5927,12 +5940,45 @@ def reverse_simple_loan_payment(
                         or interest_transaction["amount"] != interest_total
                         or interest_transaction["paid_amount"] != interest_total):
                         raise HTTPException(status_code=409, detail="La transacción de intereses cambió y no admite una reversión automática")
+                    if payment["installment_number"] is not None:
+                        if (
+                            interest_transaction["simple_loan_id"] not in (None, loan_id)
+                            or interest_transaction["simple_loan_installment_number"] not in (
+                                None, payment["installment_number"]
+                            )
+                        ):
+                            raise HTTPException(
+                                status_code=409,
+                                detail="La obligación de intereses está vinculada a otra cuota",
+                            )
+                        cursor.execute(
+                            """SELECT id FROM financial_transactions
+                               WHERE business_id=%s AND simple_loan_id=%s
+                                 AND simple_loan_installment_number=%s AND id<>%s
+                               FOR UPDATE""",
+                            (
+                                identity["business_id"], loan_id,
+                                payment["installment_number"], payment["financial_transaction_id"],
+                            ),
+                        )
+                        if cursor.fetchone():
+                            raise HTTPException(
+                                status_code=409,
+                                detail="Ya existe otra obligación de intereses para esta cuota",
+                            )
                     cursor.execute(
                         """UPDATE financial_transactions
                            SET status='PENDING',paid_amount=0,cancelled_at=NULL,
-                               cancelled_by=NULL,updated_at=now()
+                               cancelled_by=NULL,
+                               simple_loan_id=COALESCE(simple_loan_id,%s),
+                               simple_loan_installment_number=COALESCE(simple_loan_installment_number,%s),
+                               updated_at=now()
                            WHERE id=%s AND business_id=%s""",
-                        (payment["financial_transaction_id"], identity["business_id"]),
+                        (
+                            loan_id if payment["installment_number"] is not None else None,
+                            payment["installment_number"],
+                            payment["financial_transaction_id"], identity["business_id"],
+                        ),
                     )
                 elif interest_total > 0:
                     raise HTTPException(status_code=409, detail="La cuota tiene intereses sin una transacción financiera vinculada")
