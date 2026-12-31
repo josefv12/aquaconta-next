@@ -4338,9 +4338,14 @@ def _calculate_inventory_valuation(
     inventory_value=sum(value_to_date.values(),Decimal("0.00")).quantize(Decimal("0.01"))
     if inventory_value<0:
         complete=False
+    product_values={
+        product_id:str(value.quantize(Decimal("0.01")))
+        for product_id,value in value_to_date.items()
+    }
     return {
         "complete":complete,
         "value":str(inventory_value) if complete else None,
+        "product_values":product_values if complete else {},
         "products_with_stock":products_with_stock,
         "products_without_valuation":products_with_stock if not complete else 0,
         "movement_count":len(movement_rows),
@@ -6235,6 +6240,29 @@ def biofloc_inventory(identity: dict[str, str] = Depends(current_identity)) -> d
                 rows = cursor.fetchall()
                 cursor.execute(
                     """
+                    SELECT payload FROM integration_source_records
+                    WHERE business_id=%s AND source_system='BIOFLOC_ERP'
+                      AND source_entity='inventory_movement_types' AND source_deleted_at IS NULL
+                    """,
+                    (identity["business_id"],),
+                )
+                movement_types = [row["payload"] for row in cursor.fetchall()]
+                cursor.execute(
+                    """
+                    SELECT payload FROM integration_source_records
+                    WHERE business_id=%s AND source_system='BIOFLOC_ERP'
+                      AND source_entity='inventory_movements' AND source_deleted_at IS NULL
+                    ORDER BY (payload->>'fecha_hora'), (payload->>'id')::bigint
+                    """,
+                    (identity["business_id"],),
+                )
+                movements = [row["payload"] for row in cursor.fetchall()]
+                stock_payloads = [row["payload"] for row in rows]
+                valuation = _calculate_inventory_valuation(
+                    stock_payloads, movement_types, movements, date.today()
+                )
+                cursor.execute(
+                    """
                     SELECT MAX(finished_at) AS last_successful_sync
                     FROM integration_sync_runs
                     WHERE business_id=%s AND source_system='BIOFLOC_ERP' AND status='SUCCEEDED'
@@ -6248,7 +6276,31 @@ def biofloc_inventory(identity: dict[str, str] = Depends(current_identity)) -> d
         "source": "BIOFLOC_ERP",
         "read_only": True,
         "last_successful_sync": sync["last_successful_sync"] if sync else None,
-        "items": [{"source_id": row["source_external_id"], **(row["payload"] or {}), "synced_at": row["synced_at"]} for row in rows],
+        "valuation_complete": valuation["complete"],
+        "inventory_value": valuation["value"],
+        "movement_count": valuation["movement_count"],
+        "items": [
+            {
+                "source_id": row["source_external_id"],
+                **(row["payload"] or {}),
+                "financial_inventory_value": (
+                    valuation["product_values"].get(str((row["payload"] or {}).get("producto_id")))
+                    if valuation["complete"] else None
+                ),
+                "financial_unit_value": (
+                    str(
+                        (
+                            Decimal(valuation["product_values"].get(str((row["payload"] or {}).get("producto_id")), "0"))
+                            / Decimal(str((row["payload"] or {}).get("stock_actual") or "0"))
+                        ).quantize(Decimal("0.01"))
+                    )
+                    if valuation["complete"] and Decimal(str((row["payload"] or {}).get("stock_actual") or "0")) > 0
+                    else None
+                ),
+                "synced_at": row["synced_at"],
+            }
+            for row in rows
+        ],
     }
 
 
