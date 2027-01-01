@@ -4160,7 +4160,7 @@ def simple_finance_summary(
                        WHERE financial_transactions.business_id=%s
                          AND (status<>'CANCELLED' OR (
                            %s::date IS NOT NULL AND cancelled_at::date>%s::date
-                           AND (created_at AT TIME ZONE 'America/Bogota')::date<=%s::date
+                           AND (financial_transactions.created_at AT TIME ZONE 'America/Bogota')::date<=%s::date
                          ))
                          AND (%s::date IS NULL OR transaction_date<=%s::date)
                          AND (%s::date IS NULL OR date_trunc('month',transaction_date)::date=%s::date)
