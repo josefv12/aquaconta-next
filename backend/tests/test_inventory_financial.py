@@ -145,3 +145,15 @@ def test_inventory_purchase_request_requires_cash_location_when_paid():
             items=[InventoryPurchaseItemRequest(source_product_id="1", product_code="AL-1", product_name="Inicio", unit="kg", quantity="10", unit_cost="3000")],
             record_immediately=True,
         )
+
+
+def test_financial_inventory_purchase_endpoints_are_registered():
+    from app.main import app
+
+    routes = {
+        (route.path, method)
+        for route in app.routes
+        for method in (getattr(route, "methods", None) or set())
+    }
+    assert ("/api/v1/finance/inventory-purchases", "GET") in routes
+    assert ("/api/v1/finance/inventory-purchases", "POST") in routes
