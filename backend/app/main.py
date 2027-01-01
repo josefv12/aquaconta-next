@@ -4697,9 +4697,10 @@ def simple_finance_dashboard(
                        FROM inventory_purchase_items i
                        JOIN financial_transactions t ON t.id=i.transaction_id AND t.business_id=i.business_id
                        WHERE i.business_id=%s AND t.transaction_date<=%s
-                         AND (t.status<>'CANCELLED' OR (t.cancelled_at::date>%s AND (t.created_at AT TIME ZONE 'America/Bogota')::date<=%s))
+                         AND (t.created_at AT TIME ZONE 'America/Bogota')::date<=%s
+                         AND (t.status<>'CANCELLED' OR t.cancelled_at::date>%s)
                        GROUP BY i.source_product_id""",
-                    (identity["business_id"],today,today,today),
+                    (identity["business_id"],today,today),
                 )
                 inventory_purchase_rows=cursor.fetchall()
                 cursor.execute(
@@ -5134,7 +5135,7 @@ def simple_financial_statements(
                         AND (t.created_at AT TIME ZONE 'America/Bogota')::date<=%s
                       ))
                     """,
-                    (identity["business_id"],period_end,period_end,period_end),
+                    (identity["business_id"],period_end,period_end),
                 )
                 balance_totals=cursor.fetchone()
                 cursor.execute(
@@ -5179,7 +5180,8 @@ def simple_financial_statements(
                        FROM inventory_purchase_items i
                        JOIN financial_transactions t ON t.id=i.transaction_id AND t.business_id=i.business_id
                        WHERE i.business_id=%s AND t.transaction_date<=%s
-                         AND (t.status<>'CANCELLED' OR (t.cancelled_at::date>%s AND (t.created_at AT TIME ZONE 'America/Bogota')::date<=%s))
+                         AND (t.created_at AT TIME ZONE 'America/Bogota')::date<=%s
+                         AND (t.status<>'CANCELLED' OR t.cancelled_at::date>%s)
                        GROUP BY i.source_product_id""",
                     (identity["business_id"],period_end,period_end,period_end),
                 )
@@ -6622,7 +6624,8 @@ def biofloc_inventory(identity: dict[str, str] = Depends(current_identity)) -> d
                        FROM inventory_purchase_items i
                        JOIN financial_transactions t ON t.id=i.transaction_id AND t.business_id=i.business_id
                        WHERE i.business_id=%s AND t.transaction_date<=%s
-                         AND (t.status<>'CANCELLED' OR (t.cancelled_at::date>%s AND (t.created_at AT TIME ZONE 'America/Bogota')::date<=%s))
+                         AND (t.created_at AT TIME ZONE 'America/Bogota')::date<=%s
+                         AND (t.status<>'CANCELLED' OR t.cancelled_at::date>%s)
                        GROUP BY i.source_product_id""",
                     (identity["business_id"],today,today,today),
                 )
