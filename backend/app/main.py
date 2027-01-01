@@ -1716,50 +1716,13 @@ def biofloc_cycles(identity: dict[str, str] = Depends(current_identity)) -> dict
                           AND matching.amount=t.amount
                           AND matching.status<>'CANCELLED'
                       )=1
-                      -- Biofloc purchase mirrors represent inventory acquisitions.
-                      -- Recognize consumed costs from the reconciled Biofloc ledger,
-                      -- not again as unassigned AquaConta production expenses.
-                      AND NOT EXISTS (
-                        SELECT 1
-                        FROM integration_source_records purchase
-                        CROSS JOIN LATERAL jsonb_array_elements(
-                          COALESCE(purchase.payload->'detalles','[]'::jsonb)
-                        ) detail
-                        JOIN integration_source_records product
-                          ON product.business_id=purchase.business_id
-                         AND product.source_system='BIOFLOC_ERP'
-                         AND product.source_entity='inventory_stock'
-                         AND product.source_external_id=detail->>'producto_id'
-                         AND product.source_deleted_at IS NULL
-                        WHERE purchase.business_id=t.business_id
-                          AND purchase.source_system='BIOFLOC_ERP'
-                          AND purchase.source_entity='purchases'
-                          AND purchase.source_deleted_at IS NULL
-                          AND (purchase.payload->>'fecha')::date=t.transaction_date
-                          AND CASE
-                            WHEN upper(product.payload->>'codigo') LIKE 'AL-%%' THEN 'Alimento'
-                            WHEN upper(product.payload->>'codigo') LIKE 'A-%%' THEN 'Alevinos'
-                            WHEN upper(product.payload->>'codigo') LIKE 'BF-%%' THEN 'Insumos de biofloc'
-                          END=c.name
-                        GROUP BY purchase.source_external_id,purchase.payload->>'fecha'
-                        HAVING SUM((detail->>'subtotal')::numeric)=t.amount
-                      )
-                      AND (
-                        SELECT COUNT(*)
-                        FROM financial_transactions matching
-                        WHERE matching.business_id=t.business_id
-                          AND matching.category_id=t.category_id
-                          AND matching.transaction_type='EXPENSE'
-                          AND matching.transaction_date=t.transaction_date
-                          AND matching.amount=t.amount
-                          AND matching.status<>'CANCELLED'
-                      )=1
                     ORDER BY t.transaction_date,t.created_at
                     """,
                     (identity["business_id"],),
                 )
                 unassigned_production_cost_items=cursor.fetchall()
     except psycopg.Error as exc:
+        logger.exception("Could not load Biofloc cycles for business %s", identity.get("business_id"))
         raise HTTPException(status_code=503,detail="Could not load Biofloc cycles") from exc
     lots: dict[str,dict[str,Any]]={}
     costs: dict[str,dict[str,Any]]={}
