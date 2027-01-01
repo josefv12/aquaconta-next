@@ -26,7 +26,7 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
     repo_root = Path(__file__).resolve().parents[2]
     migration_dir = repo_root / "database" / "migrations"
     migrations = sorted(migration_dir.glob("[0-9][0-9][0-9][0-9]_*.sql"))
-    assert len(migrations) == 45, "Update this smoke test when adding a migration"
+    assert len(migrations) == 46, "Update this smoke test when adding a migration"
 
     for migration in migrations:
         subprocess.run(
@@ -42,7 +42,7 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
         ).fetchall()
         applied_versions = {row[0] for row in applied}
         assert {"0001", "0002", "0005", "0006", "0020", "0021", "0022", "0023", "0024", "0025", "0026", "0027", "0028"} <= applied_versions
-        assert applied[-1][0] == "0045"
+        assert applied[-1][0] == "0046"
 
         login_limit_columns = {
             row[0]
@@ -127,6 +127,22 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
         assert idempotency_index is not None
         assert "UNIQUE" in idempotency_index[0]
         assert "idempotency_key" in idempotency_index[0]
+
+        inventory_purchase_columns = {
+            row[0]
+            for row in connection.execute(
+                """
+                SELECT column_name FROM information_schema.columns
+                WHERE table_schema='public' AND table_name='inventory_purchase_items'
+                """
+            ).fetchall()
+        }
+        assert {"business_id", "transaction_id", "source_product_id", "quantity", "unit_cost", "line_total"} <= inventory_purchase_columns
+        inventory_purchase_index = connection.execute(
+            "SELECT indexdef FROM pg_indexes WHERE schemaname='public' AND indexname='ix_inventory_purchase_items_business_product'"
+        ).fetchone()
+        assert inventory_purchase_index is not None
+        assert "source_product_id" in inventory_purchase_index[0]
 
         accrued_interest_columns = {
             row[0]
