@@ -6534,6 +6534,55 @@ def biofloc_inventory(identity: dict[str, str] = Depends(current_identity)) -> d
                 )
                 cursor.execute(
                     """
+                    SELECT i.source_product_id,
+                           SUM(i.quantity)::numeric(18,4) AS purchased_quantity,
+                           SUM(i.line_total)::numeric(18,2) AS purchased_value
+                    FROM inventory_purchase_items i
+                    JOIN financial_transactions t ON t.id=i.transaction_id AND t.business_id=i.business_id
+                    WHERE i.business_id=%s AND t.status<>'CANCELLED'
+                    GROUP BY i.source_product_id ORDER BY i.source_product_id
+                    """,
+                    (identity["business_id"],),
+                )
+                purchase_totals = cursor.fetchall()
+                movement_type_sign = {str(item.get("id")): int(item.get("afecta_stock") or 0) for item in movement_types}
+                biofloc_entries = {}
+                for movement in movements:
+                    if movement_type_sign.get(str(movement.get("tipo_movimiento_id"))) != 1:
+                        continue
+                    product_id = str(movement.get("producto_id"))
+                    current = biofloc_entries.setdefault(product_id, {"quantity": Decimal("0"), "value": Decimal("0")})
+                    current["quantity"] += Decimal(str(movement.get("cantidad") or "0"))
+                    current["value"] += Decimal(str(movement.get("costo_total") or "0"))
+                purchase_reconciliation = []
+                purchase_reconciliation_complete = True
+                purchase_by_product = {str(item["source_product_id"]): item for item in purchase_totals}
+                for product_id in sorted(set(purchase_by_product) | set(biofloc_entries)):
+                    purchase = purchase_by_product.get(product_id, {})
+                    physical = biofloc_entries.get(product_id, {"quantity": Decimal("0"), "value": Decimal("0")})
+                    purchased_quantity = Decimal(str(purchase.get("purchased_quantity") or "0"))
+                    purchased_value = Decimal(str(purchase.get("purchased_value") or "0"))
+                    quantity_difference = (purchased_quantity - physical["quantity"]).quantize(Decimal("0.0001"))
+                    value_difference = (purchased_value - physical["value"]).quantize(Decimal("0.01"))
+                    reconciled = abs(quantity_difference) <= Decimal("0.001") and abs(value_difference) <= Decimal("0.01")
+                    if not reconciled:
+                        purchase_reconciliation_complete = False
+                    purchase_reconciliation.append({
+                        "source_product_id": product_id,
+                        "purchased_quantity": str(purchased_quantity),
+                        "biofloc_entry_quantity": str(physical["quantity"]),
+                        "quantity_difference": str(quantity_difference),
+                        "purchased_value": str(purchased_value.quantize(Decimal("0.01"))),
+                        "biofloc_entry_value": str(physical["value"].quantize(Decimal("0.01"))),
+                        "value_difference": str(value_difference),
+                        "reconciled": reconciled,
+                    })
+                valuation["complete"] = valuation["complete"] and purchase_reconciliation_complete
+                if not valuation["complete"]:
+                    valuation["value"] = None
+                    valuation["product_values"] = {}
+                cursor.execute(
+                    """
                     SELECT MAX(finished_at) AS last_successful_sync
                     FROM integration_sync_runs
                     WHERE business_id=%s AND source_system='BIOFLOC_ERP' AND status='SUCCEEDED'
@@ -6550,6 +6599,8 @@ def biofloc_inventory(identity: dict[str, str] = Depends(current_identity)) -> d
         "valuation_complete": valuation["complete"],
         "inventory_value": valuation["value"],
         "movement_count": valuation["movement_count"],
+        "purchase_reconciliation_complete": purchase_reconciliation_complete,
+        "purchase_reconciliation": purchase_reconciliation,
         "items": [
             {
                 "source_id": row["source_external_id"],
