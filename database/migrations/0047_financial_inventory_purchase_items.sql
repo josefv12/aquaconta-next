@@ -67,7 +67,7 @@ BEGIN
     END IF;
     RETURN NEW;
 END;
-$;
+$$;
 
 DROP TRIGGER IF EXISTS trg_prevent_inventory_purchase_transaction_change
     ON financial_transactions;
