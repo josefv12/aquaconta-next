@@ -1535,6 +1535,26 @@ def test_biofloc_inventory_purchase_match_is_shared_by_financial_reports():
     assert "_biofloc_purchase_match_sql" in inspect.getsource(simple_financial_statements)
 
 
+
+def test_fixed_asset_purchases_are_excluded_from_accrual_expenses_and_trend_but_remain_cash_outflows():
+    import inspect
+    from app.main import simple_finance_summary, simple_finance_trend
+
+    summary_source = inspect.getsource(simple_finance_summary)
+    trend_source = inspect.getsource(simple_finance_trend)
+
+    # Capitalized purchases are assets, not period expenses.
+    assert '_fixed_asset_purchase_exclusion_sql("financial_transactions")' in summary_source
+    assert '_fixed_asset_purchase_exclusion_sql("t")' in trend_source
+
+    # The cash-flow query is intentionally separate: paying for an asset
+    # remains a real cash disbursement even though it is not an expense.
+    cash_flow_source = summary_source.split("cash_disbursements", 1)[1]
+    assert "simple_cash_movements" in cash_flow_source
+    assert "cash_disbursements" in summary_source
+
+
+
 def test_biofloc_purchase_exclusion_does_not_remove_cash_flow_disbursements():
     import inspect
     from app.main import simple_finance_summary
