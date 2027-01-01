@@ -461,6 +461,7 @@ function BioflocCyclesPage({token,activeOnly=false}:{token:string;activeOnly?:bo
   const [loading,setLoading]=useState(true);
   const [syncing,setSyncing]=useState(false);
   const [error,setError]=useState("");
+  const [financeWarning,setFinanceWarning]=useState("");
   const [notice,setNotice]=useState("");
   const money=(value:string|number|null|undefined)=>value==null?"—":new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value));
   const cycleStatusName=(item:BioflocCycle)=>typeof item.lot.estado==="string"?item.lot.estado:item.lot.estado?.nombre??"—";
@@ -492,13 +493,22 @@ function BioflocCyclesPage({token,activeOnly=false}:{token:string;activeOnly?:bo
       const yearMonth=new Intl.DateTimeFormat("en-US",{month:"2-digit",year:"numeric",timeZone:"America/Bogota"}).formatToParts(new Date());
       const year=yearMonth.find(p=>p.type==="year")?.value;
       const month=yearMonth.find(p=>p.type==="month")?.value;
-      const [cycleRes,financeRes]=await Promise.all([
+      setFinanceWarning("");
+      const [cycleResult,financeResult]=await Promise.allSettled([
         fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/cycles",{headers}),
         fetch(import.meta.env.VITE_API_URL+"/api/v1/cycles/financial-summary?year="+year+"&month="+month,{headers})
       ]);
+      if(cycleResult.status!=="fulfilled")throw new Error("No fue posible conectar con los ciclos de Biofloc.");
+      const cycleRes=cycleResult.value;
       if(!cycleRes.ok)throw new Error("No fue posible cargar los ciclos de Biofloc.");
-      if(!financeRes.ok)throw new Error("No fue posible cargar el resumen financiero de los ciclos.");
-      const [cycleData,financeData]=await Promise.all([cycleRes.json(),financeRes.json()]);
+      const cycleData=await cycleRes.json();
+      let financeData:{cycles:CycleFinancialView[];unassigned_production_costs?:BioflocCycle["costs"] extends infer T?unknown[]:unknown[]}={cycles:[]};
+      if(financeResult.status==="fulfilled"&&financeResult.value.ok){
+        try{financeData=await financeResult.value.json();}
+        catch{setFinanceWarning("Los ciclos cargaron, pero el resumen financiero devolvió una respuesta inválida. Los datos financieros se mostrarán como pendientes.");}
+      }else{
+        setFinanceWarning("Los ciclos productivos cargaron correctamente, pero no fue posible consultar el resumen financiero. Los datos de finanzas y conciliación pueden aparecer incompletos; vuelve a actualizar cuando la API financiera esté disponible.");
+      }
       if(!activeOnly){
         const [statusResult,inventoryResult]=await Promise.allSettled([
           fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/status",{headers}),
@@ -545,7 +555,7 @@ function BioflocCyclesPage({token,activeOnly=false}:{token:string;activeOnly?:bo
   };
   return <section className="vouchers-page">
     <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> {activeOnly?"PRODUCCIÓN EN CURSO":"INTEGRACIÓN OPERATIVA"}</div><h1>{activeOnly?"Ciclos activos":"Ciclos productivos"}</h1><p className="subtitle">{activeOnly?"Consulta visual de los ciclos que están en producción. Selecciona una tarjeta para conocer sus datos, costos y evolución.":"Consulta costos productivos de Biofloc y el resultado financiero por ciclo."}</p></div>{!activeOnly&&<button className="primary-action" onClick={sync} disabled={syncing||loading} title="Traer manualmente los ciclos y costos productivos desde Biofloc ERP">{syncing?"Sincronizando ciclos y costos…":"↻ Sincronizar ciclos y costos"}</button>}</div>
-    {notice&&<div className="success-message">{notice}</div>}{error&&<div className="inline-error">{error}</div>}
+    {notice&&<div className="success-message">{notice}</div>}{error&&<div className="inline-error">{error}</div>}{financeWarning&&<div className="notice">{financeWarning}</div>}
     {!activeOnly&&<section className="panel sync-status-panel"><div className="panel-heading"><div><h2>Conexión con Biofloc ERP</h2><p>Integración unidireccional y credenciales de solo lectura</p></div><span className={latestStatusClass}>{latestStatusLabel}</span></div>
       <div className="sync-summary"><div><span>Última ejecución</span><strong>{latest?.finished_at?new Date(latest.finished_at).toLocaleString("es-CO"):"—"}</strong></div><div><span>Registros leídos</span><strong>{latest?.records_read??"—"}</strong></div><div><span>Registros actualizados</span><strong>{latest?.records_written??"—"}</strong></div></div>
       {latest?.error_summary&&<p className="template-footnote">{latest.error_summary}</p>}
