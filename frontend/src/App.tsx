@@ -785,8 +785,9 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
       try{
         const categoryData=await categoryResult.value.json();
         const loadedCategories=Array.isArray(categoryData.categories)?categoryData.categories:[];
-        setCategories(loadedCategories);
-        if(!category&&loadedCategories.length)setCategory(loadedCategories.find((x:SimpleCategory)=>x.category_type===type)?.id??loadedCategories[0].id);
+        const selectableCategories=loadedCategories.filter((item:SimpleCategory)=>!(item.category_type==="EXPENSE"&&["Alimento","Alevinos","Insumos de biofloc"].includes(item.name)));
+        setCategories(selectableCategories);
+        if(!category&&selectableCategories.length)setCategory(selectableCategories.find((x:SimpleCategory)=>x.category_type===type)?.id??selectableCategories[0].id);
       }catch{setError(current=>current||"No fue posible cargar las categorías.");}
     }else if(categoryResult.status==="rejected"||categoryResult.value?.ok===false){
       setError(current=>current||"Los movimientos cargaron, pero no fue posible cargar las categorías.");
