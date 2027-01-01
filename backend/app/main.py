@@ -6455,6 +6455,135 @@ def biofloc_inventory(identity: dict[str, str] = Depends(current_identity)) -> d
     }
 
 
+class BioflocPurchaseLinkRequest(BaseModel):
+    financial_transaction_id: UUID
+
+
+@app.get("/api/v1/integrations/biofloc/purchases", tags=["integrations"])
+def list_biofloc_purchase_links(identity: dict[str, str] = Depends(current_identity)) -> dict[str, Any]:
+    """List mirrored Biofloc purchases and their explicit AquaConta financial links."""
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT p.source_external_id, p.payload, p.synced_at,
+                           l.financial_transaction_id, t.description AS financial_description,
+                           t.amount AS financial_amount, t.transaction_date AS financial_date,
+                           t.status AS financial_status, c.name AS financial_category
+                    FROM integration_source_records p
+                    LEFT JOIN biofloc_purchase_financial_links l
+                      ON l.business_id=p.business_id
+                     AND l.biofloc_purchase_id=p.source_external_id
+                    LEFT JOIN financial_transactions t
+                      ON t.id=l.financial_transaction_id AND t.business_id=p.business_id
+                    LEFT JOIN financial_categories c ON c.id=t.category_id
+                    WHERE p.business_id=%s AND p.source_system='BIOFLOC_ERP'
+                      AND p.source_entity='purchases' AND p.source_deleted_at IS NULL
+                    ORDER BY (p.payload->>'fecha')::date DESC, p.source_external_id DESC
+                    """,
+                    (identity["business_id"],),
+                )
+                rows=cursor.fetchall()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="No fue posible consultar las compras de Biofloc") from exc
+    return {"purchases": rows}
+
+
+@app.post("/api/v1/integrations/biofloc/purchases/{purchase_id}/link", tags=["integrations"], status_code=201)
+def link_biofloc_purchase(
+    purchase_id: str,
+    request: BioflocPurchaseLinkRequest,
+    identity: dict[str, str] = Depends(current_identity),
+) -> dict[str, Any]:
+    """Explicitly link one mirrored Biofloc purchase to one existing AquaConta expense."""
+    require_write_role(identity)
+    try:
+        with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT payload FROM integration_source_records
+                    WHERE business_id=%s AND source_system='BIOFLOC_ERP'
+                      AND source_entity='purchases' AND source_external_id=%s
+                      AND source_deleted_at IS NULL
+                    FOR SHARE
+                    """,
+                    (identity["business_id"], purchase_id),
+                )
+                purchase_row=cursor.fetchone()
+                if not purchase_row:
+                    raise HTTPException(status_code=404, detail="La compra de Biofloc no existe en el último espejo sincronizado")
+                payload=purchase_row["payload"] or {}
+                details=payload.get("detalles") or []
+                if not details:
+                    raise HTTPException(status_code=409, detail="La compra de Biofloc no tiene detalle de productos; no se puede relacionar")
+                try:
+                    purchase_date=date.fromisoformat(str(payload.get("fecha"))[:10])
+                    purchase_total=quantized_money(Decimal(str(payload.get("total"))))
+                except (ValueError, TypeError, ArithmeticError):
+                    raise HTTPException(status_code=409, detail="La compra de Biofloc no tiene fecha o total válidos")
+                cursor.execute(
+                    """
+                    SELECT t.id,t.amount,t.transaction_date,t.transaction_type,t.status,
+                           c.name AS category_name
+                    FROM financial_transactions t
+                    JOIN financial_categories c ON c.id=t.category_id
+                    WHERE t.id=%s AND t.business_id=%s
+                    FOR UPDATE OF t
+                    """,
+                    (request.financial_transaction_id, identity["business_id"]),
+                )
+                transaction=cursor.fetchone()
+                if not transaction:
+                    raise HTTPException(status_code=404, detail="El movimiento financiero no existe")
+                if transaction["transaction_type"]!="EXPENSE" or transaction["status"]=="CANCELLED":
+                    raise HTTPException(status_code=422, detail="Solo se puede relacionar una compra con un gasto financiero vigente")
+                if transaction["transaction_date"]!=purchase_date or quantized_money(transaction["amount"])!=purchase_total:
+                    raise HTTPException(status_code=409, detail="La fecha y el valor del gasto deben coincidir exactamente con la compra de Biofloc")
+                product_categories=set()
+                for detail in details:
+                    product_id=str(detail.get("producto_id") or "")
+                    cursor.execute(
+                        """
+                        SELECT payload FROM integration_source_records
+                        WHERE business_id=%s AND source_system='BIOFLOC_ERP'
+                          AND source_entity='inventory_stock' AND source_external_id=%s
+                          AND source_deleted_at IS NULL
+                        """,
+                        (identity["business_id"], product_id),
+                    )
+                    product_row=cursor.fetchone()
+                    if not product_row:
+                        raise HTTPException(status_code=409, detail=f"No se encontró el producto Biofloc {product_id} para validar la categoría")
+                    code=str((product_row["payload"] or {}).get("codigo") or "").upper()
+                    category=("Alimento" if code.startswith("AL-") else
+                              "Alevinos" if code.startswith("A-") else
+                              "Insumos de biofloc" if code.startswith("BF-") else None)
+                    if category is None:
+                        raise HTTPException(status_code=409, detail=f"El código del producto {code or product_id} no permite validar la categoría financiera")
+                    product_categories.add(category)
+                if len(product_categories)!=1 or transaction["category_name"] not in product_categories:
+                    raise HTTPException(status_code=409, detail="La categoría financiera no coincide con todos los productos de la compra")
+                cursor.execute(
+                    """
+                    INSERT INTO biofloc_purchase_financial_links(
+                        business_id,biofloc_purchase_id,financial_transaction_id,linked_by
+                    ) VALUES (%s,%s,%s,%s)
+                    RETURNING id,biofloc_purchase_id,financial_transaction_id,linked_at
+                    """,
+                    (identity["business_id"],purchase_id,request.financial_transaction_id,identity["user_id"]),
+                )
+                link=cursor.fetchone()
+    except HTTPException:
+        raise
+    except psycopg.errors.UniqueViolation as exc:
+        raise HTTPException(status_code=409, detail="La compra de Biofloc o el movimiento financiero ya está relacionado con otro registro") from exc
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503, detail="No fue posible guardar la relación entre la compra y el movimiento financiero") from exc
+    return {"link": link}
+
+
 # Fixed assets: acquisition value only. AquaConta does not calculate depreciation.
 class SimpleFixedAssetInput(BaseModel):
     name: str = Field(min_length=2, max_length=160)
