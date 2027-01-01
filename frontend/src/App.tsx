@@ -640,15 +640,20 @@ function SharedExpensesPage({token,onRegister}:{token:string;onRegister:()=>void
     setLoading(true);setError("");setExpenses([]);setCycles([]);
     try{
       const headers={Authorization:"Bearer "+token};
-      const [expenseResponse,categoryResponse]=await Promise.all([
-        fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/shared-expenses",{headers}),
-        fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/categories",{headers})
-      ]);
+      const expenseResponse=await fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/shared-expenses",{headers});
       if(!expenseResponse.ok)throw new Error("No fue posible cargar los gastos compartidos.");
-      if(!categoryResponse.ok)throw new Error("No fue posible cargar las categorías de gastos.");
-      const [expenseData,categoryData]=await Promise.all([expenseResponse.json(),categoryResponse.json()]);
-      setExpenses(expenseData.expenses??[]);
-      setCategories((categoryData.categories??[]).filter((item:SimpleCategory)=>item.category_type==="EXPENSE"));
+      const expenseData=await expenseResponse.json();
+      setExpenses(Array.isArray(expenseData.expenses)?expenseData.expenses:[]);
+      // Categories are only needed for editing/correcting an expense; they must
+      // never prevent the expense history itself from rendering.
+      try{
+        const categoryResponse=await fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/categories",{headers});
+        if(!categoryResponse.ok)throw new Error("No fue posible cargar las categorías de gastos.");
+        const categoryData=await categoryResponse.json();
+        setCategories((Array.isArray(categoryData.categories)?categoryData.categories:[]).filter((item:SimpleCategory)=>item.category_type==="EXPENSE"));
+      }catch{
+        setCategories([]);
+      }
       const cycleResponse=await fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/cycles",{headers});
       if(cycleResponse.ok){
         const cycleData=await cycleResponse.json();
