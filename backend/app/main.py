@@ -6692,7 +6692,7 @@ def link_biofloc_purchase(
                     raise HTTPException(status_code=409, detail="La compra de Biofloc no tiene fecha o total válidos")
                 cursor.execute(
                     """
-                    SELECT t.id,t.amount,t.transaction_date,t.transaction_type,t.status,
+                    SELECT t.id,t.amount,t.transaction_date,t.transaction_type,t.status,t.created_at,
                            c.name AS category_name
                     FROM financial_transactions t
                     JOIN financial_categories c ON c.id=t.category_id
@@ -6709,6 +6709,7 @@ def link_biofloc_purchase(
                 if transaction["transaction_date"]!=purchase_date or quantized_money(transaction["amount"])!=purchase_total:
                     raise HTTPException(status_code=409, detail="La fecha y el valor del gasto deben coincidir exactamente con la compra de Biofloc")
                 product_categories=set()
+                purchase_item_rows=[]
                 for detail in details:
                     product_id=str(detail.get("producto_id") or "")
                     cursor.execute(
@@ -6723,7 +6724,8 @@ def link_biofloc_purchase(
                     product_row=cursor.fetchone()
                     if not product_row:
                         raise HTTPException(status_code=409, detail=f"No se encontró el producto Biofloc {product_id} para validar la categoría")
-                    code=str((product_row["payload"] or {}).get("codigo") or "").upper()
+                    product_payload=product_row["payload"] or {}
+                    code=str(product_payload.get("codigo") or "").upper()
                     category=("Alimento" if code.startswith("AL-") else
                               "Alevinos" if code.startswith("A-") else
                               "Insumos de biofloc" if code.startswith("BF-") else None)
@@ -6735,31 +6737,50 @@ def link_biofloc_purchase(
                         raise HTTPException(status_code=409, detail="Una línea de la compra no tiene identificador estable para verificar su entrada de inventario")
                     cursor.execute(
                         """
-                        SELECT payload FROM integration_source_records
-                        WHERE business_id=%s AND source_system='BIOFLOC_ERP'
-                          AND source_entity='inventory_movements' AND source_deleted_at IS NULL
-                          AND payload->>'referencia_tipo'='DETALLE_COMPRA'
-                          AND payload->>'referencia_id'=%s
+                        SELECT m.payload,mt.payload->>'afecta_stock' AS affects_stock
+                        FROM integration_source_records m
+                        JOIN integration_source_records mt
+                          ON mt.business_id=m.business_id AND mt.source_system='BIOFLOC_ERP'
+                         AND mt.source_entity='inventory_movement_types'
+                         AND mt.source_external_id=m.payload->>'tipo_movimiento_id'
+                         AND mt.source_deleted_at IS NULL
+                        WHERE m.business_id=%s AND m.source_system='BIOFLOC_ERP'
+                          AND m.source_entity='inventory_movements' AND m.source_deleted_at IS NULL
+                          AND m.payload->>'referencia_tipo'='DETALLE_COMPRA'
+                          AND m.payload->>'referencia_id'=%s
                         """,
                         (identity["business_id"], detail_id),
                     )
-                    purchase_movements=[row["payload"] for row in cursor.fetchall()]
-                    if len(purchase_movements)!=1:
+                    purchase_movement_rows=cursor.fetchall()
+                    if len(purchase_movement_rows)!=1:
                         raise HTTPException(status_code=409, detail=f"La línea de compra {detail_id} no tiene exactamente una entrada de inventario sincronizada")
-                    movement=purchase_movements[0]
+                    movement_row=purchase_movement_rows[0]
+                    movement=movement_row["payload"]
                     try:
                         movement_quantity=Decimal(str(movement.get("cantidad")))
                         movement_cost=quantized_money(Decimal(str(movement.get("costo_total"))))
                         detail_quantity=Decimal(str(detail.get("cantidad")))
+                        detail_unit_cost=Decimal(str(detail.get("precio_unitario")))
                         detail_subtotal=quantized_money(Decimal(str(detail.get("subtotal"))))
                     except (ValueError, TypeError, ArithmeticError):
                         raise HTTPException(status_code=409, detail=f"La entrada de inventario de la línea {detail_id} tiene cantidades o costos inválidos")
                     movement_date=_biofloc_detail_local_date(movement.get("fecha_hora")) if movement.get("fecha_hora") else None
                     if (str(movement.get("producto_id"))!=product_id
+                        or movement_row["affects_stock"]!="1"
                         or movement_quantity!=detail_quantity
                         or movement_cost!=detail_subtotal
+                        or quantized_money(detail_quantity*detail_unit_cost)!=detail_subtotal
                         or movement_date!=purchase_date):
                         raise HTTPException(status_code=409, detail=f"La entrada de inventario de la línea {detail_id} no coincide con el detalle de compra")
+                    purchase_item_rows.append({
+                        "source_product_id":product_id,
+                        "product_code":product_payload.get("codigo") or "",
+                        "product_name":product_payload.get("nombre") or "",
+                        "unit":product_payload.get("unidad_comercial") or product_payload.get("unidad") or "und",
+                        "quantity":detail_quantity,
+                        "unit_cost":detail_unit_cost,
+                        "line_total":detail_subtotal,
+                    })
                 if len(product_categories)!=1 or transaction["category_name"] not in product_categories:
                     raise HTTPException(status_code=409, detail="La categoría financiera no coincide con todos los productos de la compra")
                 cursor.execute(
@@ -6772,6 +6793,17 @@ def link_biofloc_purchase(
                     (identity["business_id"],purchase_id,request.financial_transaction_id,identity["user_id"]),
                 )
                 link=cursor.fetchone()
+                for item in purchase_item_rows:
+                    cursor.execute(
+                        """INSERT INTO inventory_purchase_items(
+                             business_id,transaction_id,source_product_id,product_code,product_name,unit,
+                             quantity,unit_cost,line_total,source_purchase_id,created_at)
+                           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                           ON CONFLICT (business_id,transaction_id,source_product_id) DO NOTHING""",
+                        (identity["business_id"],request.financial_transaction_id,item["source_product_id"],
+                         item["product_code"],item["product_name"],item["unit"],item["quantity"],
+                         item["unit_cost"],item["line_total"],purchase_id,transaction["created_at"]),
+                    )
     except HTTPException:
         raise
     except psycopg.errors.UniqueViolation as exc:
