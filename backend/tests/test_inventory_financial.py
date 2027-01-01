@@ -35,8 +35,8 @@ def test_inventory_valuation_historical_cutoff_ignores_future_movements_and_curr
         stock, movement_types, movements, date(2026, 10, 31), reconcile_stock=False
     )
 
-    assert result["complete"] is True
-    assert result["value"] == "300.00"
+    assert result["complete"] is False
+    assert result["value"] is None
     assert result["movement_count"] == 1
     assert result["products_with_stock"] == 1
 
@@ -105,7 +105,7 @@ def test_inventory_valuation_is_pending_when_biofloc_exit_cost_differs_from_weig
     assert result["value"] is None
 
 
-def test_historical_inventory_cutoff_ignores_invalid_future_movement():
+def test_invalid_future_movement_keeps_full_ledger_valuation_pending():
     stock = [{"producto_id": 1, "stock_actual": "100"}]
     movement_types = [{"id": 1, "afecta_stock": 1}]
     movements = [
