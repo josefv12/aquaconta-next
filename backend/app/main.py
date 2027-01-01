@@ -4334,7 +4334,7 @@ def _calculate_inventory_valuation(
     movement_rows: list[dict[str,Any]],
     as_of: date,
 ) -> dict[str,Any]:
-    """Value stock at a cutoff date and reconcile the full ledger to Biofloc's current quantities."""
+    """Value inventory at a historical cutoff without comparing it to today's stock."""
     stock_by_product={
         str(row.get("producto_id")):Decimal(str(row.get("stock_actual") or "0"))
         for row in stock_rows if row.get("producto_id") is not None
@@ -4345,26 +4345,26 @@ def _calculate_inventory_valuation(
         if row.get("id") is not None and str(row.get("afecta_stock")) in {"-1","1"}
     }
     ordered=[]
-    complete=True
+    ledger_complete=True
     for row in movement_rows:
         try:
             movement_type=affects_by_type.get(str(row.get("tipo_movimiento_id")))
             product_id=str(row.get("producto_id"))
             quantity=Decimal(str(row.get("cantidad")))
             if movement_type is None or row.get("costo_total") is None or not row.get("fecha_hora"):
-                complete=False
+                ledger_complete=False
                 continue
             cost_total=_statement_money(row.get("costo_total"))
             if quantity<=0 or cost_total<0:
-                complete=False
+                ledger_complete=False
                 continue
             timestamp=datetime.fromisoformat(str(row["fecha_hora"]).replace("Z","+00:00"))
             ordered.append((timestamp,int(row.get("id") or 0),product_id,quantity,movement_type,cost_total))
         except (ValueError,TypeError,ArithmeticError):
-            complete=False
+            ledger_complete=False
     ordered.sort(key=lambda item:(item[0],item[1]))
     if not stock_rows:
-        complete=False
+        ledger_complete=False
 
     def replay(events):
         quantities:dict[str,Decimal]={}
@@ -4387,25 +4387,30 @@ def _calculate_inventory_valuation(
                 values[product_id]=max(Decimal("0.00"),previous_value-salida_value)
         return quantities,values,valid
 
-    current_quantity,current_values,current_valid=replay(ordered)
-    complete=complete and current_valid
-    for product_id,stock in stock_by_product.items():
-        if abs(current_quantity.get(product_id,Decimal("0"))-stock)>Decimal("0.001"):
-            complete=False
-    for product_id,calculated in current_quantity.items():
-        if product_id not in stock_by_product and abs(calculated)>Decimal("0.001"):
-            complete=False
-
-    cutoff_events=[event for event in ordered if (event[0].astimezone(ZoneInfo("America/Bogota")).date() if event[0].tzinfo else event[0].date())<=as_of]
+    cutoff_events=[
+        event for event in ordered
+        if (event[0].astimezone(ZoneInfo("America/Bogota")).date() if event[0].tzinfo else event[0].date())<=as_of
+    ]
     cutoff_quantity,cutoff_values,cutoff_valid=replay(cutoff_events)
-    complete=complete and cutoff_valid
+    complete=ledger_complete and cutoff_valid
+
+    # The Biofloc stock snapshot is current-state data. It is only a valid
+    # reconciliation target for a valuation made at today's date, never for
+    # an earlier balance-sheet cutoff.
+    today=datetime.now(ZoneInfo("America/Bogota")).date()
+    if as_of>=today:
+        current_quantity,current_values,current_valid=replay(ordered)
+        complete=complete and current_valid
+        for product_id,stock in stock_by_product.items():
+            if abs(current_quantity.get(product_id,Decimal("0"))-stock)>Decimal("0.001"):
+                complete=False
+        for product_id,calculated in current_quantity.items():
+            if product_id not in stock_by_product and abs(calculated)>Decimal("0.001"):
+                complete=False
+
     for product_id,quantity in cutoff_quantity.items():
         if quantity<0 or (quantity==0 and abs(cutoff_values.get(product_id,Decimal("0")))>Decimal("0.01")):
             complete=False
-    for product_id,quantity in cutoff_quantity.items():
-        if quantity>0 and product_id not in cutoff_values:
-            complete=False
-
     inventory_value=sum(cutoff_values.values(),Decimal("0.00")).quantize(Decimal("0.01"))
     if inventory_value<0:
         complete=False
@@ -4423,7 +4428,6 @@ def _calculate_inventory_valuation(
         "products_without_valuation":products_with_stock if not complete else 0,
         "movement_count":len(cutoff_events),
     }
-
 
 @app.get("/api/v1/finance/dashboard", tags=["reports"])
 def simple_finance_dashboard(
