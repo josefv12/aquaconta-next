@@ -6581,6 +6581,7 @@ def simple_budget_performance(budget_id: UUID,identity: dict[str,str] = Depends(
 @app.get("/api/v1/integrations/biofloc/inventory", tags=["integrations"])
 def biofloc_inventory(identity: dict[str, str] = Depends(current_identity)) -> dict[str, Any]:
     """Latest read-only Biofloc inventory snapshot."""
+    today=datetime.now(ZoneInfo("America/Bogota")).date()
     try:
         with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
             with connection.cursor() as cursor:
@@ -6623,11 +6624,11 @@ def biofloc_inventory(identity: dict[str, str] = Depends(current_identity)) -> d
                        WHERE i.business_id=%s AND t.transaction_date<=%s
                          AND (t.status<>'CANCELLED' OR (t.cancelled_at::date>%s AND (t.created_at AT TIME ZONE 'America/Bogota')::date<=%s))
                        GROUP BY i.source_product_id""",
-                    (identity["business_id"],datetime.now(ZoneInfo("America/Bogota")).date(),datetime.now(ZoneInfo("America/Bogota")).date(),datetime.now(ZoneInfo("America/Bogota")).date()),
+                    (identity["business_id"],today,today,today),
                 )
                 purchase_rows=cursor.fetchall()
                 valuation = _calculate_inventory_valuation(
-                    stock_payloads, movement_types, movements, datetime.now(ZoneInfo("America/Bogota")).date(),
+                    stock_payloads, movement_types, movements, today,
                     purchase_rows=purchase_rows
                 )
                 cursor.execute(
