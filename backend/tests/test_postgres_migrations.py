@@ -26,7 +26,7 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
     repo_root = Path(__file__).resolve().parents[2]
     migration_dir = repo_root / "database" / "migrations"
     migrations = sorted(migration_dir.glob("[0-9][0-9][0-9][0-9]_*.sql"))
-    assert len(migrations) == 46, "Update this smoke test when adding a migration"
+    assert len(migrations) == 47, "Update this smoke test when adding a migration"
 
     for migration in migrations:
         subprocess.run(
@@ -42,7 +42,7 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
         ).fetchall()
         applied_versions = {row[0] for row in applied}
         assert {"0001", "0002", "0005", "0006", "0020", "0021", "0022", "0023", "0024", "0025", "0026", "0027", "0028"} <= applied_versions
-        assert applied[-1][0] == "0046"
+        assert applied[-1][0] == "0047"
 
         login_limit_columns = {
             row[0]
@@ -121,6 +121,23 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
             """
         ).fetchall()
         assert ("trg_prevent_linked_biofloc_purchase_financial_change",) in linked_purchase_trigger
+
+        inventory_purchase_columns = {
+            row[0] for row in connection.execute(
+                """SELECT column_name FROM information_schema.columns
+                   WHERE table_schema='public' AND table_name='inventory_purchase_items'"""
+            ).fetchall()
+        }
+        assert {"business_id","transaction_id","source_product_id","quantity","unit_cost","line_total","source_purchase_id"} <= inventory_purchase_columns
+        inventory_purchase_index = connection.execute(
+            "SELECT indexdef FROM pg_indexes WHERE schemaname='public' AND indexname='ix_inventory_purchase_items_business_product'"
+        ).fetchone()
+        assert inventory_purchase_index is not None
+        assert "source_product_id" in inventory_purchase_index[0]
+        inventory_purchase_trigger = connection.execute(
+            "SELECT tgname FROM pg_trigger WHERE tgrelid='public.inventory_purchase_items'::regclass AND NOT tgisinternal"
+        ).fetchall()
+        assert ("trg_validate_inventory_purchase_item_business",) in inventory_purchase_trigger
 
         fixed_asset_indexes = connection.execute(
             """SELECT indexname, indexdef FROM pg_indexes
