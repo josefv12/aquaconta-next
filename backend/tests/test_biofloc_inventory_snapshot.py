@@ -324,3 +324,24 @@ def test_inventory_valuation_uses_weighted_average_when_purchase_cost_changes():
     assert result["complete"] is True
     assert result["value"] == "300.00"
     assert result["product_values"] == {"7": "300.00"}
+
+
+def test_historical_inventory_valuation_ignores_malformed_future_movement():
+    from datetime import date
+    from app.main import _calculate_inventory_valuation
+
+    result = _calculate_inventory_valuation(
+        [{"producto_id": 7, "stock_actual": "5.000"}],
+        [{"id": 1, "afecta_stock": 1}, {"id": 2, "afecta_stock": -1}],
+        [
+            {"id": 1, "producto_id": 7, "tipo_movimiento_id": 1, "cantidad": "10", "costo_total": "200", "fecha_hora": "2026-12-01T10:00:00Z"},
+            {"id": 2, "producto_id": 7, "tipo_movimiento_id": 2, "cantidad": "5", "costo_total": "100", "fecha_hora": "2026-12-10T10:00:00Z"},
+            {"id": 3, "producto_id": 7, "tipo_movimiento_id": 1, "cantidad": "2", "costo_total": None, "fecha_hora": "2027-01-02T10:00:00Z"},
+        ],
+        date(2026, 12, 31),
+    )
+
+    assert result["complete"] is True
+    assert result["value"] == "100.00"
+    assert result["movement_count"] == 2
+
