@@ -4334,7 +4334,7 @@ def _calculate_inventory_valuation(
     movement_rows: list[dict[str,Any]],
     as_of: date,
 ) -> dict[str,Any]:
-    """Reconcile Biofloc stock quantities and value remaining stock at weighted-average cost."""
+    """Value stock at a cutoff date and reconcile the full ledger to Biofloc's current quantities."""
     stock_by_product={
         str(row.get("producto_id")):Decimal(str(row.get("stock_actual") or "0"))
         for row in stock_rows if row.get("producto_id") is not None
@@ -4363,55 +4363,65 @@ def _calculate_inventory_valuation(
         except (ValueError,TypeError,ArithmeticError):
             complete=False
     ordered.sort(key=lambda item:(item[0],item[1]))
-
     if not stock_rows:
         complete=False
-    current_quantity:dict[str,Decimal]={}
-    inventory_value_by_product:dict[str,Decimal]={}
-    for _timestamp,_movement_id,product_id,quantity,affects_stock,cost_total in ordered:
-        previous_quantity=current_quantity.get(product_id,Decimal("0"))
-        previous_value=inventory_value_by_product.get(product_id,Decimal("0.00"))
-        if affects_stock==1:
-            current_quantity[product_id]=previous_quantity+quantity
-            inventory_value_by_product[product_id]=previous_value+cost_total
-        else:
-            if previous_quantity<=0 or quantity>previous_quantity:
-                complete=False
-                current_quantity[product_id]=previous_quantity-quantity
-                continue
-            average_unit_cost=previous_value/previous_quantity
-            salida_value=(average_unit_cost*quantity).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
-            current_quantity[product_id]=previous_quantity-quantity
-            inventory_value_by_product[product_id]=max(Decimal("0.00"),previous_value-salida_value)
 
+    def replay(events):
+        quantities:dict[str,Decimal]={}
+        values:dict[str,Decimal]={}
+        valid=True
+        for _timestamp,_movement_id,product_id,quantity,affects_stock,cost_total in events:
+            previous_quantity=quantities.get(product_id,Decimal("0"))
+            previous_value=values.get(product_id,Decimal("0.00"))
+            if affects_stock==1:
+                quantities[product_id]=previous_quantity+quantity
+                values[product_id]=previous_value+cost_total
+            else:
+                if previous_quantity<=0 or quantity>previous_quantity:
+                    valid=False
+                    quantities[product_id]=previous_quantity-quantity
+                    continue
+                average_unit_cost=previous_value/previous_quantity
+                salida_value=(average_unit_cost*quantity).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
+                quantities[product_id]=previous_quantity-quantity
+                values[product_id]=max(Decimal("0.00"),previous_value-salida_value)
+        return quantities,values,valid
+
+    current_quantity,current_values,current_valid=replay(ordered)
+    complete=complete and current_valid
     for product_id,stock in stock_by_product.items():
-        calculated=current_quantity.get(product_id,Decimal("0"))
-        if abs(calculated-stock)>Decimal("0.001"):
+        if abs(current_quantity.get(product_id,Decimal("0"))-stock)>Decimal("0.001"):
             complete=False
     for product_id,calculated in current_quantity.items():
         if product_id not in stock_by_product and abs(calculated)>Decimal("0.001"):
             complete=False
 
-    products_with_stock=sum(1 for quantity in stock_by_product.values() if quantity>0)
-    for product_id,quantity in stock_by_product.items():
-        if quantity>0 and product_id not in inventory_value_by_product:
+    cutoff_events=[event for event in ordered if event[0].date()<=as_of]
+    cutoff_quantity,cutoff_values,cutoff_valid=replay(cutoff_events)
+    complete=complete and cutoff_valid
+    for product_id,quantity in cutoff_quantity.items():
+        if quantity<0 or (quantity==0 and abs(cutoff_values.get(product_id,Decimal("0")))>Decimal("0.01")):
             complete=False
-        if quantity==0 and abs(inventory_value_by_product.get(product_id,Decimal("0")))>Decimal("0.01"):
+    for product_id,quantity in cutoff_quantity.items():
+        if quantity>0 and product_id not in cutoff_values:
             complete=False
-    inventory_value=sum(inventory_value_by_product.values(),Decimal("0.00")).quantize(Decimal("0.01"))
+
+    inventory_value=sum(cutoff_values.values(),Decimal("0.00")).quantize(Decimal("0.01"))
     if inventory_value<0:
         complete=False
     product_values={
         product_id:str(value.quantize(Decimal("0.01")))
-        for product_id,value in inventory_value_by_product.items()
+        for product_id,value in cutoff_values.items()
+        if cutoff_quantity.get(product_id,Decimal("0"))>0
     }
+    products_with_stock=sum(1 for quantity in cutoff_quantity.values() if quantity>0)
     return {
         "complete":complete,
         "value":str(inventory_value) if complete else None,
         "product_values":product_values if complete else {},
         "products_with_stock":products_with_stock,
         "products_without_valuation":products_with_stock if not complete else 0,
-        "movement_count":len(movement_rows),
+        "movement_count":len(cutoff_events),
     }
 
 
