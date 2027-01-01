@@ -6587,9 +6587,11 @@ def link_biofloc_purchase(
                         detail_subtotal=quantized_money(Decimal(str(detail.get("subtotal"))))
                     except (ValueError, TypeError, ArithmeticError):
                         raise HTTPException(status_code=409, detail=f"La entrada de inventario de la línea {detail_id} tiene cantidades o costos inválidos")
+                    movement_date=_biofloc_detail_local_date(movement.get("fecha_hora")) if movement.get("fecha_hora") else None
                     if (str(movement.get("producto_id"))!=product_id
                         or movement_quantity!=detail_quantity
-                        or movement_cost!=detail_subtotal):
+                        or movement_cost!=detail_subtotal
+                        or movement_date!=purchase_date):
                         raise HTTPException(status_code=409, detail=f"La entrada de inventario de la línea {detail_id} no coincide con el detalle de compra")
                 if len(product_categories)!=1 or transaction["category_name"] not in product_categories:
                     raise HTTPException(status_code=409, detail="La categoría financiera no coincide con todos los productos de la compra")
