@@ -4028,7 +4028,7 @@ def simple_finance_trend(
                              WHEN t.transaction_type='INCOME' AND c.name='Aportes del propietario' AND t.status='PAID'
                              THEN t.amount ELSE 0 END),0)::numeric(18,2) AS owner_contributions,
                            COALESCE(SUM(CASE
-                             WHEN t.transaction_type='EXPENSE' THEN t.amount ELSE 0 END),0)::numeric(18,2) AS expense
+                             WHEN t.transaction_type='EXPENSE' AND {_fixed_asset_purchase_exclusion_sql("t")} THEN t.amount ELSE 0 END),0)::numeric(18,2) AS expense
                          FROM financial_transactions t
                          JOIN financial_categories c ON c.id=t.category_id
                          WHERE t.business_id=%s
@@ -4126,7 +4126,7 @@ def simple_finance_summary(
                 cursor.execute(
                     f"""SELECT
                          COALESCE(SUM(CASE WHEN transaction_type='INCOME' AND c.name IN ('Venta de pescado','Venta de tilapia') THEN amount ELSE 0 END),0) AS income_recognized,
-                         COALESCE(SUM(CASE WHEN transaction_type='EXPENSE' AND NOT ({purchase_match}) THEN amount ELSE 0 END),0) AS expenses_recognized,
+                         COALESCE(SUM(CASE WHEN transaction_type='EXPENSE' AND NOT ({purchase_match}) AND {_fixed_asset_purchase_exclusion_sql("financial_transactions")} THEN amount ELSE 0 END),0) AS expenses_recognized,
                          COALESCE(SUM(CASE WHEN transaction_type='INCOME' AND c.name<>'Aportes del propietario' THEN
                            amount-CASE WHEN %s::date IS NULL THEN paid_amount ELSE COALESCE((
                              SELECT SUM(m.amount) FROM simple_cash_movements m
