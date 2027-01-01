@@ -4396,7 +4396,7 @@ def _calculate_inventory_valuation(
         if product_id not in stock_by_product and abs(calculated)>Decimal("0.001"):
             complete=False
 
-    cutoff_events=[event for event in ordered if event[0].date()<=as_of]
+    cutoff_events=[event for event in ordered if (event[0].astimezone(ZoneInfo("America/Bogota")).date() if event[0].tzinfo else event[0].date())<=as_of]
     cutoff_quantity,cutoff_values,cutoff_valid=replay(cutoff_events)
     complete=complete and cutoff_valid
     for product_id,quantity in cutoff_quantity.items():
