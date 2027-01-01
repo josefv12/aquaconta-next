@@ -6638,11 +6638,21 @@ def biofloc_inventory(identity: dict[str, str] = Depends(current_identity)) -> d
                 )
                 movements = [row["payload"] for row in cursor.fetchall()]
                 stock_payloads = [row["payload"] for row in rows]
+                today=datetime.now(ZoneInfo("America/Bogota")).date()
+                cursor.execute(
+                    """SELECT i.source_product_id, SUM(i.quantity)::numeric(18,4) AS purchased_quantity,
+                              SUM(i.line_total)::numeric(18,2) AS purchased_value
+                       FROM inventory_purchase_items i
+                       JOIN financial_transactions t ON t.id=i.transaction_id AND t.business_id=i.business_id
+                       WHERE i.business_id=%s AND t.transaction_date<=%s
+                         AND (t.created_at AT TIME ZONE 'America/Bogota')::date<=%s
+                         AND (t.status<>'CANCELLED' OR t.cancelled_at::date>%s)
+                       GROUP BY i.source_product_id""",
+                    (identity["business_id"],today,today,today),
+                )
+                purchase_rows=cursor.fetchall()
                 valuation = _calculate_inventory_valuation(
-                    stock_payloads,
-                    movement_types,
-                    movements,
-                    datetime.now(ZoneInfo("America/Bogota")).date(),
+                    stock_payloads,movement_types,movements,today,purchase_rows=purchase_rows
                 )
                 cursor.execute(
                     """
@@ -6662,6 +6672,8 @@ def biofloc_inventory(identity: dict[str, str] = Depends(current_identity)) -> d
         "valuation_complete": valuation["complete"],
         "inventory_value": valuation["value"],
         "movement_count": valuation["movement_count"],
+        "purchase_reconciliation_complete": valuation["purchase_reconciliation_complete"],
+        "purchase_reconciliation": valuation["purchase_reconciliation"],
         "items": [
             {
                 "source_id": row["source_external_id"],
