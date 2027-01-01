@@ -32,7 +32,7 @@ def test_inventory_valuation_historical_cutoff_ignores_future_movements_and_curr
     ]
 
     result = _calculate_inventory_valuation(
-        stock, movement_types, movements, date(2026, 10, 31), reconcile_stock=False
+        stock, movement_types, movements, date(2026, 10, 31)
     )
 
     assert result["complete"] is False
@@ -114,7 +114,7 @@ def test_invalid_future_movement_keeps_full_ledger_valuation_pending():
     ]
 
     result = _calculate_inventory_valuation(
-        stock, movement_types, movements, date(2026, 10, 31), reconcile_stock=False
+        stock, movement_types, movements, date(2026, 10, 31)
     )
 
     assert result["complete"] is True
