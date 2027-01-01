@@ -4414,14 +4414,13 @@ def _calculate_inventory_valuation(
     # reconciliation target for a valuation made at today's date, never for
     # an earlier balance-sheet cutoff.
     today=datetime.now(ZoneInfo("America/Bogota")).date()
-    if as_of>=today:
-        current_quantity,current_values,current_valid=replay(ordered)
+    if as_of==today:
         current_ledger_complete=all(invalid_date is not None and invalid_date>today for invalid_date in invalid_movement_dates)
-        complete=complete and current_valid and current_ledger_complete
+        complete=complete and current_ledger_complete
         for product_id,stock in stock_by_product.items():
-            if abs(current_quantity.get(product_id,Decimal("0"))-stock)>Decimal("0.001"):
+            if abs(cutoff_quantity.get(product_id,Decimal("0"))-stock)>Decimal("0.001"):
                 complete=False
-        for product_id,calculated in current_quantity.items():
+        for product_id,calculated in cutoff_quantity.items():
             if product_id not in stock_by_product and abs(calculated)>Decimal("0.001"):
                 complete=False
 
