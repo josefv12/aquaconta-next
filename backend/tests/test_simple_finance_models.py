@@ -1663,14 +1663,38 @@ def test_operating_revenue_counts_only_fish_sales_across_financial_views():
     assert 'name in {"Venta de pescado","Venta de tilapia"}' in income_builder_source
 
 
-def test_effective_cash_movement_queries_exclude_both_reversal_sides():
+def test_effective_cash_movement_queries_respect_reversal_dates():
     from pathlib import Path
+    import inspect
+    from app.main import (
+        financial_documents_aging,
+        dashboard_report,
+        cycle_financial_summary,
+        simple_finance_summary,
+        simple_financial_statements,
+    )
+
     code = (Path(__file__).resolve().parents[1] / "app" / "main.py").read_text(encoding="utf-8")
-    assert "m.reversal_of_movement_id IS NULL" in code
-    assert "rev.reversal_of_movement_id=m.id" in code
-    balance_source = __import__("inspect").getsource(main_module.lock_and_get_cash_balance)
-    assert "reversal_of_movement_id IS NULL" in balance_source
-    assert "NOT EXISTS" in balance_source
+    balance_source = inspect.getsource(main_module.lock_and_get_cash_balance)
+    assert "WHEN movement_type='EXPENSE' THEN -amount" in balance_source
+    assert "reversal_of_movement_id IS NULL" not in balance_source
+    assert "NOT EXISTS" not in balance_source
+
+    # Historical reports must retain original and signed reversal movements,
+    # with their own movement_date controlling the reporting cutoff.
+    for report in (
+        financial_documents_aging,
+        dashboard_report,
+        cycle_financial_summary,
+        simple_finance_summary,
+        simple_financial_statements,
+    ):
+        source = inspect.getsource(report)
+        assert "reversal_of_movement_id IS NULL" not in source
+        assert "NOT EXISTS (SELECT 1 FROM simple_cash_movements rev" not in source
+
+    # The movement list intentionally hides both sides of a completed reversal
+    # from the ordinary active-movements view.
     list_source = code.split('def list_simple_cash_movements', 1)[1].split('\n\n', 1)[0]
     assert "reversal_of_movement_id IS NULL" in list_source
     assert "NOT EXISTS" in list_source
