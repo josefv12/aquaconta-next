@@ -3362,7 +3362,7 @@ def lock_and_get_cash_balance(cursor: Any, business_id: str, cash_location: str,
                ),0))::numeric(18,2) AS balance
            FROM simple_cash_movements
            WHERE business_id=%s AND cash_location=%s
-             AND (%s::boolean=FALSE OR movement_date>=%s::date)
+             AND (%s::boolean=FALSE OR movement_date>=%s::date)""",
         (account["opening_balance"] if account["opening_balance_configured"] else Decimal("0"),
          business_id,cash_location,account["opening_balance_configured"],account["opening_date"]),
     )
@@ -5354,7 +5354,7 @@ def create_simple_cash_transfer(
                                                                WHEN movement_type='EXPENSE' THEN -amount ELSE 0 END),0))::numeric(18,2) AS balance
                        FROM simple_cash_movements
                        WHERE business_id=%s AND cash_location=%s AND movement_date<=%s::date
-                         AND (%s::boolean=FALSE OR movement_date>=%s::date)
+                         AND (%s::boolean=FALSE OR movement_date>=%s::date)""",
                     (source["opening_balance"],identity["business_id"],request.source,request.movement_date,
                      source["opening_balance_configured"],source["opening_date"]),
                 )
