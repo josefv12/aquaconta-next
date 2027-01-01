@@ -285,42 +285,73 @@ type BioflocSyncRun = {id:string;started_at:string;finished_at:string|null;statu
 
 function InventoryPage({token}:{token:string}){
   type InventoryItem={source_id:string;codigo:string;nombre:string;unidad:string;unidad_comercial:string;stock_actual:string|number;stock_minimo:string|number;financial_inventory_value:string|null;financial_unit_value:string|null;synced_at:string};
-  type Purchase={source_external_id:string;payload:{fecha:string;proveedor?:string|null;total:string|number;detalles?:{producto_id:number;cantidad:string|number;precio_unitario:string|number;subtotal:string|number}[]};financial_transaction_id:string|null;financial_description:string|null;financial_amount:string|number|null;financial_date:string|null;financial_status:string|null;financial_category:string|null};
+  type BioflocPurchase={source_external_id:string;payload:{fecha:string;proveedor?:string|null;total:string|number;detalles?:{id:number;producto_id:number;cantidad:string|number;precio_unitario:string|number;subtotal:string|number}[]};financial_transaction_id:string|null;financial_description:string|null;financial_amount:string|number|null;financial_date:string|null;financial_status:string|null;financial_category:string|null};
   type Expense={id:string;description:string;amount:string|number;transaction_date:string;status:string;category_name:string};
+  type FinancialPurchase={id:string;description:string;amount:string;transaction_date:string;status:string;paid_amount:string;third_party_name:string|null;category_name:string;items:{source_product_id:string;product_code:string;product_name:string;unit:string;quantity:string;unit_cost:string;line_total:string;source_purchase_id:string|null}[]};
+  type PurchaseLine={source_product_id:string;quantity:string;unit_cost:string};
   const [items,setItems]=useState<InventoryItem[]>([]);
-  const [purchases,setPurchases]=useState<Purchase[]>([]);
+  const [bioflocPurchases,setBioflocPurchases]=useState<BioflocPurchase[]>([]);
+  const [financialPurchases,setFinancialPurchases]=useState<FinancialPurchase[]>([]);
   const [expenses,setExpenses]=useState<Expense[]>([]);
+  const [purchaseCategories,setPurchaseCategories]=useState<{id:string;name:string}[]>([]);
   const [selected,setSelected]=useState<Record<string,string>>({});
   const [linking,setLinking]=useState("");
   const [linkNotice,setLinkNotice]=useState("");
   const [linkError,setLinkError]=useState("");
   const [valuation,setValuation]=useState<{complete:boolean;value:string|null;movement_count:number}>({complete:false,value:null,movement_count:0});
+  const [purchaseReconciliation,setPurchaseReconciliation]=useState<any[]>([]);
+  const [purchaseReconciliationComplete,setPurchaseReconciliationComplete]=useState(false);
   const [syncedAt,setSyncedAt]=useState<string|null>(null);
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState("");
+  const [formOpen,setFormOpen]=useState(false);
+  const [saving,setSaving]=useState(false);
+  const [purchaseError,setPurchaseError]=useState("");
+  const [purchaseNotice,setPurchaseNotice]=useState("");
+  const [categoryId,setCategoryId]=useState("");
+  const [description,setDescription]=useState("");
+  const [transactionDate,setTransactionDate]=useState(todayInBogota());
+  const [dueDate,setDueDate]=useState("");
+  const [thirdParty,setThirdParty]=useState("");
+  const [recordImmediately,setRecordImmediately]=useState(true);
+  const [cashLocation,setCashLocation]=useState<"CASH"|"BANK">("BANK");
+  const [lines,setLines]=useState<PurchaseLine[]>([{source_product_id:"",quantity:"",unit_cost:""}]);
   const money=(value:string|number|null|undefined)=>value==null?"Pendiente":new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value));
   const headers={Authorization:"Bearer "+token};
   async function load(){
     setLoading(true);setError("");
     try{
-      const [inventoryResponse,purchasesResponse,expensesResponse]=await Promise.all([
+      const [inventoryResponse,bioflocPurchaseResponse,expenseResponse,financialPurchaseResponse,categoryResponse]=await Promise.all([
         fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/inventory",{headers}),
         fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/purchases",{headers}),
-        fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/transactions?transaction_type=EXPENSE",{headers})
+        fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/transactions?transaction_type=EXPENSE",{headers}),
+        fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/inventory-purchases",{headers}),
+        fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/categories",{headers})
       ]);
-      const [data,purchaseData,expenseData]=await Promise.all([inventoryResponse.json(),purchasesResponse.json(),expensesResponse.json()]);
-      if(!inventoryResponse.ok)throw new Error(data.detail??"No fue posible consultar el inventario sincronizado.");
-      if(!purchasesResponse.ok)throw new Error(purchaseData.detail??"No fue posible consultar las compras sincronizadas.");
-      if(!expensesResponse.ok)throw new Error(expenseData.detail??"No fue posible consultar los gastos financieros.");
+      const [data,bioflocData,expenseData,financialPurchaseData,categoryData]=await Promise.all([
+        inventoryResponse.json(),bioflocPurchaseResponse.json(),expenseResponse.json(),financialPurchaseResponse.json(),categoryResponse.json()
+      ]);
+      const failed=[inventoryResponse,bioflocPurchaseResponse,expenseResponse,financialPurchaseResponse,categoryResponse].findIndex(response=>!response.ok);
+      const payloads=[data,bioflocData,expenseData,financialPurchaseData,categoryData];
+      if(failed>=0)throw new Error(payloads[failed]?.detail??"No fue posible cargar el inventario y sus compras.");
       setItems(data.items??[]);
       setValuation({complete:data.valuation_complete===true,value:data.inventory_value??null,movement_count:Number(data.movement_count??0)});
+      setPurchaseReconciliation(data.purchase_reconciliation??[]);
+      setPurchaseReconciliationComplete(data.purchase_reconciliation_complete===true);
       setSyncedAt(data.last_successful_sync??null);
-      setPurchases(purchaseData.purchases??[]);
+      setBioflocPurchases(bioflocData.purchases??[]);
       setExpenses(expenseData.transactions??[]);
+      setFinancialPurchases(financialPurchaseData.purchases??[]);
+      const availableCategories=(categoryData.categories??[]).filter((item:any)=>["Alimento","Alevinos","Insumos de biofloc"].includes(item.name));
+      setPurchaseCategories(availableCategories);
+      if(!categoryId&&availableCategories.length){
+        const preferred=availableCategories.find((item:any)=>item.name==="Alimento");
+        setCategoryId((preferred??availableCategories[0]).id);
+      }
     }catch(reason){setError(reason instanceof Error?reason.message:"Error de conexión al consultar inventario y compras.");}
     finally{setLoading(false);}
   }
-  async function linkPurchase(purchase:Purchase){
+  async function linkPurchase(purchase:BioflocPurchase){
     const transactionId=selected[purchase.source_external_id];
     if(!transactionId)return;
     setLinking(purchase.source_external_id);setLinkError("");setLinkNotice("");
@@ -333,31 +364,87 @@ function InventoryPage({token}:{token:string}){
     }catch(reason){setLinkError(reason instanceof Error?reason.message:"No fue posible guardar la relación.");}
     finally{setLinking("");}
   }
-  useEffect(()=>{void load();},[token]);
+  function resetPurchase(){
+    setDescription("");setThirdParty("");setTransactionDate(todayInBogota());setDueDate("");
+    setRecordImmediately(true);setCashLocation("BANK");setLines([{source_product_id:"",quantity:"",unit_cost:""}]);
+    setPurchaseError("");setFormOpen(false);
+  }
+  async function savePurchase(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();setSaving(true);setPurchaseError("");setPurchaseNotice("");
+    try{
+      const purchaseItems=lines.map(line=>{
+        const product=items.find(item=>String(item.source_id)===line.source_product_id);
+        if(!product)throw new Error("Selecciona un producto válido en cada línea.");
+        return {source_product_id:line.source_product_id,product_code:product.codigo,product_name:product.nombre,
+          unit:product.unidad_comercial||product.unidad,quantity:line.quantity,unit_cost:line.unit_cost};
+      });
+      const response=await fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/inventory-purchases",{
+        method:"POST",headers:{...headers,"Content-Type":"application/json"},
+        body:JSON.stringify({category_id:categoryId,description,transaction_date:transactionDate,due_date:dueDate||null,
+          third_party_name:thirdParty.trim()||null,items:purchaseItems,record_immediately:recordImmediately,
+          cash_location:recordImmediately?cashLocation:null})
+      });
+      const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible registrar la compra.");
+      resetPurchase();
+      setPurchaseNotice("Compra financiera registrada por "+money(data.total)+". Registra manualmente la entrada física en Biofloc; AquaConta no modificó existencias.");
+      await load();
+    }catch(reason){setPurchaseError(reason instanceof Error?reason.message:"Error al registrar la compra.");}
+    finally{setSaving(false);}
+  }
   const totalProducts=items.length;
   const lowStock=items.filter(item=>Number(item.stock_actual)<Number(item.stock_minimo)).length;
   const productsWithStock=items.filter(item=>Number(item.stock_actual)>0).length;
+  const categoryName=purchaseCategories.find(item=>item.id===categoryId)?.name??"Alimento";
+  const prefix=categoryName==="Alimento"?"AL-":categoryName==="Alevinos"?"A-":"BF-";
+  const availableProducts=items.filter(item=>(item.codigo??"").toUpperCase().startsWith(prefix));
+  const purchaseTotal=lines.reduce((sum,line)=>sum+Math.round(Number(line.quantity||0)*Number(line.unit_cost||0)*100)/100,0);
   return <section className="vouchers-page">
-    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> INVENTARIO · CONTROL FINANCIERO</div><h1>Inventario</h1><p className="subtitle">Existencias físicas y valorización de los productos sincronizados desde Biofloc ERP.</p></div><button className="primary-action" onClick={()=>void load()} disabled={loading}>{loading?"Consultando…":"↻ Actualizar vista"}</button></div>
-    {error&&<div className="inline-error">{error}</div>}
-    <section className="panel sync-status-panel"><div className="panel-heading"><div><h2>Inventario de Biofloc · solo lectura</h2><p>AquaConta registra las compras y los movimientos financieros; Biofloc conserva el catálogo y las existencias físicas, y registra los suministros a los ciclos. AquaConta valora el inventario restante y reconoce financieramente cada consumo sincronizado.</p></div><span className="period-label">{totalProducts} PRODUCTOS</span></div>
-      <p className="template-footnote">Última sincronización correcta: {syncedAt?new Date(syncedAt).toLocaleString("es-CO"):"Sin sincronización registrada"}. «Actualizar vista» vuelve a consultar el último espejo guardado; no ejecuta movimientos ni modifica existencias.</p>
+    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> INVENTARIO · CONTROL FINANCIERO</div><h1>Inventario</h1><p className="subtitle">AquaConta registra compras y valores; Biofloc administra las existencias físicas y los consumos.</p></div><div className="welcome-actions"><button className="secondary-action" onClick={()=>void load()} disabled={loading}>{loading?"Consultando…":"↻ Actualizar vista"}</button><button className="primary-action" onClick={()=>{setPurchaseError("");setFormOpen(true);}}>+ Registrar compra</button></div></div>
+    {error&&<div className="inline-error">{error}</div>}{purchaseNotice&&<div className="success-message">{purchaseNotice}</div>}
+    <section className="panel sync-status-panel"><div className="panel-heading"><div><h2>Inventario de Biofloc · solo lectura</h2><p>Biofloc conserva el catálogo, las cantidades físicas y los suministros a ciclos. AquaConta valora las existencias y reconoce financieramente los consumos conciliados.</p></div><span className="period-label">{totalProducts} PRODUCTOS</span></div>
+      <p className="template-footnote">Última sincronización correcta: {syncedAt?new Date(syncedAt).toLocaleString("es-CO"):"Sin sincronización registrada"}. «Actualizar vista» consulta el espejo; no ejecuta movimientos ni modifica existencias.</p>
       <div className="cycle-overview-grid">
         <article className="cycle-kpi"><span>Productos recibidos</span><strong>{loading?"—":totalProducts}</strong><small>Referencias del inventario de Biofloc</small></article>
-        <article className="cycle-kpi"><span>Productos con existencias</span><strong>{loading?"—":productsWithStock}</strong><small>Referencias con stock actual mayor que cero</small></article>
-        <article className="cycle-kpi"><span>Productos bajo mínimo</span><strong>{loading?"—":lowStock}</strong><small>Comparación con el stock mínimo informado</small></article>
-        <article className="cycle-kpi"><span>Valor financiero restante</span><strong>{loading?"—":valuation.complete&&valuation.value!==null?money(valuation.value):"Pendiente"}</strong><small>{valuation.complete?"Valor conciliado con movimientos":"Pendiente de conciliar existencias y movimientos"} · {valuation.movement_count} movimientos</small></article>
+        <article className="cycle-kpi"><span>Productos con existencias</span><strong>{loading?"—":productsWithStock}</strong><small>Referencias con stock mayor que cero</small></article>
+        <article className="cycle-kpi"><span>Productos bajo mínimo</span><strong>{loading?"—":lowStock}</strong><small>Según el mínimo informado por Biofloc</small></article>
+        <article className="cycle-kpi"><span>Valor financiero restante</span><strong>{loading?"—":valuation.complete&&valuation.value!==null?money(valuation.value):"Pendiente"}</strong><small>{valuation.complete?"Valor conciliado":"Pendiente de conciliación"} · {valuation.movement_count} movimientos</small></article>
       </div>
-      {loading?<div className="table-empty">Consultando existencias…</div>:items.length===0?<div className="table-empty">No hay existencias sincronizadas desde Biofloc.</div>:<div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Código</th><th>Producto</th><th>Unidad</th><th>Existencia</th><th>Costo unitario promedio</th><th>Valor restante</th><th>Stock mínimo</th><th>Estado</th></tr></thead><tbody>{items.map(item=><tr key={item.source_id}><td className="account-code">{item.codigo||"—"}</td><td>{item.nombre||"—"}</td><td>{item.unidad_comercial||item.unidad||"—"}</td><td>{Number(item.stock_actual).toLocaleString("es-CO",{maximumFractionDigits:3})}</td><td>{money(item.financial_unit_value)}</td><td>{money(item.financial_inventory_value)}</td><td>{Number(item.stock_minimo).toLocaleString("es-CO",{maximumFractionDigits:3})}</td><td>{Number(item.stock_actual)<Number(item.stock_minimo)?<span className="nature-tag">Bajo mínimo</span>:<span className="posted-tag">Disponible</span>}</td></tr>)}</tbody></table></div>}
+      {loading?<div className="table-empty">Consultando existencias…</div>:items.length===0?<div className="table-empty">No hay existencias sincronizadas desde Biofloc.</div>:<div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Código</th><th>Producto</th><th>Unidad</th><th>Existencia física</th><th>Costo unitario promedio</th><th>Valor restante</th><th>Stock mínimo</th><th>Estado</th></tr></thead><tbody>{items.map(item=><tr key={item.source_id}><td className="account-code">{item.codigo||"—"}</td><td>{item.nombre||"—"}</td><td>{item.unidad_comercial||item.unidad||"—"}</td><td>{Number(item.stock_actual).toLocaleString("es-CO",{maximumFractionDigits:3})}</td><td>{money(item.financial_unit_value)}</td><td>{money(item.financial_inventory_value)}</td><td>{Number(item.stock_minimo).toLocaleString("es-CO",{maximumFractionDigits:3})}</td><td>{Number(item.stock_actual)<Number(item.stock_minimo)?<span className="nature-tag">Bajo mínimo</span>:<span className="posted-tag">Disponible</span>}</td></tr>)}</tbody></table></div>}
     </section>
-    <section className="panel sync-status-panel"><div className="panel-heading"><div><h2>Compras y movimientos financieros</h2><p>Relaciona cada compra registrada en Biofloc con el gasto que ya registraste en AquaConta. Esta operación no vuelve a descontar dinero ni registra una segunda compra.</p></div><span className="period-label">{purchases.filter(p=>!p.financial_transaction_id).length} POR RELACIONAR</span></div>
+    <section className="panel sync-status-panel"><div className="panel-heading"><div><h2>Compras registradas en AquaConta</h2><p>Detalle de producto, cantidad, precio y valor. Registrar una compra no crea entradas ni modifica existencias en Biofloc.</p></div><span className="period-label">{financialPurchases.length} COMPRAS</span></div>
+      {financialPurchases.length===0?<div className="table-empty">No hay compras detalladas registradas en AquaConta.</div>:<div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Fecha</th><th>Compra</th><th>Productos y cantidades</th><th>Valor</th><th>Estado</th></tr></thead><tbody>{financialPurchases.map(purchase=><tr key={purchase.id}><td>{String(purchase.transaction_date).slice(0,10)}</td><td><strong>{purchase.description}</strong><small>{purchase.category_name} · {purchase.third_party_name||"Sin proveedor"}</small></td><td>{purchase.items.map(item=><div key={item.source_product_id}>{item.product_name}: {Number(item.quantity).toLocaleString("es-CO",{maximumFractionDigits:4})} {item.unit} × {money(item.unit_cost)}</div>)}</td><td>{money(purchase.amount)}</td><td>{purchase.status==="PAID"?<span className="posted-tag">Pagada</span>:<span className="nature-tag">Pendiente</span>}</td></tr>)}</tbody></table></div>}
+    </section>
+    <section className="panel sync-status-panel"><div className="panel-heading"><div><h2>Conciliación de compras y entradas físicas</h2><p>Compara cantidades y valores registrados financieramente con las entradas físicas de Biofloc.</p></div><span className={purchaseReconciliationComplete?"posted-tag":"nature-tag"}>{purchaseReconciliationComplete?"Conciliado":"Pendiente"}</span></div>
+      {purchaseReconciliation.length===0?<p className="template-footnote">Todavía no hay detalle de compras para conciliar.</p>:<div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Producto ID</th><th>Cantidad comprada</th><th>Entrada Biofloc</th><th>Diferencia</th><th>Valor compra</th><th>Valor entrada Biofloc</th><th>Estado</th></tr></thead><tbody>{purchaseReconciliation.map(row=><tr key={row.source_product_id}><td>{row.source_product_id}</td><td>{row.purchased_quantity}</td><td>{row.biofloc_entry_quantity}</td><td>{row.quantity_difference}</td><td>{money(row.purchased_value)}</td><td>{money(row.biofloc_entry_value)}</td><td>{row.reconciled?<span className="posted-tag">Conciliado</span>:<span className="nature-tag">Revisar</span>}</td></tr>)}</tbody></table></div>}
+    </section>
+    <section className="panel sync-status-panel"><div className="panel-heading"><div><h2>Compras históricas de Biofloc</h2><p>Relaciona los registros antiguos de compra de Biofloc con los gastos que ya existen en AquaConta. No crea pagos ni duplica gastos.</p></div><span className="period-label">{bioflocPurchases.filter(p=>!p.financial_transaction_id).length} POR RELACIONAR</span></div>
       {linkNotice&&<div className="inline-success">{linkNotice}</div>}{linkError&&<div className="inline-error">{linkError}</div>}
-      {loading?<div className="table-empty">Consultando compras…</div>:purchases.length===0?<div className="table-empty">No hay compras sincronizadas desde Biofloc.</div>:<div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Fecha</th><th>Proveedor</th><th>Productos y cantidades</th><th>Total Biofloc</th><th>Movimiento AquaConta</th><th>Acción</th></tr></thead><tbody>{purchases.map(purchase=>{
+      {loading?<div className="table-empty">Consultando compras históricas…</div>:bioflocPurchases.length===0?<div className="table-empty">No hay compras históricas sincronizadas desde Biofloc.</div>:<div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Fecha</th><th>Proveedor</th><th>Productos y cantidades</th><th>Total Biofloc</th><th>Movimiento AquaConta</th><th>Acción</th></tr></thead><tbody>{bioflocPurchases.map(purchase=>{
         const candidates=expenses.filter(expense=>expense.status!=="CANCELLED"&&String(expense.transaction_date).slice(0,10)===String(purchase.payload.fecha).slice(0,10)&&Math.round(Number(expense.amount)*100)===Math.round(Number(purchase.payload.total)*100));
         return <tr key={purchase.source_external_id}><td>{String(purchase.payload.fecha).slice(0,10)}</td><td>{purchase.payload.proveedor||"—"}</td><td>{(purchase.payload.detalles??[]).map((detail,index)=><div key={index}>{detail.cantidad} {items.find(item=>item.source_id===String(detail.producto_id))?.unidad_comercial||items.find(item=>item.source_id===String(detail.producto_id))?.unidad||"unid."} · {items.find(item=>item.source_id===String(detail.producto_id))?.nombre||"Producto #"+detail.producto_id}</div>)}</td><td>{money(purchase.payload.total)}</td><td>{purchase.financial_transaction_id?<><span className="posted-tag">Relacionado</span><div>{purchase.financial_description}</div><small>{purchase.financial_category} · {purchase.financial_status}</small></>:<select value={selected[purchase.source_external_id]??""} onChange={event=>setSelected(current=>({...current,[purchase.source_external_id]:event.target.value}))}><option value="">Seleccionar gasto existente…</option>{candidates.map(expense=><option key={expense.id} value={expense.id}>{expense.description} · {expense.category_name} · {money(expense.amount)}</option>)}</select>}{!purchase.financial_transaction_id&&candidates.length===0&&<small>No hay gasto con la misma fecha y valor.</small>}</td><td>{purchase.financial_transaction_id?"—":<button className="primary-action" disabled={!selected[purchase.source_external_id]||linking===purchase.source_external_id} onClick={()=>void linkPurchase(purchase)}>{linking===purchase.source_external_id?"Relacionando…":"Relacionar"}</button>}</td></tr>;
       })}</tbody></table></div>}
     </section>
-    <p className="template-footnote">Este módulo no permite crear productos ni modificar existencias. La relación de compras solo vincula dos registros existentes; las cantidades y salidas físicas siguen administrándose en Biofloc.</p>
+    <p className="template-footnote">AquaConta conserva el valor financiero y el detalle de compras. Biofloc administra las cantidades físicas y los suministros. Las compras históricas se relacionan con los gastos ya existentes; no se registran nuevamente.</p>
+    {formOpen&&<div className="fixed-assets-modal-backdrop" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget&&!saving)resetPurchase();}}><div className="fixed-assets-modal" role="dialog" aria-modal="true" aria-labelledby="inventory-purchase-title"><div className="fixed-assets-modal-head"><div><span>INVENTARIO FINANCIERO</span><h2 id="inventory-purchase-title">Registrar compra</h2><p>Registra el valor y detalle en AquaConta. Después registra manualmente la entrada física en Biofloc.</p></div><button type="button" aria-label="Cerrar" onClick={resetPurchase}>×</button></div>
+      <form onSubmit={savePurchase}><div className="fixed-assets-fields">
+        <label>Tipo de compra<select required value={categoryId} onChange={event=>{setCategoryId(event.target.value);setLines([{source_product_id:"",quantity:"",unit_cost:""}]);}}>{purchaseCategories.map(category=><option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
+        <label>Descripción<input required minLength={3} maxLength={240} value={description} onChange={event=>setDescription(event.target.value)} placeholder="Ej. Compra de alimento"/></label>
+        <label>Fecha de compra<input required type="date" value={transactionDate} onChange={event=>setTransactionDate(event.target.value)}/></label>
+        <label>Proveedor<input maxLength={180} value={thirdParty} onChange={event=>setThirdParty(event.target.value)} placeholder="Proveedor (opcional)"/></label>
+      </div><div className="report-section-heading"><h3>Detalle de productos</h3></div>
+      {lines.map((line,index)=><div className="fixed-assets-fields" key={index}>
+        <label>Producto<select required value={line.source_product_id} onChange={event=>setLines(current=>current.map((item,i)=>i===index?{...item,source_product_id:event.target.value}:item))}><option value="">Seleccionar producto</option>{availableProducts.filter(product=>!lines.some((item,i)=>i!==index&&item.source_product_id===String(product.source_id))).map(product=><option key={product.source_id} value={String(product.source_id)}>{product.nombre} · {product.unidad_comercial||product.unidad}</option>)}</select></label>
+        <label>Cantidad<input required type="number" min="0.0001" step="0.0001" value={line.quantity} onChange={event=>setLines(current=>current.map((item,i)=>i===index?{...item,quantity:event.target.value}:item))}/></label>
+        <label>Precio unitario (COP)<input required type="number" min="0" step="0.0001" value={line.unit_cost} onChange={event=>setLines(current=>current.map((item,i)=>i===index?{...item,unit_cost:event.target.value}:item))}/></label>
+        <div className="fixed-assets-actions"><strong>{money(Number(line.quantity||0)*Number(line.unit_cost||0))}</strong>{lines.length>1&&<button type="button" className="retire" onClick={()=>setLines(current=>current.filter((_,i)=>i!==index))}>Quitar</button>}</div>
+      </div>)}
+      <button type="button" className="secondary-action" onClick={()=>setLines(current=>[...current,{source_product_id:"",quantity:"",unit_cost:""}])}>+ Agregar producto</button>
+      <div className="notice"><div><strong>Total de la compra: {money(purchaseTotal)}</strong><p>El total se calcula con los productos. No se crean entradas físicas en Biofloc.</p></div></div>
+      <label className="inline-checkbox"><input type="checkbox" checked={recordImmediately} onChange={event=>{setRecordImmediately(event.target.checked);if(event.target.checked)setDueDate("");}}/> La compra ya fue pagada</label>
+      {recordImmediately?<label>Cuenta de pago<select value={cashLocation} onChange={event=>setCashLocation(event.target.value as "CASH"|"BANK")}><option value="BANK">Banco</option><option value="CASH">Caja</option></select></label>:<label>Fecha de vencimiento<input type="date" min={transactionDate} value={dueDate} onChange={event=>setDueDate(event.target.value)}/></label>}
+      {purchaseError&&<p className="form-error" role="alert">{purchaseError}</p>}
+      <div className="fixed-assets-modal-actions"><button type="button" className="fixed-assets-cancel" disabled={saving} onClick={resetPurchase}>Cancelar</button><button type="submit" className="fixed-assets-save" disabled={saving||!categoryId||purchaseTotal<=0}>{saving?"Guardando…":"Registrar compra"}</button></div>
+      </form></div></div>}
   </section>;
 }
 
@@ -736,8 +823,9 @@ function SimpleFinancePage({ token, filter, openSharedExpense = false, salesOnly
       try{
         const categoryData=await categoryResult.value.json();
         const loadedCategories=Array.isArray(categoryData.categories)?categoryData.categories:[];
-        setCategories(loadedCategories);
-        if(!category&&loadedCategories.length)setCategory(loadedCategories.find((x:SimpleCategory)=>x.category_type===type)?.id??loadedCategories[0].id);
+        const selectableCategories=loadedCategories.filter((item:SimpleCategory)=>!(item.category_type==="EXPENSE"&&["Alimento","Alevinos","Insumos de biofloc"].includes(item.name)));
+        setCategories(selectableCategories);
+        if(!category&&selectableCategories.length)setCategory(selectableCategories.find((x:SimpleCategory)=>x.category_type===type)?.id??selectableCategories[0].id);
       }catch{setError(current=>current||"No fue posible cargar las categorías.");}
     }else if(categoryResult.status==="rejected"||categoryResult.value?.ok===false){
       setError(current=>current||"Los movimientos cargaron, pero no fue posible cargar las categorías.");
