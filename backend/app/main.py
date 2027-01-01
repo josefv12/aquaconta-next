@@ -3369,6 +3369,39 @@ def lock_and_get_cash_balance(cursor: Any, business_id: str, cash_location: str,
     return quantized_money(cursor.fetchone()["balance"])
 
 
+class InventoryPurchaseItemRequest(BaseModel):
+    source_product_id: str = Field(min_length=1, max_length=100)
+    product_code: str = Field(min_length=1, max_length=100)
+    product_name: str = Field(min_length=1, max_length=180)
+    unit: str = Field(min_length=1, max_length=30)
+    quantity: Decimal = Field(gt=0, le=Decimal("999999999"))
+    unit_cost: Decimal = Field(ge=0, le=Decimal("999999999999"))
+
+
+class InventoryPurchaseRequest(BaseModel):
+    category_id: UUID
+    description: str = Field(min_length=3, max_length=240)
+    transaction_date: date
+    due_date: date | None = None
+    third_party_name: str | None = Field(default=None, max_length=180)
+    items: list[InventoryPurchaseItemRequest] = Field(min_length=1, max_length=100)
+    record_immediately: bool = False
+    cash_location: Literal["CASH", "BANK"] | None = None
+
+    @model_validator(mode="after")
+    def validate_payment_mode(self):
+        if self.record_immediately and self.cash_location is None:
+            raise ValueError("Selecciona Caja o Banco para registrar el pago realizado")
+        if not self.record_immediately and self.cash_location is not None:
+            raise ValueError("La cuenta solo se indica cuando la compra queda pendiente de pago")
+        if self.due_date and self.due_date < self.transaction_date:
+            raise ValueError("La fecha de vencimiento no puede ser anterior a la compra")
+        product_ids=[item.source_product_id for item in self.items]
+        if len(product_ids)!=len(set(product_ids)):
+            raise ValueError("No repitas un mismo producto en el detalle de la compra")
+        return self
+
+
 class SimpleSettlementRequest(BaseModel):
     idempotency_key: UUID
     amount: Decimal = Field(gt=0)
@@ -3415,6 +3448,129 @@ def create_simple_finance_category(request: SimpleCategoryRequest, identity: dic
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail="No fue posible guardar la categoría") from exc
     return {"category": row}
+
+
+
+@app.get("/api/v1/finance/inventory-purchases", tags=["simple-finance"])
+def list_inventory_purchases(identity: dict[str,str] = Depends(current_identity)) -> dict[str,Any]:
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT t.id,t.description,t.amount,t.transaction_date,t.due_date,t.status,
+                           t.paid_amount,t.third_party_name,c.name AS category_name,
+                           COALESCE(jsonb_agg(jsonb_build_object(
+                             'source_product_id',i.source_product_id,'product_code',i.product_code,
+                             'product_name',i.product_name,'unit',i.unit,'quantity',i.quantity,
+                             'unit_cost',i.unit_cost,'line_total',i.line_total,
+                             'source_purchase_id',i.source_purchase_id
+                           ) ORDER BY i.product_name) FILTER (WHERE i.id IS NOT NULL),'[]'::jsonb) AS items
+                    FROM financial_transactions t
+                    JOIN financial_categories c ON c.id=t.category_id
+                    LEFT JOIN inventory_purchase_items i ON i.transaction_id=t.id AND i.business_id=t.business_id
+                    WHERE t.business_id=%s AND t.transaction_type='EXPENSE'
+                      AND t.status<>'CANCELLED'
+                    GROUP BY t.id,c.name
+                    HAVING COUNT(i.id)>0
+                    ORDER BY t.transaction_date DESC,t.created_at DESC
+                    """,
+                    (identity["business_id"],),
+                )
+                rows=cursor.fetchall()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="No fue posible consultar las compras de inventario") from exc
+    return {"purchases":rows}
+
+
+@app.post("/api/v1/finance/inventory-purchases", tags=["simple-finance"], status_code=201)
+def create_inventory_purchase(request: InventoryPurchaseRequest, identity: dict[str,str] = Depends(current_identity)) -> dict[str,Any]:
+    require_write_role(identity)
+    line_rows=[]
+    total=Decimal("0.00")
+    for item in request.items:
+        line_total=quantized_money(item.quantity*item.unit_cost)
+        total+=line_total
+        line_rows.append((item,line_total))
+    total=quantized_money(total)
+    if total<=0:
+        raise HTTPException(status_code=422,detail="El total de la compra debe ser mayor que cero")
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(uuid4())))
+                cursor.execute(
+                    """SELECT id,name FROM financial_categories
+                       WHERE id=%s AND business_id=%s AND category_type='EXPENSE' AND is_active=TRUE""",
+                    (request.category_id,identity["business_id"]),
+                )
+                category=cursor.fetchone()
+                if not category or category["name"] not in {"Alimento","Alevinos","Insumos de biofloc"}:
+                    raise HTTPException(status_code=422,detail="Selecciona una categoría de compra de inventario: Alimento, Alevinos o Insumos de biofloc")
+                for item in request.items:
+                    cursor.execute(
+                        """SELECT payload FROM integration_source_records
+                           WHERE business_id=%s AND source_system='BIOFLOC_ERP'
+                             AND source_entity='inventory_stock' AND source_external_id=%s
+                             AND source_deleted_at IS NULL""",
+                        (identity["business_id"],item.source_product_id),
+                    )
+                    product_row=cursor.fetchone()
+                    if not product_row:
+                        raise HTTPException(status_code=422,detail=f"El producto {item.product_code} no existe en el catálogo sincronizado de Biofloc")
+                    product=product_row["payload"] or {}
+                    expected_category=(
+                        "Alimento" if str(product.get("codigo") or "").upper().startswith("AL-")
+                        else "Alevinos" if str(product.get("codigo") or "").upper().startswith("A-")
+                        else "Insumos de biofloc" if str(product.get("codigo") or "").upper().startswith("BF-")
+                        else None
+                    )
+                    expected_unit=str(product.get("unidad_comercial") or product.get("unidad") or "")
+                    if str(product.get("producto_id"))!=item.source_product_id or str(product.get("codigo"))!=item.product_code or str(product.get("nombre"))!=item.product_name or expected_unit!=item.unit or expected_category!=category["name"]:
+                        raise HTTPException(status_code=422,detail=f"El producto {item.product_code} no coincide con el catálogo o la categoría seleccionada")
+                if request.record_immediately:
+                    available=lock_and_get_cash_balance(cursor,identity["business_id"],request.cash_location,request.transaction_date)
+                    if total>available:
+                        raise HTTPException(status_code=409,detail=f"Saldo insuficiente en {'Caja' if request.cash_location=='CASH' else 'Banco'}. Disponible: {available:,.2f} COP; compra: {total:,.2f} COP.")
+                cursor.execute(
+                    """INSERT INTO financial_transactions(
+                         business_id,category_id,transaction_type,description,amount,transaction_date,due_date,
+                         third_party_name,paid_amount,status)
+                       VALUES (%s,%s,'EXPENSE',%s,%s,%s,%s,%s,%s,%s)
+                       RETURNING id,description,amount,transaction_date,due_date,status,paid_amount""",
+                    (identity["business_id"],request.category_id,request.description.strip(),total,
+                     request.transaction_date,request.due_date,request.third_party_name.strip() if request.third_party_name else None,
+                     total if request.record_immediately else Decimal("0.00"),
+                     "PAID" if request.record_immediately else "PENDING"),
+                )
+                transaction=cursor.fetchone()
+                for item,line_total in line_rows:
+                    cursor.execute(
+                        """INSERT INTO inventory_purchase_items(
+                             business_id,transaction_id,source_product_id,product_code,product_name,unit,
+                             quantity,unit_cost,line_total)
+                           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                        (identity["business_id"],transaction["id"],item.source_product_id,item.product_code.strip(),
+                         item.product_name.strip(),item.unit.strip(),item.quantity,item.unit_cost,line_total),
+                    )
+                if request.record_immediately:
+                    cursor.execute(
+                        """INSERT INTO simple_cash_movements(
+                             business_id,transaction_id,movement_type,cash_location,amount,movement_date,description)
+                           VALUES (%s,%s,'EXPENSE',%s,%s,%s,%s)""",
+                        (identity["business_id"],transaction["id"],request.cash_location,total,
+                         request.transaction_date,request.description.strip()),
+                    )
+    except HTTPException:
+        raise
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="No fue posible registrar la compra de inventario") from exc
+    return {"transaction":transaction,"items":[
+        {"source_product_id":item.source_product_id,"product_code":item.product_code,
+         "product_name":item.product_name,"unit":item.unit,"quantity":str(item.quantity),
+         "unit_cost":str(item.unit_cost),"line_total":str(line_total)}
+        for item,line_total in line_rows
+    ],"total":str(total),"physical_inventory_updated":False}
 
 
 @app.get("/api/v1/finance/transactions", tags=["simple-finance"])
@@ -3489,6 +3645,8 @@ def create_simple_finance_transaction(request: SimpleTransactionRequest, identit
                 category=cursor.fetchone()
                 if not category:
                     raise HTTPException(status_code=422, detail="La categoría no corresponde al tipo de movimiento")
+                if request.transaction_type=="EXPENSE" and category["name"] in {"Alimento","Alevinos","Insumos de biofloc"}:
+                    raise HTTPException(status_code=422,detail="Registra las compras de alimento, alevinos e insumos desde el módulo Inventario para incluir el detalle por producto.")
                 # Validate the selected category only after loading it from the database.
                 if request.register_fixed_asset and category["name"] != "Equipos":
                     raise HTTPException(status_code=422,detail="Solo las compras con concepto Equipos pueden registrarse como activo fijo")
@@ -3573,6 +3731,8 @@ def update_simple_finance_transaction(
                     raise HTTPException(status_code=404,detail="Movimiento no encontrado")
                 if current["status"]=="CANCELLED":
                     raise HTTPException(status_code=409,detail="No se puede corregir una operación cancelada")
+                if current["category_name"] in {"Alimento","Alevinos","Insumos de biofloc"}:
+                    raise HTTPException(status_code=409,detail="Las compras de inventario se administran desde el módulo Inventario para conservar su detalle por producto.")
                 if current.get("simple_loan_id") is not None:
                     raise HTTPException(
                         status_code=409,
@@ -3945,41 +4105,48 @@ def reverse_simple_cash_movement(
 
 
 def _biofloc_purchase_match_sql(transaction_alias: str, category_alias: str) -> str:
-    """SQL predicate identifying a unique AquaConta expense that mirrors a Biofloc purchase."""
+    """Identify detailed AquaConta inventory purchases or unambiguous legacy Biofloc purchase mirrors."""
     return f"""
         EXISTS (
-          SELECT 1
-          FROM integration_source_records purchase
-          CROSS JOIN LATERAL jsonb_array_elements(COALESCE(purchase.payload->'detalles','[]'::jsonb)) detail
-          JOIN integration_source_records product
-            ON product.business_id=purchase.business_id
-           AND product.source_system='BIOFLOC_ERP'
-           AND product.source_entity='inventory_stock'
-           AND product.source_external_id=detail->>'producto_id'
-           AND product.source_deleted_at IS NULL
-          WHERE purchase.business_id={transaction_alias}.business_id
-            AND purchase.source_system='BIOFLOC_ERP'
-            AND purchase.source_entity='purchases'
-            AND purchase.source_deleted_at IS NULL
-            AND (purchase.payload->>'fecha')::date={transaction_alias}.transaction_date
-            AND CASE
-              WHEN upper(product.payload->>'codigo') LIKE 'AL-%%' THEN 'Alimento'
-              WHEN upper(product.payload->>'codigo') LIKE 'A-%%' THEN 'Alevinos'
-              WHEN upper(product.payload->>'codigo') LIKE 'BF-%%' THEN 'Insumos de biofloc'
-            END={category_alias}.name
-          GROUP BY purchase.source_external_id,purchase.payload->>'fecha'
-          HAVING SUM((detail->>'subtotal')::numeric)={transaction_alias}.amount
+          SELECT 1 FROM inventory_purchase_items inventory_item
+          WHERE inventory_item.business_id={transaction_alias}.business_id
+            AND inventory_item.transaction_id={transaction_alias}.id
         )
-        AND (
-          SELECT COUNT(*)
-          FROM financial_transactions matching
-          WHERE matching.business_id={transaction_alias}.business_id
-            AND matching.category_id={transaction_alias}.category_id
-            AND matching.transaction_type='EXPENSE'
-            AND matching.transaction_date={transaction_alias}.transaction_date
-            AND matching.amount={transaction_alias}.amount
-            AND matching.status<>'CANCELLED'
-        )=1
+        OR (
+          EXISTS (
+            SELECT 1
+            FROM integration_source_records purchase
+            CROSS JOIN LATERAL jsonb_array_elements(COALESCE(purchase.payload->'detalles','[]'::jsonb)) detail
+            JOIN integration_source_records product
+              ON product.business_id=purchase.business_id
+             AND product.source_system='BIOFLOC_ERP'
+             AND product.source_entity='inventory_stock'
+             AND product.source_external_id=detail->>'producto_id'
+             AND product.source_deleted_at IS NULL
+            WHERE purchase.business_id={transaction_alias}.business_id
+              AND purchase.source_system='BIOFLOC_ERP'
+              AND purchase.source_entity='purchases'
+              AND purchase.source_deleted_at IS NULL
+              AND (purchase.payload->>'fecha')::date={transaction_alias}.transaction_date
+              AND CASE
+                WHEN upper(product.payload->>'codigo') LIKE 'AL-%%' THEN 'Alimento'
+                WHEN upper(product.payload->>'codigo') LIKE 'A-%%' THEN 'Alevinos'
+                WHEN upper(product.payload->>'codigo') LIKE 'BF-%%' THEN 'Insumos de biofloc'
+              END={category_alias}.name
+            GROUP BY purchase.source_external_id,purchase.payload->>'fecha'
+            HAVING SUM((detail->>'subtotal')::numeric)={transaction_alias}.amount
+          )
+          AND (
+            SELECT COUNT(*)
+            FROM financial_transactions matching
+            WHERE matching.business_id={transaction_alias}.business_id
+              AND matching.category_id={transaction_alias}.category_id
+              AND matching.transaction_type='EXPENSE'
+              AND matching.transaction_date={transaction_alias}.transaction_date
+              AND matching.amount={transaction_alias}.amount
+              AND matching.status<>'CANCELLED'
+          )=1
+        )
     """
 
 
