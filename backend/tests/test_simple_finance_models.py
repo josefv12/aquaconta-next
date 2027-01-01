@@ -1693,11 +1693,11 @@ def test_effective_cash_movement_queries_respect_reversal_dates():
         assert "reversal_of_movement_id IS NULL" not in source
         assert "NOT EXISTS (SELECT 1 FROM simple_cash_movements rev" not in source
 
-    # The movement list intentionally hides both sides of a completed reversal
-    # from the ordinary active-movements view.
+    # The cash history must expose both the original and its signed reversal
+    # so the user can audit the correction in the UI.
     list_source = code.split('def list_simple_cash_movements', 1)[1].split('\n\n', 1)[0]
-    assert "reversal_of_movement_id IS NULL" in list_source
-    assert "NOT EXISTS" in list_source
+    assert "reversal_of_movement_id IS NULL" not in list_source
+    assert "NOT EXISTS" not in list_source
 
 
 
