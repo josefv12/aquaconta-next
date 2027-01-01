@@ -4522,19 +4522,22 @@ def _calculate_inventory_valuation(
     complete=True
     for row in movement_rows:
         try:
-            movement_type=affects_by_type.get(str(row.get("tipo_movimiento_id")))
-            product_id=str(row.get("producto_id"))
-            quantity=Decimal(str(row.get("cantidad")))
-            if movement_type is None or row.get("costo_total") is None or not row.get("fecha_hora"):
-                complete=False
-                continue
-            cost_total=_statement_money(row.get("costo_total"))
-            if quantity<=0 or cost_total<0:
+            if not row.get("fecha_hora"):
                 complete=False
                 continue
             timestamp=datetime.fromisoformat(str(row["fecha_hora"]).replace("Z","+00:00"))
             local_date=timestamp.astimezone(ZoneInfo("America/Bogota")).date() if timestamp.tzinfo else timestamp.date()
             if local_date>as_of:
+                continue
+            movement_type=affects_by_type.get(str(row.get("tipo_movimiento_id")))
+            product_id=str(row.get("producto_id"))
+            quantity=Decimal(str(row.get("cantidad")))
+            if movement_type is None or row.get("costo_total") is None:
+                complete=False
+                continue
+            cost_total=_statement_money(row.get("costo_total"))
+            if quantity<=0 or cost_total<0:
+                complete=False
                 continue
             ordered.append((timestamp,int(row.get("id") or 0),product_id,quantity,movement_type,cost_total))
         except (ValueError,TypeError,ArithmeticError):
