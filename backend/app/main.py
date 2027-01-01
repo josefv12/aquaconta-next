@@ -6627,6 +6627,7 @@ def biofloc_inventory(identity: dict[str, str] = Depends(current_identity)) -> d
                 )
                 sync = cursor.fetchone()
     except psycopg.Error as exc:
+        logger.exception("Could not load Biofloc inventory snapshot for business %s", identity.get("business_id"))
         raise HTTPException(status_code=503, detail="No fue posible consultar el espejo de inventario Biofloc") from exc
     return {
         "source": "BIOFLOC_ERP",
