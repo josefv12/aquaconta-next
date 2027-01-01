@@ -15,7 +15,7 @@ def test_inventory_valuation_uses_weighted_average_cost():
         {"id": 3, "producto_id": 1, "tipo_movimiento_id": 2, "cantidad": "40", "costo_total": "140", "fecha_hora": "2026-10-03T12:00:00Z"},
     ]
 
-    result = _calculate_inventory_valuation(stock, movement_types, movements, date(2026, 10, 31))
+    result = _calculate_inventory_valuation(stock, movement_types, movements, date.today())
 
     assert result["complete"] is True
     assert result["value"] == "560.00"
