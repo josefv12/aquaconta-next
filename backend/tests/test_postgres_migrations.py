@@ -113,6 +113,15 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
             "uq_biofloc_purchase_financial_links_transaction",
         } <= purchase_link_indexes
 
+        linked_purchase_trigger = connection.execute(
+            """
+            SELECT tgname FROM pg_trigger
+            WHERE tgrelid='public.financial_transactions'::regclass
+              AND NOT tgisinternal
+            """
+        ).fetchall()
+        assert ("trg_prevent_linked_biofloc_purchase_financial_change",) in linked_purchase_trigger
+
         fixed_asset_indexes = connection.execute(
             """SELECT indexname, indexdef FROM pg_indexes
                WHERE schemaname='public' AND tablename='simple_fixed_assets'"""
