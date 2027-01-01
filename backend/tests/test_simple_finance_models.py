@@ -1871,4 +1871,4 @@ def test_historical_financial_reports_exclude_late_created_backdated_transaction
     # included in an earlier period merely because transaction_date was backdated.
     assert "(financial_transactions.created_at AT TIME ZONE 'America/Bogota')::date<=%s::date" in summary_source
     assert "(t.created_at AT TIME ZONE 'America/Bogota')::date <" in trend_source
-    assert statements_source.count("(t.created_at AT TIME ZONE 'America/Bogota')::date<=%s") == 2
+    assert statements_source.count("(t.created_at AT TIME ZONE 'America/Bogota')::date<=%s") == 3
