@@ -50,7 +50,7 @@ FOR EACH ROW EXECUTE FUNCTION validate_inventory_purchase_item_business();
 CREATE OR REPLACE FUNCTION prevent_inventory_purchase_transaction_change()
 RETURNS trigger
 LANGUAGE plpgsql
-AS $
+AS $$
 BEGIN
     IF EXISTS (
         SELECT 1 FROM inventory_purchase_items i
