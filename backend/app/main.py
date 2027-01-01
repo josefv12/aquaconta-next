@@ -4591,6 +4591,8 @@ def _calculate_inventory_valuation(
                 continue
             average_unit_cost=previous_value/previous_quantity
             salida_value=(average_unit_cost*quantity).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
+            if abs(salida_value-cost_total)>Decimal("0.01"):
+                complete=False
             current_quantity[product_id]=previous_quantity-quantity
             inventory_value_by_product[product_id]=max(Decimal("0.00"),previous_value-salida_value)
 
