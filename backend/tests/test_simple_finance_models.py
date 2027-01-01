@@ -1813,6 +1813,6 @@ def test_historical_financial_reports_exclude_late_created_backdated_transaction
 
     # A record entered after the reporting cutoff must not be retroactively
     # included in an earlier period merely because transaction_date was backdated.
-    assert "(created_at AT TIME ZONE 'America/Bogota')::date<=%s::date" in summary_source
+    assert "(financial_transactions.created_at AT TIME ZONE 'America/Bogota')::date<=%s::date" in summary_source
     assert "(t.created_at AT TIME ZONE 'America/Bogota')::date <" in trend_source
     assert statements_source.count("(t.created_at AT TIME ZONE 'America/Bogota')::date<=%s") == 2
