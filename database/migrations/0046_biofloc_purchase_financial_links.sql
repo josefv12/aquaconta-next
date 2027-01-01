@@ -39,6 +39,36 @@ CREATE TRIGGER trg_validate_biofloc_purchase_financial_link
 BEFORE INSERT OR UPDATE ON biofloc_purchase_financial_links
 FOR EACH ROW EXECUTE FUNCTION validate_biofloc_purchase_financial_link();
 
+
+CREATE OR REPLACE FUNCTION prevent_linked_biofloc_purchase_financial_change()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM biofloc_purchase_financial_links l
+        WHERE l.business_id=OLD.business_id
+          AND l.financial_transaction_id=OLD.id
+    ) AND (
+        NEW.category_id IS DISTINCT FROM OLD.category_id
+        OR NEW.transaction_type IS DISTINCT FROM OLD.transaction_type
+        OR NEW.amount IS DISTINCT FROM OLD.amount
+        OR NEW.transaction_date IS DISTINCT FROM OLD.transaction_date
+    ) THEN
+        RAISE EXCEPTION 'A financial transaction linked to a Biofloc purchase cannot change its category, type, amount or date'
+            USING ERRCODE='55000';
+    END IF;
+    RETURN NEW;
+END;
+$;
+
+DROP TRIGGER IF EXISTS trg_prevent_linked_biofloc_purchase_financial_change
+    ON financial_transactions;
+CREATE TRIGGER trg_prevent_linked_biofloc_purchase_financial_change
+BEFORE UPDATE OF category_id,transaction_type,amount,transaction_date
+ON financial_transactions
+FOR EACH ROW EXECUTE FUNCTION prevent_linked_biofloc_purchase_financial_change();
+
 INSERT INTO schema_migrations(version,name)
 VALUES ('0046','biofloc_purchase_financial_links')
 ON CONFLICT (version) DO NOTHING;
