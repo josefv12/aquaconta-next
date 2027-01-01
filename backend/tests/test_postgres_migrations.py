@@ -138,6 +138,10 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
             "SELECT tgname FROM pg_trigger WHERE tgrelid='public.inventory_purchase_items'::regclass AND NOT tgisinternal"
         ).fetchall()
         assert ("trg_validate_inventory_purchase_item_business",) in inventory_purchase_trigger
+        inventory_purchase_financial_trigger = connection.execute(
+            "SELECT tgname FROM pg_trigger WHERE tgrelid='public.financial_transactions'::regclass AND NOT tgisinternal"
+        ).fetchall()
+        assert ("trg_prevent_inventory_purchase_transaction_change",) in inventory_purchase_financial_trigger
 
         fixed_asset_indexes = connection.execute(
             """SELECT indexname, indexdef FROM pg_indexes
