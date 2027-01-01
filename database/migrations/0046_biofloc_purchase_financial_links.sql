@@ -43,7 +43,7 @@ FOR EACH ROW EXECUTE FUNCTION validate_biofloc_purchase_financial_link();
 CREATE OR REPLACE FUNCTION prevent_linked_biofloc_purchase_financial_change()
 RETURNS trigger
 LANGUAGE plpgsql
-AS $
+AS $function$
 BEGIN
     IF EXISTS (
         SELECT 1 FROM biofloc_purchase_financial_links l
@@ -60,7 +60,7 @@ BEGIN
     END IF;
     RETURN NEW;
 END;
-$;
+$function$;
 
 DROP TRIGGER IF EXISTS trg_prevent_linked_biofloc_purchase_financial_change
     ON financial_transactions;
