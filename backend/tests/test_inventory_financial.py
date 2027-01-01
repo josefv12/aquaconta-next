@@ -103,3 +103,20 @@ def test_inventory_valuation_is_pending_when_biofloc_exit_cost_differs_from_weig
 
     assert result["complete"] is False
     assert result["value"] is None
+
+
+def test_historical_inventory_cutoff_ignores_invalid_future_movement():
+    stock = [{"producto_id": 1, "stock_actual": "100"}]
+    movement_types = [{"id": 1, "afecta_stock": 1}]
+    movements = [
+        {"id": 1, "producto_id": 1, "tipo_movimiento_id": 1, "cantidad": "100", "costo_total": "300", "fecha_hora": "2026-10-01T12:00:00Z"},
+        {"id": 2, "producto_id": 1, "tipo_movimiento_id": 999, "cantidad": "invalid", "costo_total": None, "fecha_hora": "2026-11-01T12:00:00Z"},
+    ]
+
+    result = _calculate_inventory_valuation(
+        stock, movement_types, movements, date(2026, 10, 31), reconcile_stock=False
+    )
+
+    assert result["complete"] is True
+    assert result["value"] == "300.00"
+    assert result["movement_count"] == 1
