@@ -317,7 +317,8 @@ function InventoryPage({token}:{token:string}){
         fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/categories",{headers})
       ]);
       const data=await Promise.all(responses.map(response=>response.json()));
-      if(responses.some(response=>!response.ok))throw new Error(data.find((item,index)=>!responses[index].ok)?.detail??"No fue posible cargar el inventario.");
+      const failedResponseIndex=responses.findIndex(response=>!response.ok);
+      if(failedResponseIndex>=0)throw new Error(data[failedResponseIndex]?.detail??"No fue posible cargar el inventario.");
       setItems(data[0].items??[]);
       setValuation({complete:data[0].valuation_complete===true,value:data[0].inventory_value??null,movement_count:Number(data[0].movement_count??0)});
       setSyncedAt(data[0].last_successful_sync??null);
