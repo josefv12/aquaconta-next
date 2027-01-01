@@ -375,7 +375,7 @@ function InventoryPage({token}:{token:string}){
       const purchaseItems=lines.map(line=>{
         const product=items.find(item=>String(item.source_id)===line.source_product_id);
         if(!product)throw new Error("Selecciona un producto válido en cada línea.");
-        return {source_product_id:line.source_id,product_code:product.codigo,product_name:product.nombre,
+        return {source_product_id:line.source_product_id,product_code:product.codigo,product_name:product.nombre,
           unit:product.unidad_comercial||product.unidad,quantity:line.quantity,unit_cost:line.unit_cost};
       });
       const response=await fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/inventory-purchases",{
