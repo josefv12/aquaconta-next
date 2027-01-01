@@ -345,3 +345,16 @@ def test_historical_inventory_valuation_ignores_malformed_future_movement():
     assert result["value"] == "100.00"
     assert result["movement_count"] == 2
 
+
+
+def test_explicit_biofloc_purchase_link_endpoints_are_registered():
+    from app.main import app
+
+    routes = {
+        (route.path, method)
+        for route in app.routes
+        for method in (getattr(route, "methods", None) or set())
+    }
+    assert ("/api/v1/integrations/biofloc/purchases", "GET") in routes
+    assert ("/api/v1/integrations/biofloc/purchases/{purchase_id}/link", "POST") in routes
+
