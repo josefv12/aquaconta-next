@@ -25,7 +25,7 @@ CREATE INDEX IF NOT EXISTS ix_inventory_purchase_items_business_product
 -- stock movement, or production cost is inserted or changed.
 INSERT INTO inventory_purchase_items (
     business_id, transaction_id, source_product_id, product_code, product_name,
-    unit, quantity, unit_cost, line_total, source_purchase_id
+    unit, quantity, unit_cost, line_total, source_purchase_id, created_at
 )
 SELECT
     r.business_id,
@@ -37,7 +37,8 @@ SELECT
     (detail->>'cantidad')::numeric,
     (detail->>'precio_unitario')::numeric,
     (detail->>'subtotal')::numeric,
-    r.source_external_id
+    r.source_external_id,
+    t.created_at
 FROM integration_source_records r
 CROSS JOIN LATERAL jsonb_array_elements(COALESCE(r.payload->'detalles', '[]'::jsonb)) detail
 JOIN financial_transactions t
