@@ -640,16 +640,22 @@ function SharedExpensesPage({token,onRegister}:{token:string;onRegister:()=>void
     setLoading(true);setError("");setExpenses([]);setCycles([]);
     try{
       const headers={Authorization:"Bearer "+token};
-      const [expenseResponse,cycleResponse,categoryResponse]=await Promise.all([
+      const [expenseResponse,categoryResponse]=await Promise.all([
         fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/shared-expenses",{headers}),
-        fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/cycles",{headers}),
         fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/categories",{headers})
       ]);
-      if(!expenseResponse.ok||!cycleResponse.ok||!categoryResponse.ok)throw new Error("No fue posible cargar los gastos compartidos.");
-      const [expenseData,cycleData,categoryData]=await Promise.all([expenseResponse.json(),cycleResponse.json(),categoryResponse.json()]);
-      setExpenses(expenseData.expenses);
+      if(!expenseResponse.ok)throw new Error("No fue posible cargar los gastos compartidos.");
+      if(!categoryResponse.ok)throw new Error("No fue posible cargar las categorías de gastos.");
+      const [expenseData,categoryData]=await Promise.all([expenseResponse.json(),categoryResponse.json()]);
+      setExpenses(expenseData.expenses??[]);
       setCategories((categoryData.categories??[]).filter((item:SimpleCategory)=>item.category_type==="EXPENSE"));
-      setCycles(cycleData.cycles.map((c:BioflocCycle)=>({code:c.lot.codigo,tank:c.lot.estanque_id,startDate:String(c.lot.fecha_siembra??"").slice(0,10),closeDate:c.lot.fecha_cierre?String(c.lot.fecha_cierre).slice(0,10):null,status:String(typeof c.lot.estado==="string"?c.lot.estado:c.lot.estado?.nombre??"").trim().toUpperCase()})));
+      const cycleResponse=await fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/cycles",{headers});
+      if(cycleResponse.ok){
+        const cycleData=await cycleResponse.json();
+        setCycles((cycleData.cycles??[]).map((c:BioflocCycle)=>({code:c.lot.codigo,tank:c.lot.estanque_id,startDate:String(c.lot.fecha_siembra??"").slice(0,10),closeDate:c.lot.fecha_cierre?String(c.lot.fecha_cierre).slice(0,10):null,status:String(typeof c.lot.estado==="string"?c.lot.estado:c.lot.estado?.nombre??"").trim().toUpperCase()})));
+      }else{
+        setCycles([]);
+      }
     }catch(reason){setError(reason instanceof Error?reason.message:"Error de conexión.");}
     finally{setLoading(false);}
   }
