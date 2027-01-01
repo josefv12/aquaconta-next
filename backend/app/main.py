@@ -4348,26 +4348,39 @@ def _calculate_inventory_valuation(
         if row.get("id") is not None and str(row.get("afecta_stock")) in {"-1","1"}
     }
     ordered=[]
-    ledger_complete=True
+    invalid_movement_dates:list[date|None]=[]
     for row in movement_rows:
+        timestamp=None
         try:
+            if row.get("fecha_hora"):
+                timestamp=datetime.fromisoformat(str(row["fecha_hora"]).replace("Z","+00:00"))
             movement_type=affects_by_type.get(str(row.get("tipo_movimiento_id")))
             product_id=str(row.get("producto_id"))
             quantity=Decimal(str(row.get("cantidad")))
-            if movement_type is None or row.get("costo_total") is None or not row.get("fecha_hora"):
-                ledger_complete=False
+            if timestamp is None or movement_type is None or row.get("costo_total") is None:
+                invalid_movement_dates.append(
+                    timestamp.astimezone(ZoneInfo("America/Bogota")).date()
+                    if timestamp is not None and timestamp.tzinfo else
+                    timestamp.date() if timestamp is not None else None
+                )
                 continue
             cost_total=_statement_money(row.get("costo_total"))
             if quantity<=0 or cost_total<0:
-                ledger_complete=False
+                invalid_movement_dates.append(
+                    timestamp.astimezone(ZoneInfo("America/Bogota")).date()
+                    if timestamp.tzinfo else timestamp.date()
+                )
                 continue
-            timestamp=datetime.fromisoformat(str(row["fecha_hora"]).replace("Z","+00:00"))
             ordered.append((timestamp,int(row.get("id") or 0),product_id,quantity,movement_type,cost_total))
         except (ValueError,TypeError,ArithmeticError):
-            ledger_complete=False
+            invalid_movement_dates.append(
+                timestamp.astimezone(ZoneInfo("America/Bogota")).date()
+                if timestamp is not None and timestamp.tzinfo else
+                timestamp.date() if timestamp is not None else None
+            )
     ordered.sort(key=lambda item:(item[0],item[1]))
     if not stock_rows:
-        ledger_complete=False
+        invalid_movement_dates.append(None)
 
     def replay(events):
         quantities:dict[str,Decimal]={}
@@ -4395,7 +4408,7 @@ def _calculate_inventory_valuation(
         if (event[0].astimezone(ZoneInfo("America/Bogota")).date() if event[0].tzinfo else event[0].date())<=as_of
     ]
     cutoff_quantity,cutoff_values,cutoff_valid=replay(cutoff_events)
-    complete=ledger_complete and cutoff_valid
+    complete=all(invalid_date is not None and invalid_date>as_of for invalid_date in invalid_movement_dates) and cutoff_valid
 
     # The Biofloc stock snapshot is current-state data. It is only a valid
     # reconciliation target for a valuation made at today's date, never for
@@ -4403,7 +4416,8 @@ def _calculate_inventory_valuation(
     today=datetime.now(ZoneInfo("America/Bogota")).date()
     if as_of>=today:
         current_quantity,current_values,current_valid=replay(ordered)
-        complete=complete and current_valid
+        current_ledger_complete=all(invalid_date is not None and invalid_date>today for invalid_date in invalid_movement_dates)
+        complete=complete and current_valid and current_ledger_complete
         for product_id,stock in stock_by_product.items():
             if abs(current_quantity.get(product_id,Decimal("0"))-stock)>Decimal("0.001"):
                 complete=False
