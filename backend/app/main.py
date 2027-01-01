@@ -6563,6 +6563,34 @@ def link_biofloc_purchase(
                     if category is None:
                         raise HTTPException(status_code=409, detail=f"El código del producto {code or product_id} no permite validar la categoría financiera")
                     product_categories.add(category)
+                    detail_id=str(detail.get("id") or "")
+                    if not detail_id:
+                        raise HTTPException(status_code=409, detail="Una línea de la compra no tiene identificador estable para verificar su entrada de inventario")
+                    cursor.execute(
+                        """
+                        SELECT payload FROM integration_source_records
+                        WHERE business_id=%s AND source_system='BIOFLOC_ERP'
+                          AND source_entity='inventory_movements' AND source_deleted_at IS NULL
+                          AND payload->>'referencia_tipo'='DETALLE_COMPRA'
+                          AND payload->>'referencia_id'=%s
+                        """,
+                        (identity["business_id"], detail_id),
+                    )
+                    purchase_movements=[row["payload"] for row in cursor.fetchall()]
+                    if len(purchase_movements)!=1:
+                        raise HTTPException(status_code=409, detail=f"La línea de compra {detail_id} no tiene exactamente una entrada de inventario sincronizada")
+                    movement=purchase_movements[0]
+                    try:
+                        movement_quantity=Decimal(str(movement.get("cantidad")))
+                        movement_cost=quantized_money(Decimal(str(movement.get("costo_total"))))
+                        detail_quantity=Decimal(str(detail.get("cantidad")))
+                        detail_subtotal=quantized_money(Decimal(str(detail.get("subtotal"))))
+                    except (ValueError, TypeError, ArithmeticError):
+                        raise HTTPException(status_code=409, detail=f"La entrada de inventario de la línea {detail_id} tiene cantidades o costos inválidos")
+                    if (str(movement.get("producto_id"))!=product_id
+                        or movement_quantity!=detail_quantity
+                        or movement_cost!=detail_subtotal):
+                        raise HTTPException(status_code=409, detail=f"La entrada de inventario de la línea {detail_id} no coincide con el detalle de compra")
                 if len(product_categories)!=1 or transaction["category_name"] not in product_categories:
                     raise HTTPException(status_code=409, detail="La categoría financiera no coincide con todos los productos de la compra")
                 cursor.execute(
