@@ -47,6 +47,35 @@ CREATE TRIGGER trg_validate_inventory_purchase_item_business
 BEFORE INSERT OR UPDATE ON inventory_purchase_items
 FOR EACH ROW EXECUTE FUNCTION validate_inventory_purchase_item_business();
 
+CREATE OR REPLACE FUNCTION prevent_inventory_purchase_transaction_change()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM inventory_purchase_items i
+        WHERE i.business_id=OLD.business_id AND i.transaction_id=OLD.id
+    ) AND (
+        NEW.category_id IS DISTINCT FROM OLD.category_id
+        OR NEW.transaction_type IS DISTINCT FROM OLD.transaction_type
+        OR NEW.amount IS DISTINCT FROM OLD.amount
+        OR NEW.transaction_date IS DISTINCT FROM OLD.transaction_date
+        OR (NEW.status='CANCELLED' AND OLD.status<>'CANCELLED')
+    ) THEN
+        RAISE EXCEPTION 'Inventory purchase financial details cannot be changed or cancelled before inventory reconciliation'
+            USING ERRCODE='55000';
+    END IF;
+    RETURN NEW;
+END;
+$;
+
+DROP TRIGGER IF EXISTS trg_prevent_inventory_purchase_transaction_change
+    ON financial_transactions;
+CREATE TRIGGER trg_prevent_inventory_purchase_transaction_change
+BEFORE UPDATE OF category_id,transaction_type,amount,transaction_date,status
+ON financial_transactions
+FOR EACH ROW EXECUTE FUNCTION prevent_inventory_purchase_transaction_change();
+
 -- Automatically link unambiguous historical Biofloc purchases to their existing
 -- AquaConta expense. The transaction must match date, total and product category.
 WITH purchase_info AS (
