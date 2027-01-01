@@ -1,0 +1,122 @@
+from datetime import date
+
+from app.main import _calculate_inventory_valuation
+
+
+def test_inventory_valuation_uses_weighted_average_cost():
+    stock = [{"producto_id": 1, "stock_actual": "160"}]
+    movement_types = [
+        {"id": 1, "afecta_stock": 1},
+        {"id": 2, "afecta_stock": -1},
+    ]
+    movements = [
+        {"id": 1, "producto_id": 1, "tipo_movimiento_id": 1, "cantidad": "100", "costo_total": "300", "fecha_hora": "2026-10-01T12:00:00Z"},
+        {"id": 2, "producto_id": 1, "tipo_movimiento_id": 1, "cantidad": "100", "costo_total": "400", "fecha_hora": "2026-10-02T12:00:00Z"},
+        {"id": 3, "producto_id": 1, "tipo_movimiento_id": 2, "cantidad": "40", "costo_total": "140", "fecha_hora": "2026-10-03T12:00:00Z"},
+    ]
+
+    result = _calculate_inventory_valuation(stock, movement_types, movements, date(2026, 10, 31))
+
+    assert result["complete"] is True
+    assert result["value"] == "560.00"
+    assert result["product_values"]["1"] == "560.00"
+    assert result["movement_count"] == 3
+
+
+def test_inventory_valuation_historical_cutoff_ignores_future_movements_and_current_stock():
+    stock = [{"producto_id": 1, "stock_actual": "200"}]
+    movement_types = [{"id": 1, "afecta_stock": 1}, {"id": 2, "afecta_stock": -1}]
+    movements = [
+        {"id": 1, "producto_id": 1, "tipo_movimiento_id": 1, "cantidad": "100", "costo_total": "300", "fecha_hora": "2026-10-01T12:00:00Z"},
+        {"id": 2, "producto_id": 1, "tipo_movimiento_id": 1, "cantidad": "100", "costo_total": "400", "fecha_hora": "2026-11-01T12:00:00Z"},
+    ]
+
+    result = _calculate_inventory_valuation(
+        stock, movement_types, movements, date(2026, 10, 31), reconcile_stock=False
+    )
+
+    assert result["complete"] is False
+    assert result["value"] is None
+    assert result["movement_count"] == 1
+    assert result["products_with_stock"] == 1
+
+
+def test_inventory_valuation_current_snapshot_must_reconcile_with_movements():
+    stock = [{"producto_id": 1, "stock_actual": "99"}]
+    movement_types = [{"id": 1, "afecta_stock": 1}]
+    movements = [
+        {"id": 1, "producto_id": 1, "tipo_movimiento_id": 1, "cantidad": "100", "costo_total": "300", "fecha_hora": "2026-10-01T12:00:00Z"},
+    ]
+
+    result = _calculate_inventory_valuation(stock, movement_types, movements, date(2026, 10, 31))
+
+    assert result["complete"] is False
+    assert result["value"] is None
+
+
+
+def test_inventory_valuation_requires_financial_purchase_detail_to_match_biofloc_entries():
+    stock = [{"producto_id": 1, "stock_actual": "90"}]
+    movement_types = [{"id": 1, "afecta_stock": 1}, {"id": 2, "afecta_stock": -1}]
+    movements = [
+        {"id": 1, "producto_id": 1, "tipo_movimiento_id": 1, "cantidad": "100", "costo_total": "300", "fecha_hora": "2026-10-01T12:00:00Z"},
+        {"id": 2, "producto_id": 1, "tipo_movimiento_id": 2, "cantidad": "10", "costo_total": "30", "fecha_hora": "2026-10-02T12:00:00Z"},
+    ]
+    purchases = [{"source_product_id": "1", "purchased_quantity": "100", "purchased_value": "300"}]
+
+    result = _calculate_inventory_valuation(
+        stock, movement_types, movements, date(2026, 10, 31), purchase_rows=purchases
+    )
+
+    assert result["complete"] is True
+    assert result["purchase_reconciliation_complete"] is True
+    assert result["purchase_reconciliation"][0]["reconciled"] is True
+
+
+def test_inventory_valuation_is_pending_when_purchase_detail_does_not_match_biofloc():
+    stock = [{"producto_id": 1, "stock_actual": "90"}]
+    movement_types = [{"id": 1, "afecta_stock": 1}, {"id": 2, "afecta_stock": -1}]
+    movements = [
+        {"id": 1, "producto_id": 1, "tipo_movimiento_id": 1, "cantidad": "100", "costo_total": "300", "fecha_hora": "2026-10-01T12:00:00Z"},
+        {"id": 2, "producto_id": 1, "tipo_movimiento_id": 2, "cantidad": "10", "costo_total": "30", "fecha_hora": "2026-10-02T12:00:00Z"},
+    ]
+    purchases = [{"source_product_id": "1", "purchased_quantity": "95", "purchased_value": "285"}]
+
+    result = _calculate_inventory_valuation(
+        stock, movement_types, movements, date(2026, 10, 31), purchase_rows=purchases
+    )
+
+    assert result["complete"] is False
+    assert result["value"] is None
+    assert result["purchase_reconciliation_complete"] is False
+
+
+def test_inventory_valuation_is_pending_when_biofloc_exit_cost_differs_from_weighted_average():
+    stock = [{"producto_id": 1, "stock_actual": "90"}]
+    movement_types = [{"id": 1, "afecta_stock": 1}, {"id": 2, "afecta_stock": -1}]
+    movements = [
+        {"id": 1, "producto_id": 1, "tipo_movimiento_id": 1, "cantidad": "100", "costo_total": "300", "fecha_hora": "2026-10-01T12:00:00Z"},
+        {"id": 2, "producto_id": 1, "tipo_movimiento_id": 2, "cantidad": "10", "costo_total": "25", "fecha_hora": "2026-10-02T12:00:00Z"},
+    ]
+
+    result = _calculate_inventory_valuation(stock, movement_types, movements, date(2026, 10, 31))
+
+    assert result["complete"] is False
+    assert result["value"] is None
+
+
+def test_invalid_future_movement_keeps_full_ledger_valuation_pending():
+    stock = [{"producto_id": 1, "stock_actual": "100"}]
+    movement_types = [{"id": 1, "afecta_stock": 1}]
+    movements = [
+        {"id": 1, "producto_id": 1, "tipo_movimiento_id": 1, "cantidad": "100", "costo_total": "300", "fecha_hora": "2026-10-01T12:00:00Z"},
+        {"id": 2, "producto_id": 1, "tipo_movimiento_id": 999, "cantidad": "invalid", "costo_total": None, "fecha_hora": "2026-11-01T12:00:00Z"},
+    ]
+
+    result = _calculate_inventory_valuation(
+        stock, movement_types, movements, date(2026, 10, 31), reconcile_stock=False
+    )
+
+    assert result["complete"] is True
+    assert result["value"] == "300.00"
+    assert result["movement_count"] == 1
