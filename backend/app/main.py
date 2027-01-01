@@ -4108,41 +4108,48 @@ def reverse_simple_cash_movement(
 
 
 def _biofloc_purchase_match_sql(transaction_alias: str, category_alias: str) -> str:
-    """SQL predicate identifying a unique AquaConta expense that mirrors a Biofloc purchase."""
+    """Identify AquaConta inventory purchases and unambiguous legacy Biofloc purchase mirrors."""
     return f"""
         EXISTS (
-          SELECT 1
-          FROM integration_source_records purchase
-          CROSS JOIN LATERAL jsonb_array_elements(COALESCE(purchase.payload->'detalles','[]'::jsonb)) detail
-          JOIN integration_source_records product
-            ON product.business_id=purchase.business_id
-           AND product.source_system='BIOFLOC_ERP'
-           AND product.source_entity='inventory_stock'
-           AND product.source_external_id=detail->>'producto_id'
-           AND product.source_deleted_at IS NULL
-          WHERE purchase.business_id={transaction_alias}.business_id
-            AND purchase.source_system='BIOFLOC_ERP'
-            AND purchase.source_entity='purchases'
-            AND purchase.source_deleted_at IS NULL
-            AND (purchase.payload->>'fecha')::date={transaction_alias}.transaction_date
-            AND CASE
-              WHEN upper(product.payload->>'codigo') LIKE 'AL-%%' THEN 'Alimento'
-              WHEN upper(product.payload->>'codigo') LIKE 'A-%%' THEN 'Alevinos'
-              WHEN upper(product.payload->>'codigo') LIKE 'BF-%%' THEN 'Insumos de biofloc'
-            END={category_alias}.name
-          GROUP BY purchase.source_external_id,purchase.payload->>'fecha'
-          HAVING SUM((detail->>'subtotal')::numeric)={transaction_alias}.amount
+          SELECT 1 FROM inventory_purchase_items inventory_item
+          WHERE inventory_item.business_id={transaction_alias}.business_id
+            AND inventory_item.transaction_id={transaction_alias}.id
         )
-        AND (
-          SELECT COUNT(*)
-          FROM financial_transactions matching
-          WHERE matching.business_id={transaction_alias}.business_id
-            AND matching.category_id={transaction_alias}.category_id
-            AND matching.transaction_type='EXPENSE'
-            AND matching.transaction_date={transaction_alias}.transaction_date
-            AND matching.amount={transaction_alias}.amount
-            AND matching.status<>'CANCELLED'
-        )=1
+        OR (
+          EXISTS (
+            SELECT 1
+            FROM integration_source_records purchase
+            CROSS JOIN LATERAL jsonb_array_elements(COALESCE(purchase.payload->'detalles','[]'::jsonb)) detail
+            JOIN integration_source_records product
+              ON product.business_id=purchase.business_id
+             AND product.source_system='BIOFLOC_ERP'
+             AND product.source_entity='inventory_stock'
+             AND product.source_external_id=detail->>'producto_id'
+             AND product.source_deleted_at IS NULL
+            WHERE purchase.business_id={transaction_alias}.business_id
+              AND purchase.source_system='BIOFLOC_ERP'
+              AND purchase.source_entity='purchases'
+              AND purchase.source_deleted_at IS NULL
+              AND (purchase.payload->>'fecha')::date={transaction_alias}.transaction_date
+              AND CASE
+                WHEN upper(product.payload->>'codigo') LIKE 'AL-%%' THEN 'Alimento'
+                WHEN upper(product.payload->>'codigo') LIKE 'A-%%' THEN 'Alevinos'
+                WHEN upper(product.payload->>'codigo') LIKE 'BF-%%' THEN 'Insumos de biofloc'
+              END={category_alias}.name
+            GROUP BY purchase.source_external_id,purchase.payload->>'fecha'
+            HAVING SUM((detail->>'subtotal')::numeric)={transaction_alias}.amount
+          )
+          AND (
+            SELECT COUNT(*)
+            FROM financial_transactions matching
+            WHERE matching.business_id={transaction_alias}.business_id
+              AND matching.category_id={transaction_alias}.category_id
+              AND matching.transaction_type='EXPENSE'
+              AND matching.transaction_date={transaction_alias}.transaction_date
+              AND matching.amount={transaction_alias}.amount
+              AND matching.status<>'CANCELLED'
+          )=1
+        )
     """
 
 
