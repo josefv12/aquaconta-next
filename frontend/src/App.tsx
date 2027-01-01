@@ -285,30 +285,60 @@ type BioflocSyncRun = {id:string;started_at:string;finished_at:string|null;statu
 
 function InventoryPage({token}:{token:string}){
   type InventoryItem={source_id:string;codigo:string;nombre:string;unidad:string;unidad_comercial:string;stock_actual:string|number;stock_minimo:string|number;financial_inventory_value:string|null;financial_unit_value:string|null;synced_at:string};
+  type Purchase={source_external_id:string;payload:{fecha:string;proveedor?:string|null;total:string|number;detalles?:{producto_id:number;cantidad:string|number;precio_unitario:string|number;subtotal:string|number}[]};financial_transaction_id:string|null;financial_description:string|null;financial_amount:string|number|null;financial_date:string|null;financial_status:string|null;financial_category:string|null};
+  type Expense={id:string;description:string;amount:string|number;transaction_date:string;status:string;category_name:string};
   const [items,setItems]=useState<InventoryItem[]>([]);
+  const [purchases,setPurchases]=useState<Purchase[]>([]);
+  const [expenses,setExpenses]=useState<Expense[]>([]);
+  const [selected,setSelected]=useState<Record<string,string>>({});
+  const [linking,setLinking]=useState("");
+  const [linkNotice,setLinkNotice]=useState("");
+  const [linkError,setLinkError]=useState("");
   const [valuation,setValuation]=useState<{complete:boolean;value:string|null;movement_count:number}>({complete:false,value:null,movement_count:0});
   const [syncedAt,setSyncedAt]=useState<string|null>(null);
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState("");
   const money=(value:string|number|null|undefined)=>value==null?"Pendiente":new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value));
+  const headers={Authorization:"Bearer "+token};
   async function load(){
     setLoading(true);setError("");
     try{
-      const response=await fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/inventory",{headers:{Authorization:"Bearer "+token}});
-      const data=await response.json();
-      if(!response.ok)throw new Error(data.detail??"No fue posible consultar el inventario sincronizado.");
+      const [inventoryResponse,purchasesResponse,expensesResponse]=await Promise.all([
+        fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/inventory",{headers}),
+        fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/purchases",{headers}),
+        fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/transactions?transaction_type=EXPENSE",{headers})
+      ]);
+      const [data,purchaseData,expenseData]=await Promise.all([inventoryResponse.json(),purchasesResponse.json(),expensesResponse.json()]);
+      if(!inventoryResponse.ok)throw new Error(data.detail??"No fue posible consultar el inventario sincronizado.");
+      if(!purchasesResponse.ok)throw new Error(purchaseData.detail??"No fue posible consultar las compras sincronizadas.");
+      if(!expensesResponse.ok)throw new Error(expenseData.detail??"No fue posible consultar los gastos financieros.");
       setItems(data.items??[]);
       setValuation({complete:data.valuation_complete===true,value:data.inventory_value??null,movement_count:Number(data.movement_count??0)});
       setSyncedAt(data.last_successful_sync??null);
-    }catch(reason){setError(reason instanceof Error?reason.message:"Error de conexión al consultar inventario.");}
+      setPurchases(purchaseData.purchases??[]);
+      setExpenses(expenseData.transactions??[]);
+    }catch(reason){setError(reason instanceof Error?reason.message:"Error de conexión al consultar inventario y compras.");}
     finally{setLoading(false);}
+  }
+  async function linkPurchase(purchase:Purchase){
+    const transactionId=selected[purchase.source_external_id];
+    if(!transactionId)return;
+    setLinking(purchase.source_external_id);setLinkError("");setLinkNotice("");
+    try{
+      const response=await fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/purchases/"+encodeURIComponent(purchase.source_external_id)+"/link",{method:"POST",headers:{...headers,"Content-Type":"application/json"},body:JSON.stringify({financial_transaction_id:transactionId})});
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.detail??"No fue posible relacionar la compra.");
+      setLinkNotice("Compra de Biofloc relacionada con su movimiento financiero. No se creó otro gasto ni se modificó el inventario físico.");
+      await load();
+    }catch(reason){setLinkError(reason instanceof Error?reason.message:"No fue posible guardar la relación.");}
+    finally{setLinking("");}
   }
   useEffect(()=>{void load();},[token]);
   const totalProducts=items.length;
   const lowStock=items.filter(item=>Number(item.stock_actual)<Number(item.stock_minimo)).length;
   const productsWithStock=items.filter(item=>Number(item.stock_actual)>0).length;
   return <section className="vouchers-page">
-    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> INVENTARIO · CONSULTA OPERATIVA</div><h1>Inventario</h1><p className="subtitle">Existencias físicas y valorización de los productos sincronizados desde Biofloc ERP.</p></div><button className="primary-action" onClick={()=>void load()} disabled={loading}>{loading?"Consultando…":"↻ Actualizar vista"}</button></div>
+    <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> INVENTARIO · CONTROL FINANCIERO</div><h1>Inventario</h1><p className="subtitle">Existencias físicas y valorización de los productos sincronizados desde Biofloc ERP.</p></div><button className="primary-action" onClick={()=>void load()} disabled={loading}>{loading?"Consultando…":"↻ Actualizar vista"}</button></div>
     {error&&<div className="inline-error">{error}</div>}
     <section className="panel sync-status-panel"><div className="panel-heading"><div><h2>Inventario de Biofloc · solo lectura</h2><p>AquaConta registra las compras y los movimientos financieros; Biofloc conserva el catálogo y las existencias físicas, y registra los suministros a los ciclos. AquaConta valora el inventario restante y reconoce financieramente cada consumo sincronizado.</p></div><span className="period-label">{totalProducts} PRODUCTOS</span></div>
       <p className="template-footnote">Última sincronización correcta: {syncedAt?new Date(syncedAt).toLocaleString("es-CO"):"Sin sincronización registrada"}. «Actualizar vista» vuelve a consultar el último espejo guardado; no ejecuta movimientos ni modifica existencias.</p>
@@ -320,7 +350,14 @@ function InventoryPage({token}:{token:string}){
       </div>
       {loading?<div className="table-empty">Consultando existencias…</div>:items.length===0?<div className="table-empty">No hay existencias sincronizadas desde Biofloc.</div>:<div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Código</th><th>Producto</th><th>Unidad</th><th>Existencia</th><th>Costo unitario promedio</th><th>Valor restante</th><th>Stock mínimo</th><th>Estado</th></tr></thead><tbody>{items.map(item=><tr key={item.source_id}><td className="account-code">{item.codigo||"—"}</td><td>{item.nombre||"—"}</td><td>{item.unidad_comercial||item.unidad||"—"}</td><td>{Number(item.stock_actual).toLocaleString("es-CO",{maximumFractionDigits:3})}</td><td>{money(item.financial_unit_value)}</td><td>{money(item.financial_inventory_value)}</td><td>{Number(item.stock_minimo).toLocaleString("es-CO",{maximumFractionDigits:3})}</td><td>{Number(item.stock_actual)<Number(item.stock_minimo)?<span className="nature-tag">Bajo mínimo</span>:<span className="posted-tag">Disponible</span>}</td></tr>)}</tbody></table></div>}
     </section>
-    <p className="template-footnote">Este módulo es de consulta y control. No permite crear productos, editar existencias ni registrar entradas o salidas, para evitar que AquaConta duplique la administración del inventario físico de Biofloc.</p>
+    <section className="panel sync-status-panel"><div className="panel-heading"><div><h2>Compras y movimientos financieros</h2><p>Relaciona cada compra registrada en Biofloc con el gasto que ya registraste en AquaConta. Esta operación no vuelve a descontar dinero ni registra una segunda compra.</p></div><span className="period-label">{purchases.filter(p=>!p.financial_transaction_id).length} POR RELACIONAR</span></div>
+      {linkNotice&&<div className="inline-success">{linkNotice}</div>}{linkError&&<div className="inline-error">{linkError}</div>}
+      {loading?<div className="table-empty">Consultando compras…</div>:purchases.length===0?<div className="table-empty">No hay compras sincronizadas desde Biofloc.</div>:<div className="voucher-table-wrap"><table className="template-table voucher-table"><thead><tr><th>Fecha</th><th>Proveedor</th><th>Productos y cantidades</th><th>Total Biofloc</th><th>Movimiento AquaConta</th><th>Acción</th></tr></thead><tbody>{purchases.map(purchase=>{
+        const candidates=expenses.filter(expense=>expense.status!=="CANCELLED"&&String(expense.transaction_date).slice(0,10)===String(purchase.payload.fecha).slice(0,10)&&Math.round(Number(expense.amount)*100)===Math.round(Number(purchase.payload.total)*100));
+        return <tr key={purchase.source_external_id}><td>{String(purchase.payload.fecha).slice(0,10)}</td><td>{purchase.payload.proveedor||"—"}</td><td>{(purchase.payload.detalles??[]).map((detail,index)=><div key={index}>{detail.cantidad} × producto #{detail.producto_id}</div>)}</td><td>{money(purchase.payload.total)}</td><td>{purchase.financial_transaction_id?<><span className="posted-tag">Relacionado</span><div>{purchase.financial_description}</div><small>{purchase.financial_category} · {purchase.financial_status}</small></>:<select value={selected[purchase.source_external_id]??""} onChange={event=>setSelected(current=>({...current,[purchase.source_external_id]:event.target.value}))}><option value="">Seleccionar gasto existente…</option>{candidates.map(expense=><option key={expense.id} value={expense.id}>{expense.description} · {expense.category_name} · {money(expense.amount)}</option>)}</select>}{!purchase.financial_transaction_id&&candidates.length===0&&<small>No hay gasto con la misma fecha y valor.</small>}</td><td>{purchase.financial_transaction_id?"—":<button className="primary-action" disabled={!selected[purchase.source_external_id]||linking===purchase.source_external_id} onClick={()=>void linkPurchase(purchase)}>{linking===purchase.source_external_id?"Relacionando…":"Relacionar"}</button>}</td></tr>;
+      })}</tbody></table></div>}
+    </section>
+    <p className="template-footnote">Este módulo no permite crear productos ni modificar existencias. La relación de compras solo vincula dos registros existentes; las cantidades y salidas físicas siguen administrándose en Biofloc.</p>
   </section>;
 }
 
