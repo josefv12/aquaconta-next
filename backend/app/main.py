@@ -4689,6 +4689,17 @@ def simple_finance_dashboard(
                 )
                 inventory_movement_rows = [row["payload"] for row in cursor.fetchall()]
                 cursor.execute(
+                    """SELECT i.source_product_id, SUM(i.quantity)::numeric(18,4) AS purchased_quantity,
+                              SUM(i.line_total)::numeric(18,2) AS purchased_value
+                       FROM inventory_purchase_items i
+                       JOIN financial_transactions t ON t.id=i.transaction_id AND t.business_id=i.business_id
+                       WHERE i.business_id=%s AND t.transaction_date<=%s
+                         AND (t.status<>'CANCELLED' OR (t.cancelled_at::date>%s AND (t.created_at AT TIME ZONE 'America/Bogota')::date<=%s))
+                       GROUP BY i.source_product_id""",
+                    (identity["business_id"],today,today,today),
+                )
+                inventory_purchase_rows=cursor.fetchall()
+                cursor.execute(
                     """SELECT l.id,l.principal_amount,l.annual_interest_rate,l.start_date,l.maturity_date,
                               l.installments_count,l.grace_period_months,l.grace_interest_pending,
                               GREATEST(l.principal_amount-COALESCE(SUM(p.principal_amount),0),0)::numeric(18,2)
@@ -4747,7 +4758,8 @@ def simple_finance_dashboard(
         raise HTTPException(status_code=503, detail="No fue posible calcular el resumen financiero") from exc
 
     inventory = _calculate_inventory_valuation(
-        inventory_stock_rows, inventory_type_rows, inventory_movement_rows, today
+        inventory_stock_rows, inventory_type_rows, inventory_movement_rows, today,
+        purchase_rows=inventory_purchase_rows
     )
     current_summary = current_summary_result["summary"]
     period_summary = period_summary_result["summary"]
@@ -5159,6 +5171,17 @@ def simple_financial_statements(
                 )
                 inventory_movement_rows=[row["payload"] for row in cursor.fetchall()]
                 cursor.execute(
+                    """SELECT i.source_product_id, SUM(i.quantity)::numeric(18,4) AS purchased_quantity,
+                              SUM(i.line_total)::numeric(18,2) AS purchased_value
+                       FROM inventory_purchase_items i
+                       JOIN financial_transactions t ON t.id=i.transaction_id AND t.business_id=i.business_id
+                       WHERE i.business_id=%s AND t.transaction_date<=%s
+                         AND (t.status<>'CANCELLED' OR (t.cancelled_at::date>%s AND (t.created_at AT TIME ZONE 'America/Bogota')::date<=%s))
+                       GROUP BY i.source_product_id""",
+                    (identity["business_id"],period_end,period_end,period_end),
+                )
+                inventory_purchase_rows=cursor.fetchall()
+                cursor.execute(
                     """
                     SELECT DISTINCT ON (payload->'lote'->>'codigo')
                       payload->'lote'->>'codigo' AS cycle_external_id,
@@ -5236,7 +5259,7 @@ def simple_financial_statements(
     loan_debt=_statement_money(loan_row["outstanding_debt"])
     inventory_valuation=_calculate_inventory_valuation(
         inventory_stock_rows,inventory_movement_type_rows,inventory_movement_rows,period_end,
-        reconcile_stock=period_end>=date.today()
+        reconcile_stock=period_end>=date.today(),purchase_rows=inventory_purchase_rows
     )
     inventory_value=_statement_money(inventory_valuation["value"]) if inventory_valuation["complete"] else Decimal("0.00")
     known_current_assets=(closing_cash+receivable+inventory_value).quantize(Decimal("0.01"))
