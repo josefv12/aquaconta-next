@@ -3432,7 +3432,7 @@ def list_simple_finance_transactions(
             with connection.cursor() as cursor:
                 cursor.execute(
                     """SELECT t.id,t.transaction_type,t.description,t.amount,t.quantity_kg,t.unit_price_per_kg,t.transaction_date,t.due_date,
-                              t.cycle_external_id,t.tank_external_id,t.third_party_name,t.status,t.paid_amount,
+                              t.cycle_external_id,t.tank_external_id,t.third_party_name,t.status,t.paid_amount,t.simple_loan_id,
                               (t.amount-t.paid_amount)::numeric(18,2) AS pending_amount,
                               c.name AS category_name,c.id AS category_id
                        FROM financial_transactions t JOIN financial_categories c ON c.id=t.category_id
@@ -3564,7 +3564,7 @@ def update_simple_finance_transaction(
                 cursor.execute(
                     """SELECT t.id,t.category_id,t.transaction_type,t.description,t.amount,t.transaction_date,t.due_date,
                               t.cycle_external_id,t.tank_external_id,t.third_party_name,t.is_shared_expense,
-                              t.quantity_kg,t.unit_price_per_kg,t.paid_amount,t.status,c.name AS category_name
+                              t.quantity_kg,t.unit_price_per_kg,t.paid_amount,t.status,t.simple_loan_id,c.name AS category_name
                        FROM financial_transactions t JOIN financial_categories c ON c.id=t.category_id
                        WHERE t.id=%s AND t.business_id=%s FOR UPDATE""",
                     (transaction_id,identity["business_id"]))
@@ -3573,6 +3573,11 @@ def update_simple_finance_transaction(
                     raise HTTPException(status_code=404,detail="Movimiento no encontrado")
                 if current["status"]=="CANCELLED":
                     raise HTTPException(status_code=409,detail="No se puede corregir una operación cancelada")
+                if current.get("simple_loan_id") is not None:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="Las obligaciones de intereses se administran desde el módulo Préstamos.",
+                    )
                 if current["paid_amount"] != Decimal("0"):
                     raise HTTPException(status_code=409,detail="Esta operación ya tiene cobros o pagos. Revierte primero los movimientos de caja o banco.")
                 cursor.execute(
@@ -3655,7 +3660,7 @@ def cancel_simple_finance_transaction(
                     (identity["user_id"], request_id),
                 )
                 cursor.execute(
-                    """SELECT id,transaction_type,description,amount,transaction_date,status,paid_amount,is_shared_expense
+                    """SELECT id,transaction_type,description,amount,transaction_date,status,paid_amount,is_shared_expense,simple_loan_id
                        FROM financial_transactions
                        WHERE id=%s AND business_id=%s
                        FOR UPDATE""",
@@ -3666,6 +3671,11 @@ def cancel_simple_finance_transaction(
                     raise HTTPException(status_code=404, detail="Movimiento no encontrado")
                 if transaction["status"] == "CANCELLED":
                     return {"status": "CANCELLED", "already_cancelled": True}
+                if transaction.get("simple_loan_id") is not None:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="Las obligaciones de intereses se administran desde el módulo Préstamos.",
+                    )
                 if transaction["paid_amount"] != Decimal("0"):
                     raise HTTPException(
                         status_code=409,
@@ -3777,7 +3787,7 @@ def settle_simple_finance_transaction(
                         "replayed": True,
                     }
                 cursor.execute(
-                    """SELECT id,transaction_type,description,amount,paid_amount,status
+                    """SELECT id,transaction_type,description,amount,paid_amount,status,simple_loan_id
                        FROM financial_transactions WHERE id=%s AND business_id=%s FOR UPDATE""",
                     (transaction_id, identity["business_id"]),
                 )
@@ -3786,6 +3796,11 @@ def settle_simple_finance_transaction(
                     raise HTTPException(status_code=404, detail="Movimiento no encontrado")
                 if transaction["status"] == "CANCELLED":
                     raise HTTPException(status_code=409, detail="No se puede pagar o cobrar una operación cancelada")
+                if transaction.get("simple_loan_id") is not None:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="Esta obligación corresponde a una cuota de préstamo. Registra el pago desde el módulo Préstamos para conciliar capital, intereses y caja.",
+                    )
                 cursor.execute(
                     """SELECT opening_date,opening_balance_configured
                        FROM simple_cash_accounts
@@ -5654,7 +5669,7 @@ def build_loan_schedule(
         if index == remaining_count - 1 or capital > principal_balance:
             capital = principal_balance
         closing = max(Decimal("0"), principal_balance - capital).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        deferred_due = grace_interest_due if not paid_installments and index == 0 else Decimal("0.00")
+        deferred_due = grace_interest_due if index == 0 else Decimal("0.00")
         amount = (capital + interest + deferred_due).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         scheduled.append({
             "installment_number": installment_number,

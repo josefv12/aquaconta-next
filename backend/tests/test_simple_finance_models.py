@@ -1803,6 +1803,62 @@ def test_cycle_financial_summary_exposes_shared_expense_details():
     assert '"description":allocation["description"]' in source
 
 
+def test_loan_interest_obligation_must_be_paid_through_loan_module():
+    import inspect
+    from app.main import settle_simple_finance_transaction
+
+    source = inspect.getsource(settle_simple_finance_transaction)
+    assert "simple_loan_id" in source
+    assert "Esta obligación corresponde a una cuota de préstamo" in source
+    assert "Registra el pago desde el módulo Préstamos" in source
+
+
+def test_finance_transaction_listing_exposes_loan_link_for_payable_guard():
+    import inspect
+    from app.main import list_simple_finance_transactions
+
+    source = inspect.getsource(list_simple_finance_transactions)
+    assert "t.simple_loan_id" in source
+
+
+def test_remaining_grace_interest_is_added_to_first_unpaid_installment():
+    schedule = build_loan_schedule(
+        {
+            "principal_amount": Decimal("100000.00"),
+            "outstanding_balance": Decimal("50000.00"),
+            "annual_interest_rate": Decimal("26"),
+            "installments_count": 3,
+            "grace_period_months": 1,
+            "grace_interest_pending": Decimal("1200.00"),
+            "start_date": date(2026, 1, 31),
+        },
+        {1},
+    )
+
+    assert schedule
+    assert schedule[0]["installment_number"] == 2
+    assert Decimal(schedule[0]["grace_interest_amount"]) == Decimal("1200.00")
+    assert Decimal(schedule[0]["installment_amount"]) == (
+        Decimal(schedule[0]["principal_amount"])
+        + Decimal(schedule[0]["interest_amount"])
+        + Decimal("1200.00")
+    )
+    assert all(Decimal(item["grace_interest_amount"]) == 0 for item in schedule[1:])
+
+
+
+def test_loan_interest_obligations_cannot_be_edited_or_cancelled_from_generic_finance():
+    import inspect
+    from app.main import update_simple_finance_transaction, cancel_simple_finance_transaction
+
+    update_source = inspect.getsource(update_simple_finance_transaction)
+    cancel_source = inspect.getsource(cancel_simple_finance_transaction)
+    assert "simple_loan_id" in update_source
+    assert "Las obligaciones de intereses se administran desde el módulo Préstamos." in update_source
+    assert "simple_loan_id" in cancel_source
+    assert "Las obligaciones de intereses se administran desde el módulo Préstamos." in cancel_source
+
+
 def test_historical_financial_reports_exclude_late_created_backdated_transactions():
     import inspect
     from app.main import simple_finance_summary, simple_finance_trend, simple_financial_statements
