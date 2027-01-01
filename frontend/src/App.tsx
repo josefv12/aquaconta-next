@@ -491,15 +491,27 @@ function BioflocCyclesPage({token,activeOnly=false}:{token:string;activeOnly?:bo
       const yearMonth=new Intl.DateTimeFormat("en-US",{month:"2-digit",year:"numeric",timeZone:"America/Bogota"}).formatToParts(new Date());
       const year=yearMonth.find(p=>p.type==="year")?.value;
       const month=yearMonth.find(p=>p.type==="month")?.value;
-      const [cycleRes,statusRes,financeRes,inventoryRes]=await Promise.all([
+      const [cycleRes,financeRes]=await Promise.all([
         fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/cycles",{headers}),
-        activeOnly?Promise.resolve(null):fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/status",{headers}),
-        fetch(import.meta.env.VITE_API_URL+"/api/v1/cycles/financial-summary?year="+year+"&month="+month,{headers}),
-        activeOnly?Promise.resolve(null):fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/inventory",{headers})
+        fetch(import.meta.env.VITE_API_URL+"/api/v1/cycles/financial-summary?year="+year+"&month="+month,{headers})
       ]);
-      if(!cycleRes.ok||!financeRes.ok||(statusRes&&!statusRes.ok)||(inventoryRes&&!inventoryRes.ok))throw new Error("No fue posible consultar la información de los ciclos.");
-      const [cycleData,statusData,financeData,inventoryData]=await Promise.all([cycleRes.json(),statusRes?statusRes.json():Promise.resolve(null),financeRes.json(),inventoryRes?inventoryRes.json():Promise.resolve(null)]);
-      if(!activeOnly){setInventory(inventoryData?.items??[]);setRuns(statusData?.runs??[]);setEntities(statusData?.entities??[]);}
+      if(!cycleRes.ok)throw new Error("No fue posible cargar los ciclos de Biofloc.");
+      if(!financeRes.ok)throw new Error("No fue posible cargar el resumen financiero de los ciclos.");
+      const [cycleData,financeData]=await Promise.all([cycleRes.json(),financeRes.json()]);
+      if(!activeOnly){
+        const [statusResult,inventoryResult]=await Promise.allSettled([
+          fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/status",{headers}),
+          fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/inventory",{headers})
+        ]);
+        if(statusResult.status==="fulfilled"&&statusResult.value.ok){
+          const statusData=await statusResult.value.json();
+          setRuns(statusData?.runs??[]);setEntities(statusData?.entities??[]);
+        }
+        if(inventoryResult.status==="fulfilled"&&inventoryResult.value.ok){
+          const inventoryData=await inventoryResult.value.json();
+          setInventory(inventoryData?.items??[]);
+        }
+      }
       const financeMap:Record<string,CycleFinancialView>={};
       for(const item of financeData.cycles as CycleFinancialView[])financeMap[item.cycle_external_id]=item;
       const nextCycles=(cycleData.cycles as BioflocCycle[]).map(item=>({...item,finance:financeMap[item.lot.codigo]}));
