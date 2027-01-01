@@ -1699,9 +1699,9 @@ def biofloc_cycles(identity: dict[str, str] = Depends(current_identity)) -> dict
                           AND purchase.source_deleted_at IS NULL
                           AND (purchase.payload->>'fecha')::date=t.transaction_date
                           AND CASE
-                            WHEN upper(product.payload->>'codigo') LIKE 'AL-%%' THEN 'Alimento'
-                            WHEN upper(product.payload->>'codigo') LIKE 'A-%%' THEN 'Alevinos'
-                            WHEN upper(product.payload->>'codigo') LIKE 'BF-%%' THEN 'Insumos de biofloc'
+                            WHEN upper(product.payload->>'codigo') LIKE 'AL-%' THEN 'Alimento'
+                            WHEN upper(product.payload->>'codigo') LIKE 'A-%' THEN 'Alevinos'
+                            WHEN upper(product.payload->>'codigo') LIKE 'BF-%' THEN 'Insumos de biofloc'
                           END=c.name
                         GROUP BY purchase.source_external_id,purchase.payload->>'fecha'
                         HAVING SUM((detail->>'subtotal')::numeric)=t.amount
