@@ -321,28 +321,29 @@ function InventoryPage({token}:{token:string}){
   async function load(){
     setLoading(true);setError("");
     try{
-      const [inventoryResponse,bioflocPurchaseResponse,expenseResponse,financialPurchaseResponse,categoryResponse]=await Promise.all([
-        fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/inventory",{headers}),
-        fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/purchases",{headers}),
-        fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/transactions?transaction_type=EXPENSE",{headers}),
-        fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/inventory-purchases",{headers}),
-        fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/categories",{headers})
-      ]);
-      const [data,bioflocData,expenseData,financialPurchaseData,categoryData]=await Promise.all([
-        inventoryResponse.json(),bioflocPurchaseResponse.json(),expenseResponse.json(),financialPurchaseResponse.json(),categoryResponse.json()
-      ]);
-      const failed=[inventoryResponse,bioflocPurchaseResponse,expenseResponse,financialPurchaseResponse,categoryResponse].findIndex(response=>!response.ok);
-      const payloads=[data,bioflocData,expenseData,financialPurchaseData,categoryData];
-      if(failed>=0)throw new Error(payloads[failed]?.detail??"No fue posible cargar el inventario y sus compras.");
+      const inventoryResponse=await fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/inventory",{headers});
+      const data=await inventoryResponse.json();
+      if(!inventoryResponse.ok)throw new Error(data?.detail??"No fue posible cargar las existencias del inventario.");
       setItems(data.items??[]);
       setValuation({complete:data.valuation_complete===true,value:data.inventory_value??null,movement_count:Number(data.movement_count??0)});
       setPurchaseReconciliation(data.purchase_reconciliation??[]);
       setPurchaseReconciliationComplete(data.purchase_reconciliation_complete===true);
       setSyncedAt(data.last_successful_sync??null);
-      setBioflocPurchases(bioflocData.purchases??[]);
-      setExpenses(expenseData.transactions??[]);
-      setFinancialPurchases(financialPurchaseData.purchases??[]);
-      const availableCategories=(categoryData.categories??[]).filter((item:any)=>["Alimento","Alevinos","Insumos de biofloc"].includes(item.name));
+      const optionalResults=await Promise.allSettled([
+        fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/purchases",{headers}),
+        fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/transactions?transaction_type=EXPENSE",{headers}),
+        fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/inventory-purchases",{headers}),
+        fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/categories",{headers})
+      ]);
+      const optionalPayloads=await Promise.all(optionalResults.map(async result=>{
+        if(result.status!=="fulfilled"||!result.value.ok)return null;
+        try{return await result.value.json();}catch{return null;}
+      }));
+      const [bioflocData,expenseData,financialPurchaseData,categoryData]=optionalPayloads;
+      setBioflocPurchases(bioflocData?.purchases??[]);
+      setExpenses(expenseData?.transactions??[]);
+      setFinancialPurchases(financialPurchaseData?.purchases??[]);
+      const availableCategories=(categoryData?.categories??[]).filter((item:any)=>["Alimento","Alevinos","Insumos de biofloc"].includes(item.name));
       setPurchaseCategories(availableCategories);
       if(!categoryId&&availableCategories.length){
         const preferred=availableCategories.find((item:any)=>item.name==="Alimento");
