@@ -3731,6 +3731,8 @@ def update_simple_finance_transaction(
                     raise HTTPException(status_code=404,detail="Movimiento no encontrado")
                 if current["status"]=="CANCELLED":
                     raise HTTPException(status_code=409,detail="No se puede corregir una operación cancelada")
+                if current["category_name"] in {"Alimento","Alevinos","Insumos de biofloc"}:
+                    raise HTTPException(status_code=409,detail="Las compras de inventario se administran desde el módulo Inventario para conservar su detalle por producto.")
                 if current.get("simple_loan_id") is not None:
                     raise HTTPException(
                         status_code=409,
