@@ -3369,6 +3369,39 @@ def lock_and_get_cash_balance(cursor: Any, business_id: str, cash_location: str,
     return quantized_money(cursor.fetchone()["balance"])
 
 
+class InventoryPurchaseItemRequest(BaseModel):
+    source_product_id: str = Field(min_length=1, max_length=100)
+    product_code: str = Field(min_length=1, max_length=100)
+    product_name: str = Field(min_length=1, max_length=180)
+    unit: str = Field(min_length=1, max_length=30)
+    quantity: Decimal = Field(gt=0, le=Decimal("999999999"))
+    unit_cost: Decimal = Field(ge=0, le=Decimal("999999999999"))
+
+
+class InventoryPurchaseRequest(BaseModel):
+    category_id: UUID
+    description: str = Field(min_length=3, max_length=240)
+    transaction_date: date
+    due_date: date | None = None
+    third_party_name: str | None = Field(default=None, max_length=180)
+    items: list[InventoryPurchaseItemRequest] = Field(min_length=1, max_length=100)
+    record_immediately: bool = False
+    cash_location: Literal["CASH", "BANK"] | None = None
+
+    @model_validator(mode="after")
+    def validate_payment_mode(self):
+        if self.record_immediately and self.cash_location is None:
+            raise ValueError("Selecciona Caja o Banco para registrar el pago realizado")
+        if not self.record_immediately and self.cash_location is not None:
+            raise ValueError("La cuenta solo se indica cuando la compra queda pendiente de pago")
+        if self.due_date and self.due_date < self.transaction_date:
+            raise ValueError("La fecha de vencimiento no puede ser anterior a la compra")
+        product_ids=[item.source_product_id for item in self.items]
+        if len(product_ids)!=len(set(product_ids)):
+            raise ValueError("No repitas un mismo producto en el detalle de la compra")
+        return self
+
+
 class SimpleSettlementRequest(BaseModel):
     idempotency_key: UUID
     amount: Decimal = Field(gt=0)
@@ -3415,6 +3448,108 @@ def create_simple_finance_category(request: SimpleCategoryRequest, identity: dic
     except psycopg.Error as exc:
         raise HTTPException(status_code=503, detail="No fue posible guardar la categoría") from exc
     return {"category": row}
+
+
+
+@app.get("/api/v1/finance/inventory-purchases", tags=["simple-finance"])
+def list_inventory_purchases(identity: dict[str,str] = Depends(current_identity)) -> dict[str,Any]:
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT t.id,t.description,t.amount,t.transaction_date,t.due_date,t.status,
+                           t.paid_amount,t.third_party_name,c.name AS category_name,
+                           COALESCE(jsonb_agg(jsonb_build_object(
+                             'source_product_id',i.source_product_id,'product_code',i.product_code,
+                             'product_name',i.product_name,'unit',i.unit,'quantity',i.quantity,
+                             'unit_cost',i.unit_cost,'line_total',i.line_total,
+                             'source_purchase_id',i.source_purchase_id
+                           ) ORDER BY i.product_name) FILTER (WHERE i.id IS NOT NULL),'[]'::jsonb) AS items
+                    FROM financial_transactions t
+                    JOIN financial_categories c ON c.id=t.category_id
+                    LEFT JOIN inventory_purchase_items i ON i.transaction_id=t.id AND i.business_id=t.business_id
+                    WHERE t.business_id=%s AND t.transaction_type='EXPENSE'
+                      AND t.status<>'CANCELLED'
+                    GROUP BY t.id,c.name
+                    HAVING COUNT(i.id)>0
+                    ORDER BY t.transaction_date DESC,t.created_at DESC
+                    """,
+                    (identity["business_id"],),
+                )
+                rows=cursor.fetchall()
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="No fue posible consultar las compras de inventario") from exc
+    return {"purchases":rows}
+
+
+@app.post("/api/v1/finance/inventory-purchases", tags=["simple-finance"], status_code=201)
+def create_inventory_purchase(request: InventoryPurchaseRequest, identity: dict[str,str] = Depends(current_identity)) -> dict[str,Any]:
+    require_write_role(identity)
+    line_rows=[]
+    total=Decimal("0.00")
+    for item in request.items:
+        line_total=quantized_money(item.quantity*item.unit_cost)
+        total+=line_total
+        line_rows.append((item,line_total))
+    total=quantized_money(total)
+    if total<=0:
+        raise HTTPException(status_code=422,detail="El total de la compra debe ser mayor que cero")
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT set_config('app.user_id',%s,true),set_config('app.request_id',%s,true)",(identity["user_id"],str(uuid4())))
+                cursor.execute(
+                    """SELECT id,name FROM financial_categories
+                       WHERE id=%s AND business_id=%s AND category_type='EXPENSE' AND is_active=TRUE""",
+                    (request.category_id,identity["business_id"]),
+                )
+                category=cursor.fetchone()
+                if not category or category["name"] not in {"Alimento","Alevinos","Insumos de biofloc"}:
+                    raise HTTPException(status_code=422,detail="Selecciona una categoría de compra de inventario: Alimento, Alevinos o Insumos de biofloc")
+                if request.record_immediately:
+                    available=lock_and_get_cash_balance(cursor,identity["business_id"],request.cash_location,request.transaction_date)
+                    if total>available:
+                        raise HTTPException(status_code=409,detail=f"Saldo insuficiente en {'Caja' if request.cash_location=='CASH' else 'Banco'}. Disponible: {available:,.2f} COP; compra: {total:,.2f} COP.")
+                cursor.execute(
+                    """INSERT INTO financial_transactions(
+                         business_id,category_id,transaction_type,description,amount,transaction_date,due_date,
+                         third_party_name,paid_amount,status)
+                       VALUES (%s,%s,'EXPENSE',%s,%s,%s,%s,%s,%s,%s)
+                       RETURNING id,description,amount,transaction_date,due_date,status,paid_amount""",
+                    (identity["business_id"],request.category_id,request.description.strip(),total,
+                     request.transaction_date,request.due_date,request.third_party_name.strip() if request.third_party_name else None,
+                     total if request.record_immediately else Decimal("0.00"),
+                     "PAID" if request.record_immediately else "PENDING"),
+                )
+                transaction=cursor.fetchone()
+                for item,line_total in line_rows:
+                    cursor.execute(
+                        """INSERT INTO inventory_purchase_items(
+                             business_id,transaction_id,source_product_id,product_code,product_name,unit,
+                             quantity,unit_cost,line_total)
+                           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                        (identity["business_id"],transaction["id"],item.source_product_id,item.product_code.strip(),
+                         item.product_name.strip(),item.unit.strip(),item.quantity,item.unit_cost,line_total),
+                    )
+                if request.record_immediately:
+                    cursor.execute(
+                        """INSERT INTO simple_cash_movements(
+                             business_id,transaction_id,movement_type,cash_location,amount,movement_date,description)
+                           VALUES (%s,%s,'EXPENSE',%s,%s,%s,%s)""",
+                        (identity["business_id"],transaction["id"],request.cash_location,total,
+                         request.transaction_date,request.description.strip()),
+                    )
+    except HTTPException:
+        raise
+    except psycopg.Error as exc:
+        raise HTTPException(status_code=503,detail="No fue posible registrar la compra de inventario") from exc
+    return {"transaction":transaction,"items":[
+        {"source_product_id":item.source_product_id,"product_code":item.product_code,
+         "product_name":item.product_name,"unit":item.unit,"quantity":str(item.quantity),
+         "unit_cost":str(item.unit_cost),"line_total":str(line_total)}
+        for item,line_total in line_rows
+    ],"total":str(total),"physical_inventory_updated":False}
 
 
 @app.get("/api/v1/finance/transactions", tags=["simple-finance"])
@@ -4333,8 +4468,14 @@ def _calculate_inventory_valuation(
     movement_type_rows: list[dict[str,Any]],
     movement_rows: list[dict[str,Any]],
     as_of: date,
+    reconcile_stock: bool = True,
 ) -> dict[str,Any]:
-    """Reconcile Biofloc stock quantities and value remaining stock at weighted-average cost."""
+    """Value inventory at weighted-average cost using only movements on or before the requested cutoff.
+
+    Current Biofloc stock is compared only for current-date valuations. Historical
+    statements reconstruct quantities from the dated movement ledger because the
+    latest stock snapshot cannot be used as if it were a historical snapshot.
+    """
     stock_by_product={
         str(row.get("producto_id")):Decimal(str(row.get("stock_actual") or "0"))
         for row in stock_rows if row.get("producto_id") is not None
@@ -4359,12 +4500,15 @@ def _calculate_inventory_valuation(
                 complete=False
                 continue
             timestamp=datetime.fromisoformat(str(row["fecha_hora"]).replace("Z","+00:00"))
+            local_date=timestamp.astimezone(ZoneInfo("America/Bogota")).date() if timestamp.tzinfo else timestamp.date()
+            if local_date>as_of:
+                continue
             ordered.append((timestamp,int(row.get("id") or 0),product_id,quantity,movement_type,cost_total))
         except (ValueError,TypeError,ArithmeticError):
             complete=False
     ordered.sort(key=lambda item:(item[0],item[1]))
 
-    if not stock_rows:
+    if reconcile_stock and not stock_rows:
         complete=False
     current_quantity:dict[str,Decimal]={}
     inventory_value_by_product:dict[str,Decimal]={}
@@ -4384,20 +4528,23 @@ def _calculate_inventory_valuation(
             current_quantity[product_id]=previous_quantity-quantity
             inventory_value_by_product[product_id]=max(Decimal("0.00"),previous_value-salida_value)
 
-    for product_id,stock in stock_by_product.items():
-        calculated=current_quantity.get(product_id,Decimal("0"))
-        if abs(calculated-stock)>Decimal("0.001"):
-            complete=False
-    for product_id,calculated in current_quantity.items():
-        if product_id not in stock_by_product and abs(calculated)>Decimal("0.001"):
-            complete=False
+    if reconcile_stock:
+        for product_id,stock in stock_by_product.items():
+            calculated=current_quantity.get(product_id,Decimal("0"))
+            if abs(calculated-stock)>Decimal("0.001"):
+                complete=False
+        for product_id,calculated in current_quantity.items():
+            if product_id not in stock_by_product and abs(calculated)>Decimal("0.001"):
+                complete=False
+        products_with_stock=sum(1 for quantity in stock_by_product.values() if quantity>0)
+        for product_id,quantity in stock_by_product.items():
+            if quantity>0 and product_id not in inventory_value_by_product:
+                complete=False
+            if quantity==0 and abs(inventory_value_by_product.get(product_id,Decimal("0")))>Decimal("0.01"):
+                complete=False
+    else:
+        products_with_stock=sum(1 for quantity in current_quantity.values() if quantity>0)
 
-    products_with_stock=sum(1 for quantity in stock_by_product.values() if quantity>0)
-    for product_id,quantity in stock_by_product.items():
-        if quantity>0 and product_id not in inventory_value_by_product:
-            complete=False
-        if quantity==0 and abs(inventory_value_by_product.get(product_id,Decimal("0")))>Decimal("0.01"):
-            complete=False
     inventory_value=sum(inventory_value_by_product.values(),Decimal("0.00")).quantize(Decimal("0.01"))
     if inventory_value<0:
         complete=False
@@ -4411,9 +4558,8 @@ def _calculate_inventory_valuation(
         "product_values":product_values if complete else {},
         "products_with_stock":products_with_stock,
         "products_without_valuation":products_with_stock if not complete else 0,
-        "movement_count":len(movement_rows),
+        "movement_count":len(ordered),
     }
-
 
 @app.get("/api/v1/finance/dashboard", tags=["reports"])
 def simple_finance_dashboard(
