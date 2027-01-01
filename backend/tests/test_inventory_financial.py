@@ -89,3 +89,17 @@ def test_inventory_valuation_is_pending_when_purchase_detail_does_not_match_biof
     assert result["complete"] is False
     assert result["value"] is None
     assert result["purchase_reconciliation_complete"] is False
+
+
+def test_inventory_valuation_is_pending_when_biofloc_exit_cost_differs_from_weighted_average():
+    stock = [{"producto_id": 1, "stock_actual": "90"}]
+    movement_types = [{"id": 1, "afecta_stock": 1}, {"id": 2, "afecta_stock": -1}]
+    movements = [
+        {"id": 1, "producto_id": 1, "tipo_movimiento_id": 1, "cantidad": "100", "costo_total": "300", "fecha_hora": "2026-10-01T12:00:00Z"},
+        {"id": 2, "producto_id": 1, "tipo_movimiento_id": 2, "cantidad": "10", "costo_total": "25", "fecha_hora": "2026-10-02T12:00:00Z"},
+    ]
+
+    result = _calculate_inventory_valuation(stock, movement_types, movements, date(2026, 10, 31))
+
+    assert result["complete"] is False
+    assert result["value"] is None
