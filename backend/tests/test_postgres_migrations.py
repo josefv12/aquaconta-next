@@ -26,7 +26,7 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
     repo_root = Path(__file__).resolve().parents[2]
     migration_dir = repo_root / "database" / "migrations"
     migrations = sorted(migration_dir.glob("[0-9][0-9][0-9][0-9]_*.sql"))
-    assert len(migrations) == 45, "Update this smoke test when adding a migration"
+    assert len(migrations) == 46, "Update this smoke test when adding a migration"
 
     for migration in migrations:
         subprocess.run(
@@ -42,7 +42,7 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
         ).fetchall()
         applied_versions = {row[0] for row in applied}
         assert {"0001", "0002", "0005", "0006", "0020", "0021", "0022", "0023", "0024", "0025", "0026", "0027", "0028"} <= applied_versions
-        assert applied[-1][0] == "0045"
+        assert applied[-1][0] == "0046"
 
         login_limit_columns = {
             row[0]
@@ -81,6 +81,37 @@ def test_all_migrations_apply_to_clean_postgres_and_install_tenant_guards():
                WHERE table_schema='public' AND table_name='integration_source_records'"""
         ).fetchall()
         assert {"last_seen_sync_run_id", "source_deleted_at"} <= {row[0] for row in source_columns}
+
+
+        purchase_link_columns = {
+            row[0]
+            for row in connection.execute(
+                """
+                SELECT column_name
+                FROM information_schema.columns
+                WHERE table_schema='public'
+                  AND table_name='biofloc_purchase_financial_links'
+                """
+            ).fetchall()
+        }
+        assert {
+            "business_id", "biofloc_purchase_id", "financial_transaction_id",
+            "linked_by", "linked_at",
+        } <= purchase_link_columns
+        purchase_link_indexes = {
+            row[0]
+            for row in connection.execute(
+                """
+                SELECT indexname FROM pg_indexes
+                WHERE schemaname='public'
+                  AND tablename='biofloc_purchase_financial_links'
+                """
+            ).fetchall()
+        }
+        assert {
+            "uq_biofloc_purchase_financial_links_purchase",
+            "uq_biofloc_purchase_financial_links_transaction",
+        } <= purchase_link_indexes
 
         fixed_asset_indexes = connection.execute(
             """SELECT indexname, indexdef FROM pg_indexes
