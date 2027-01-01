@@ -5188,8 +5188,6 @@ def list_simple_cash_movements(
                        WHERE business_id=%s
                          AND (%s::text IS NULL OR cash_location=%s)
                          AND (%s::date IS NULL OR date_trunc('month',movement_date)::date=%s::date)
-                         AND reversal_of_movement_id IS NULL
-                         AND NOT EXISTS (SELECT 1 FROM simple_cash_movements rev WHERE rev.business_id=simple_cash_movements.business_id AND rev.reversal_of_movement_id=simple_cash_movements.id)
                        ORDER BY movement_date DESC,created_at DESC""",
                     (identity["business_id"], cash_location, cash_location, month_start, month_start),
                 )
