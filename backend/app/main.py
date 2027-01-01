@@ -3507,6 +3507,27 @@ def create_inventory_purchase(request: InventoryPurchaseRequest, identity: dict[
                 category=cursor.fetchone()
                 if not category or category["name"] not in {"Alimento","Alevinos","Insumos de biofloc"}:
                     raise HTTPException(status_code=422,detail="Selecciona una categoría de compra de inventario: Alimento, Alevinos o Insumos de biofloc")
+                for item in request.items:
+                    cursor.execute(
+                        """SELECT payload FROM integration_source_records
+                           WHERE business_id=%s AND source_system='BIOFLOC_ERP'
+                             AND source_entity='inventory_stock' AND source_external_id=%s
+                             AND source_deleted_at IS NULL""",
+                        (identity["business_id"],item.source_product_id),
+                    )
+                    product_row=cursor.fetchone()
+                    if not product_row:
+                        raise HTTPException(status_code=422,detail=f"El producto {item.product_code} no existe en el catálogo sincronizado de Biofloc")
+                    product=product_row["payload"] or {}
+                    expected_category=(
+                        "Alimento" if str(product.get("codigo") or "").upper().startswith("AL-")
+                        else "Alevinos" if str(product.get("codigo") or "").upper().startswith("A-")
+                        else "Insumos de biofloc" if str(product.get("codigo") or "").upper().startswith("BF-")
+                        else None
+                    )
+                    expected_unit=str(product.get("unidad_comercial") or product.get("unidad") or "")
+                    if str(product.get("producto_id"))!=item.source_product_id or str(product.get("codigo"))!=item.product_code or str(product.get("nombre"))!=item.product_name or expected_unit!=item.unit or expected_category!=category["name"]:
+                        raise HTTPException(status_code=422,detail=f"El producto {item.product_code} no coincide con el catálogo o la categoría seleccionada")
                 if request.record_immediately:
                     available=lock_and_get_cash_balance(cursor,identity["business_id"],request.cash_location,request.transaction_date)
                     if total>available:
@@ -3624,6 +3645,8 @@ def create_simple_finance_transaction(request: SimpleTransactionRequest, identit
                 category=cursor.fetchone()
                 if not category:
                     raise HTTPException(status_code=422, detail="La categoría no corresponde al tipo de movimiento")
+                if request.transaction_type=="EXPENSE" and category["name"] in {"Alimento","Alevinos","Insumos de biofloc"}:
+                    raise HTTPException(status_code=422,detail="Registra las compras de alimento, alevinos e insumos desde el módulo Inventario para incluir el detalle por producto.")
                 # Validate the selected category only after loading it from the database.
                 if request.register_fixed_asset and category["name"] != "Equipos":
                     raise HTTPException(status_code=422,detail="Solo las compras con concepto Equipos pueden registrarse como activo fijo")
