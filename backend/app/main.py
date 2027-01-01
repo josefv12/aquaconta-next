@@ -6394,7 +6394,10 @@ def biofloc_inventory(identity: dict[str, str] = Depends(current_identity)) -> d
                 movements = [row["payload"] for row in cursor.fetchall()]
                 stock_payloads = [row["payload"] for row in rows]
                 valuation = _calculate_inventory_valuation(
-                    stock_payloads, movement_types, movements, date.today()
+                    stock_payloads,
+                    movement_types,
+                    movements,
+                    datetime.now(ZoneInfo("America/Bogota")).date(),
                 )
                 cursor.execute(
                     """
