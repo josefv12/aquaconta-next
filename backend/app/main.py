@@ -5266,7 +5266,7 @@ def simple_financial_statements(
     loan_debt=_statement_money(loan_row["outstanding_debt"])
     inventory_valuation=_calculate_inventory_valuation(
         inventory_stock_rows,inventory_movement_type_rows,inventory_movement_rows,period_end,
-        reconcile_stock=period_end>=date.today(),purchase_rows=inventory_purchase_rows
+        reconcile_stock=period_end==date.today(),purchase_rows=inventory_purchase_rows
     )
     inventory_value=_statement_money(inventory_valuation["value"]) if inventory_valuation["complete"] else Decimal("0.00")
     known_current_assets=(closing_cash+receivable+inventory_value).quantize(Decimal("0.01"))
