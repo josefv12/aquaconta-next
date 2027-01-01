@@ -1501,7 +1501,10 @@ def _sync_biofloc_impl(identity: dict[str, str]) -> dict[str, Any]:
             inventory_stock=get_collection("/api/v1/productos/stock")
 
         inventory_snapshot_valuation=_calculate_inventory_valuation(
-            inventory_stock,inventory_movement_types,inventory_movements,date.today()
+            inventory_stock,
+            inventory_movement_types,
+            inventory_movements,
+            datetime.now(ZoneInfo("America/Bogota")).date(),
         )
         inventory_movement_snapshot_complete=inventory_snapshot_valuation["complete"]
         source_sets=[
