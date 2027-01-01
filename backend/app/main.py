@@ -4503,6 +4503,7 @@ def _calculate_inventory_valuation(
     movement_type_rows: list[dict[str,Any]],
     movement_rows: list[dict[str,Any]],
     as_of: date,
+    purchase_rows: list[dict[str,Any]] | None = None,
 ) -> dict[str,Any]:
     """Value inventory at a historical cutoff without comparing it to today's stock."""
     stock_by_product={
@@ -4566,6 +4567,8 @@ def _calculate_inventory_valuation(
                     continue
                 average_unit_cost=previous_value/previous_quantity
                 salida_value=(average_unit_cost*quantity).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
+                if abs(salida_value-cost_total)>Decimal("0.01"):
+                    valid=False
                 quantities[product_id]=previous_quantity-quantity
                 values[product_id]=max(Decimal("0.00"),previous_value-salida_value)
         return quantities,values,valid
@@ -4594,6 +4597,40 @@ def _calculate_inventory_valuation(
     for product_id,quantity in cutoff_quantity.items():
         if quantity<0 or (quantity==0 and abs(cutoff_values.get(product_id,Decimal("0")))>Decimal("0.01")):
             complete=False
+
+    purchase_reconciliation=[]
+    purchase_reconciliation_complete=True
+    if purchase_rows is not None:
+        purchase_by_product={str(row.get("source_product_id")):row for row in purchase_rows}
+        entries_by_product:dict[str,dict[str,Decimal]]={}
+        for _timestamp,_movement_id,product_id,quantity,movement_type,cost_total in cutoff_events:
+            if movement_type!=1:
+                continue
+            entry=entries_by_product.setdefault(product_id,{"quantity":Decimal("0"),"value":Decimal("0")})
+            entry["quantity"]+=quantity
+            entry["value"]+=cost_total
+        for product_id in sorted(set(purchase_by_product)|set(entries_by_product)):
+            purchase=purchase_by_product.get(product_id,{})
+            entry=entries_by_product.get(product_id,{"quantity":Decimal("0"),"value":Decimal("0")})
+            purchased_quantity=Decimal(str(purchase.get("purchased_quantity") or "0"))
+            purchased_value=Decimal(str(purchase.get("purchased_value") or "0"))
+            quantity_difference=(purchased_quantity-entry["quantity"]).quantize(Decimal("0.0001"))
+            value_difference=(purchased_value-entry["value"]).quantize(Decimal("0.01"))
+            reconciled=abs(quantity_difference)<=Decimal("0.001") and abs(value_difference)<=Decimal("0.01")
+            if not reconciled:
+                purchase_reconciliation_complete=False
+            purchase_reconciliation.append({
+                "source_product_id":product_id,
+                "purchased_quantity":str(purchased_quantity),
+                "biofloc_entry_quantity":str(entry["quantity"]),
+                "quantity_difference":str(quantity_difference),
+                "purchased_value":str(purchased_value.quantize(Decimal("0.01"))),
+                "biofloc_entry_value":str(entry["value"].quantize(Decimal("0.01"))),
+                "value_difference":str(value_difference),
+                "reconciled":reconciled,
+            })
+        complete=complete and purchase_reconciliation_complete
+
     inventory_value=sum(cutoff_values.values(),Decimal("0.00")).quantize(Decimal("0.01"))
     if inventory_value<0:
         complete=False
@@ -4610,6 +4647,8 @@ def _calculate_inventory_valuation(
         "products_with_stock":products_with_stock,
         "products_without_valuation":products_with_stock if not complete else 0,
         "movement_count":len(cutoff_events),
+        "purchase_reconciliation_complete":purchase_reconciliation_complete,
+        "purchase_reconciliation":purchase_reconciliation,
     }
 
 @app.get("/api/v1/finance/dashboard", tags=["reports"])
