@@ -4105,15 +4105,15 @@ def reverse_simple_cash_movement(
 
 
 def _biofloc_purchase_match_sql(transaction_alias: str, category_alias: str) -> str:
-    """Identify inventory purchases by their AquaConta detail or legacy Biofloc mirror."""
+    """Identify detailed AquaConta inventory purchases or unambiguous legacy Biofloc purchase mirrors."""
     return f"""
-        (
+        EXISTS (
+          SELECT 1 FROM inventory_purchase_items inventory_item
+          WHERE inventory_item.business_id={transaction_alias}.business_id
+            AND inventory_item.transaction_id={transaction_alias}.id
+        )
+        OR (
           EXISTS (
-            SELECT 1 FROM inventory_purchase_items inventory_item
-            WHERE inventory_item.business_id={transaction_alias}.business_id
-              AND inventory_item.transaction_id={transaction_alias}.id
-          )
-          OR EXISTS (
             SELECT 1
             FROM integration_source_records purchase
             CROSS JOIN LATERAL jsonb_array_elements(COALESCE(purchase.payload->'detalles','[]'::jsonb)) detail
@@ -4136,17 +4136,17 @@ def _biofloc_purchase_match_sql(transaction_alias: str, category_alias: str) -> 
             GROUP BY purchase.source_external_id,purchase.payload->>'fecha'
             HAVING SUM((detail->>'subtotal')::numeric)={transaction_alias}.amount
           )
+          AND (
+            SELECT COUNT(*)
+            FROM financial_transactions matching
+            WHERE matching.business_id={transaction_alias}.business_id
+              AND matching.category_id={transaction_alias}.category_id
+              AND matching.transaction_type='EXPENSE'
+              AND matching.transaction_date={transaction_alias}.transaction_date
+              AND matching.amount={transaction_alias}.amount
+              AND matching.status<>'CANCELLED'
+          )=1
         )
-        AND (
-          SELECT COUNT(*)
-          FROM financial_transactions matching
-          WHERE matching.business_id={transaction_alias}.business_id
-            AND matching.category_id={transaction_alias}.category_id
-            AND matching.transaction_type='EXPENSE'
-            AND matching.transaction_date={transaction_alias}.transaction_date
-            AND matching.amount={transaction_alias}.amount
-            AND matching.status<>'CANCELLED'
-        )=1
     """
 
 
