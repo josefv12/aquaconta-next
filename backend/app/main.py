@@ -4035,8 +4035,12 @@ def simple_finance_trend(
                            AND NOT (t.transaction_type='EXPENSE' AND ({purchase_match}))
                            AND t.transaction_date >= {window_start_sql}
                            AND t.transaction_date < date_trunc('month', %s::date) + interval '1 month'
-                           AND (t.status<>'CANCELLED' OR t.cancelled_at::date >=
-                             (date_trunc('month',t.transaction_date)::date + interval '1 month')::date)
+                           AND (t.status<>'CANCELLED' OR (
+                             t.cancelled_at::date >=
+                               (date_trunc('month',t.transaction_date)::date + interval '1 month')::date
+                             AND (t.created_at AT TIME ZONE 'America/Bogota')::date <
+                               (date_trunc('month',t.transaction_date)::date + interval '1 month')::date
+                           ))
                          GROUP BY 1
                        ), biofloc_totals AS (
                          SELECT date_trunc('month', ((detail->>'fecha')::timestamptz AT TIME ZONE 'America/Bogota'))::date AS month_start,
@@ -4154,13 +4158,16 @@ def simple_finance_summary(
                        FROM financial_transactions
                        JOIN financial_categories c ON c.id=financial_transactions.category_id
                        WHERE financial_transactions.business_id=%s
-                         AND (status<>'CANCELLED' OR (%s::date IS NOT NULL AND cancelled_at::date>%s::date))
+                         AND (status<>'CANCELLED' OR (
+                           %s::date IS NOT NULL AND cancelled_at::date>%s::date
+                           AND (financial_transactions.created_at AT TIME ZONE 'America/Bogota')::date<=%s::date
+                         ))
                          AND (%s::date IS NULL OR transaction_date<=%s::date)
                          AND (%s::date IS NULL OR date_trunc('month',transaction_date)::date=%s::date)
                          AND (simple_loan_id IS NULL OR %s::date IS NOT NULL OR %s::date IS NOT NULL
                               OR transaction_date<=CURRENT_DATE)
                          AND (%s::text IS NULL OR cycle_external_id=%s)""",
-                    (as_of,as_of,as_of,as_of,as_of,as_of,identity["business_id"],as_of,as_of,as_of,as_of,
+                    (as_of,as_of,as_of,as_of,as_of,as_of,identity["business_id"],as_of,as_of,as_of,as_of,as_of,
                      month_start,month_start,as_of,month_start,cycle_external_id,cycle_external_id),
                 )
                 totals = cursor.fetchone()
@@ -4802,11 +4809,14 @@ def simple_financial_statements(
                     JOIN financial_categories c ON c.id=t.category_id
                     WHERE t.business_id=%s
                       AND t.transaction_date BETWEEN %s AND %s
-                      AND (t.status<>'CANCELLED' OR t.cancelled_at::date>%s)
+                      AND (t.status<>'CANCELLED' OR (
+                        t.cancelled_at::date>%s
+                        AND (t.created_at AT TIME ZONE 'America/Bogota')::date<=%s
+                      ))
                     GROUP BY c.name,c.category_type,t.is_shared_expense,t.cycle_external_id
                     ORDER BY c.category_type,c.name,t.is_shared_expense,t.cycle_external_id
                     """,
-                    (identity["business_id"],period_start,period_end,period_end),
+                    (identity["business_id"],period_start,period_end,period_end,period_end),
                 )
                 category_rows=cursor.fetchall()
                 cursor.execute(
@@ -4877,9 +4887,12 @@ def simple_financial_statements(
                     FROM financial_transactions t
                     JOIN financial_categories c ON c.id=t.category_id
                     WHERE t.business_id=%s AND t.transaction_date<=%s
-                      AND (t.status<>'CANCELLED' OR t.cancelled_at::date>%s)
+                      AND (t.status<>'CANCELLED' OR (
+                        t.cancelled_at::date>%s
+                        AND (t.created_at AT TIME ZONE 'America/Bogota')::date<=%s
+                      ))
                     """,
-                    (identity["business_id"],period_end,period_end),
+                    (identity["business_id"],period_end,period_end,period_end),
                 )
                 balance_totals=cursor.fetchone()
                 cursor.execute(
