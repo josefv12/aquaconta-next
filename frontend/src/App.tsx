@@ -304,6 +304,7 @@ function InventoryPage({token}:{token:string}){
   const [syncedAt,setSyncedAt]=useState<string|null>(null);
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState("");
+  const [optionalLoadWarnings,setOptionalLoadWarnings]=useState<string[]>([]);
   const [formOpen,setFormOpen]=useState(false);
   const [saving,setSaving]=useState(false);
   const [purchaseError,setPurchaseError]=useState("");
@@ -319,37 +320,48 @@ function InventoryPage({token}:{token:string}){
   const money=(value:string|number|null|undefined)=>value==null?"Pendiente":new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2}).format(Number(value));
   const headers={Authorization:"Bearer "+token};
   async function load(){
-    setLoading(true);setError("");
+    setLoading(true);setError("");setOptionalLoadWarnings([]);
     try{
       const inventoryResponse=await fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/inventory",{headers});
       const data=await inventoryResponse.json();
       if(!inventoryResponse.ok)throw new Error(data?.detail??"No fue posible cargar las existencias del inventario.");
-      setItems(data.items??[]);
+      setItems(Array.isArray(data.items)?data.items:[]);
       setValuation({complete:data.valuation_complete===true,value:data.inventory_value??null,movement_count:Number(data.movement_count??0)});
-      setPurchaseReconciliation(data.purchase_reconciliation??[]);
+      setPurchaseReconciliation(Array.isArray(data.purchase_reconciliation)?data.purchase_reconciliation:[]);
       setPurchaseReconciliationComplete(data.purchase_reconciliation_complete===true);
       setSyncedAt(data.last_successful_sync??null);
-      const optionalResults=await Promise.allSettled([
-        fetch(import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/purchases",{headers}),
-        fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/transactions?transaction_type=EXPENSE",{headers}),
-        fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/inventory-purchases",{headers}),
-        fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/categories",{headers})
-      ]);
-      const optionalPayloads=await Promise.all(optionalResults.map(async result=>{
-        if(result.status!=="fulfilled"||!result.value.ok)return null;
+      const optionalDefinitions=[
+        {label:"Compras históricas de Biofloc",url:import.meta.env.VITE_API_URL+"/api/v1/integrations/biofloc/purchases",key:"purchases"},
+        {label:"Gastos financieros para conciliación",url:import.meta.env.VITE_API_URL+"/api/v1/finance/transactions?transaction_type=EXPENSE",key:"transactions"},
+        {label:"Compras detalladas de AquaConta",url:import.meta.env.VITE_API_URL+"/api/v1/finance/inventory-purchases",key:"purchases"},
+        {label:"Categorías de inventario",url:import.meta.env.VITE_API_URL+"/api/v1/finance/categories",key:"categories"}
+      ];
+      const optionalResults=await Promise.allSettled(optionalDefinitions.map(item=>fetch(item.url,{headers})));
+      const optionalPayloads=await Promise.all(optionalResults.map(async(result,index)=>{
+        if(result.status!=="fulfilled")return null;
+        if(!result.value.ok)return null;
         try{return await result.value.json();}catch{return null;}
       }));
+      const warnings=optionalDefinitions.filter((item,index)=>{
+        const result=optionalResults[index];
+        const payload=optionalPayloads[index];
+        return result.status!=="fulfilled"||!result.value.ok||!payload||!Array.isArray(payload[item.key]);
+      }).map(item=>item.label);
+      setOptionalLoadWarnings(warnings);
       const [bioflocData,expenseData,financialPurchaseData,categoryData]=optionalPayloads;
-      setBioflocPurchases(bioflocData?.purchases??[]);
-      setExpenses(expenseData?.transactions??[]);
-      setFinancialPurchases(financialPurchaseData?.purchases??[]);
-      const availableCategories=(categoryData?.categories??[]).filter((item:any)=>["Alimento","Alevinos","Insumos de biofloc"].includes(item.name));
+      setBioflocPurchases(Array.isArray(bioflocData?.purchases)?bioflocData.purchases:[]);
+      setExpenses(Array.isArray(expenseData?.transactions)?expenseData.transactions:[]);
+      setFinancialPurchases(Array.isArray(financialPurchaseData?.purchases)?financialPurchaseData.purchases:[]);
+      const availableCategories=(Array.isArray(categoryData?.categories)?categoryData.categories:[]).filter((item:any)=>["Alimento","Alevinos","Insumos de biofloc"].includes(item.name));
       setPurchaseCategories(availableCategories);
       if(!categoryId&&availableCategories.length){
         const preferred=availableCategories.find((item:any)=>item.name==="Alimento");
         setCategoryId((preferred??availableCategories[0]).id);
       }
-    }catch(reason){setError(reason instanceof Error?reason.message:"Error de conexión al consultar inventario y compras.");}
+    }catch(reason){
+      setItems([]);setBioflocPurchases([]);setExpenses([]);setFinancialPurchases([]);
+      setError(reason instanceof Error?reason.message:"Error de conexión al consultar inventario y compras.");
+    }
     finally{setLoading(false);}
   }
   async function linkPurchase(purchase:BioflocPurchase){
@@ -401,7 +413,7 @@ function InventoryPage({token}:{token:string}){
   const purchaseTotal=lines.reduce((sum,line)=>sum+Math.round(Number(line.quantity||0)*Number(line.unit_cost||0)*100)/100,0);
   return <section className="vouchers-page">
     <div className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> INVENTARIO · CONTROL FINANCIERO</div><h1>Inventario</h1><p className="subtitle">AquaConta registra compras y valores; Biofloc administra las existencias físicas y los consumos.</p></div><div className="welcome-actions"><button className="secondary-action" onClick={()=>void load()} disabled={loading}>{loading?"Consultando…":"↻ Actualizar vista"}</button><button className="primary-action" onClick={()=>{setPurchaseError("");setFormOpen(true);}}>+ Registrar compra</button></div></div>
-    {error&&<div className="inline-error">{error}</div>}{purchaseNotice&&<div className="success-message">{purchaseNotice}</div>}
+    {error&&<div className="inline-error">{error}</div>}{optionalLoadWarnings.length>0&&<div className="inline-error" role="status">El inventario físico cargó, pero hay información auxiliar que no se pudo consultar: {optionalLoadWarnings.join("; ")}. Actualiza la vista para volver a intentar. No interpretes esas secciones vacías como ausencia confirmada de registros.</div>}{purchaseNotice&&<div className="success-message">{purchaseNotice}</div>}
     <section className="panel sync-status-panel"><div className="panel-heading"><div><h2>Inventario de Biofloc · solo lectura</h2><p>Biofloc conserva el catálogo, las cantidades físicas y los suministros a ciclos. AquaConta valora las existencias y reconoce financieramente los consumos conciliados.</p></div><span className="period-label">{totalProducts} PRODUCTOS</span></div>
       <p className="template-footnote">Última sincronización correcta: {syncedAt?new Date(syncedAt).toLocaleString("es-CO"):"Sin sincronización registrada"}. «Actualizar vista» consulta el espejo; no ejecuta movimientos ni modifica existencias.</p>
       <div className="cycle-overview-grid">
