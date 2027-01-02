@@ -4125,7 +4125,6 @@ def _fixed_asset_purchase_exclusion_sql(transaction_alias: str) -> str:
           SELECT 1 FROM simple_fixed_assets fa
           WHERE fa.business_id={transaction_alias}.business_id
             AND fa.source_transaction_id={transaction_alias}.id
-            AND fa.is_active=TRUE
         )
     """
 
