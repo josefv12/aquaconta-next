@@ -4125,6 +4125,7 @@ def _fixed_asset_purchase_exclusion_sql(transaction_alias: str) -> str:
           SELECT 1 FROM simple_fixed_assets fa
           WHERE fa.business_id={transaction_alias}.business_id
             AND fa.source_transaction_id={transaction_alias}.id
+            AND fa.is_active=TRUE
         )
     """
 
@@ -6895,5 +6896,20 @@ def update_simple_fixed_asset(asset_id: UUID,request: SimpleFixedAssetInput,iden
 
 @app.delete("/api/v1/finance/fixed-assets/{asset_id}",tags=["simple-finance"])
 def archive_simple_fixed_asset(asset_id: UUID,identity: dict[str,str] = Depends(current_identity)) -> dict[str,Any]:
+    """Soft archive a fixed asset and restore its purchase to expense recognition."""
     require_write_role(identity)
-    raise HTTPException(status_code=409,detail="No se puede retirar el activo de forma aislada. Primero debe existir un proceso financiero de baja o venta que conserve la trazabilidad del bien.")
+    try:
+        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """UPDATE simple_fixed_assets SET is_active=FALSE,updated_at=now()
+                       WHERE id=%s AND business_id=%s AND is_active=TRUE RETURNING id""",
+                    (asset_id,identity["business_id"]),
+                )
+                row=cursor.fetchone()
+    except psycopg.Error as exc:
+        logger.exception("Could not archive fixed asset")
+        raise HTTPException(status_code=503,detail="No fue posible retirar el activo fijo") from exc
+    if not row:
+        raise HTTPException(status_code=404,detail="Activo fijo no encontrado")
+    return {"id":str(asset_id),"archived":True}
