@@ -1052,13 +1052,18 @@ function SimpleCashPage({token}:{token:string}){
   const headers={Authorization:"Bearer "+token,"Content-Type":"application/json"};
   const cop=(v:string|number)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:0}).format(Number(v||0));
   async function load(){setLoading(true);setError("");setSummary({income_recognized:"0",expenses_recognized:"0",receivable:"0",payable:"0"});setBalances([]);setMovements([]);setOpening({});try{const suffix=month?"?month="+month:"";
-    const [s,m,a]=await Promise.all([fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/summary"+suffix,{headers}),fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/cash-movements"+suffix,{headers}),fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/cash-accounts",{headers})]);
-    for(const x of [s,m,a])if(!x.ok)throw new Error("No fue posible cargar caja y bancos.");
-    const sd=await s.json(),md=await m.json(),ad=await a.json();setSummary(sd.summary);setBalances(sd.cash_balances);setMovements(md.movements);
-    const accountRows=ad.accounts as {account_type:"CASH"|"BANK";name:string;opening_balance:string;opening_date:string;opening_balance_configured:boolean}[];
-    setOpening(Object.fromEntries(accountRows.map(x=>[x.account_type,{name:x.name,opening_balance:x.opening_balance,opening_date:String(x.opening_date).slice(0,10),opening_balance_configured:x.opening_balance_configured}])));
-    const configuredDates=accountRows.filter(x=>x.opening_balance_configured).map(x=>String(x.opening_date).slice(0,10)).sort();
-    setOpeningDate(configuredDates[0]??(accountRows[0]?String(accountRows[0].opening_date).slice(0,10):todayInBogota()));
+    const [s,m]=await Promise.all([fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/summary"+suffix,{headers}),fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/cash-movements"+suffix,{headers})]);
+    if(!s.ok||!m.ok)throw new Error("No fue posible cargar los saldos o movimientos de caja y bancos.");
+    const sd=await s.json(),md=await m.json();setSummary(sd.summary);setBalances(sd.cash_balances);setMovements(md.movements);
+    try{
+      const a=await fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/cash-accounts",{headers});
+      if(!a.ok)throw new Error("No fue posible cargar la configuración de saldos iniciales.");
+      const ad=await a.json();
+      const accountRows=ad.accounts as {account_type:"CASH"|"BANK";name:string;opening_balance:string;opening_date:string;opening_balance_configured:boolean}[];
+      setOpening(Object.fromEntries(accountRows.map(x=>[x.account_type,{name:x.name,opening_balance:x.opening_balance,opening_date:String(x.opening_date).slice(0,10),opening_balance_configured:x.opening_balance_configured}])));
+      const configuredDates=accountRows.filter(x=>x.opening_balance_configured).map(x=>String(x.opening_date).slice(0,10)).sort();
+      setOpeningDate(configuredDates[0]??(accountRows[0]?String(accountRows[0].opening_date).slice(0,10):todayInBogota()));
+    }catch{setError("Los movimientos y saldos cargaron, pero no fue posible consultar la configuración de saldos iniciales.");}
   }catch(e){setError(e instanceof Error?e.message:"Error de conexión");}finally{setLoading(false);}}
   useEffect(()=>{void load();},[token,month]);
   async function saveOpening(type:"CASH"|"BANK"){setSaving(true);setError("");try{const value=opening[type];const response=await fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/cash-accounts/"+type,{method:"PUT",headers,body:JSON.stringify({...value,opening_date:openingDate})});const data=await response.json();if(!response.ok)throw new Error(data.detail??"No fue posible guardar.");setNotice("Saldo inicial de "+(type==="CASH"?"caja":"banco")+" actualizado.");await load();}catch(e){setError(e instanceof Error?e.message:"Error al guardar");}finally{setSaving(false);}}
@@ -1170,7 +1175,13 @@ function SimpleBudgetsPage({token}:{token:string}){
   const [selected,setSelected]=useState("");const [performance,setPerformance]=useState<{category_name:string;month:number;cycle_external_id:string|null;budget_amount:string;actual_amount:string;remaining_amount:string}[]>([]);
   const [error,setError]=useState("");const [loading,setLoading]=useState(true);const [saving,setSaving]=useState(false);
   const headers={Authorization:"Bearer "+token,"Content-Type":"application/json"};const cop=(v:string)=>new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:0}).format(Number(v||0));
-  async function load(){setLoading(true);setError("");setCategories([]);setBudgets([]);setPerformance([]);try{const [c,b]=await Promise.all([fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/categories",{headers}),fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/budgets",{headers})]);if(!c.ok||!b.ok)throw new Error("No fue posible cargar presupuestos.");const cd=await c.json(),bd=await b.json();setCategories(cd.categories.filter((x:{category_type:string})=>x.category_type==="EXPENSE"));setBudgets(bd.budgets);if(!category)setCategory(cd.categories.find((x:{category_type:string})=>x.category_type==="EXPENSE")?.id??"");}catch(e){setError(e instanceof Error?e.message:"Error");}finally{setLoading(false);}}
+  async function load(){setLoading(true);setError("");setCategories([]);setBudgets([]);setPerformance([]);try{
+    const [c,b]=await Promise.allSettled([fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/categories",{headers}),fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/budgets",{headers})]);
+    if(b.status!=="fulfilled"||!b.value.ok)throw new Error("No fue posible cargar los presupuestos guardados.");
+    const bd=await b.value.json();setBudgets(bd.budgets);
+    if(c.status==="fulfilled"&&c.value.ok){const cd=await c.value.json();const expenseCategories=cd.categories.filter((x:{category_type:string})=>x.category_type==="EXPENSE");setCategories(expenseCategories);if(!category)setCategory(expenseCategories[0]?.id??"");}
+    else setError("Los presupuestos guardados cargaron, pero no fue posible consultar las categorías de gasto.");
+  }catch(e){setError(e instanceof Error?e.message:"Error");}finally{setLoading(false);}}
   useEffect(()=>{void load();},[token]);
   async function create(e:FormEvent){e.preventDefault();setSaving(true);setError("");try{const r=await fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/budgets",{method:"POST",headers,body:JSON.stringify({name,year:Number(year),lines:[{category_id:category,month:Number(month),amount,cycle_external_id:cycle||null}]})});const d=await r.json();if(!r.ok)throw new Error(d.detail??"No fue posible guardar.");setSelected(d.budget.id);setAmount("");setCycle("");await load();await showPerformance(d.budget.id);}catch(e){setError(e instanceof Error?e.message:"Error");}finally{setSaving(false);}}
   async function showPerformance(id:string){setSelected(id);setError("");setPerformance([]);try{const r=await fetch(import.meta.env.VITE_API_URL+"/api/v1/finance/budgets/"+id+"/performance",{headers});const d=await r.json();if(!r.ok)throw new Error(d.detail??"No fue posible consultar la ejecución.");setPerformance(d.performance);}catch(e){setError(e instanceof Error?e.message:"Error");}}
