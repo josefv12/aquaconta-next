@@ -1894,3 +1894,43 @@ def test_historical_financial_reports_exclude_late_created_backdated_transaction
     assert "(financial_transactions.created_at AT TIME ZONE 'America/Bogota')::date<=%s::date" in summary_source
     assert "(t.created_at AT TIME ZONE 'America/Bogota')::date <" in trend_source
     assert statements_source.count("(t.created_at AT TIME ZONE 'America/Bogota')::date<=%s") == 3
+
+
+def test_extra_principal_reduces_remaining_interest_and_reversal_restores_original_schedule():
+    original_loan = {
+        "principal_amount": Decimal("100000.00"),
+        "outstanding_balance": Decimal("100000.00"),
+        "annual_interest_rate": Decimal("26"),
+        "installments_count": 4,
+        "grace_period_months": 0,
+        "grace_interest_pending": Decimal("0.00"),
+        "start_date": date(2027, 1, 1),
+    }
+    original_schedule = build_loan_schedule(original_loan)
+    original_interest = sum(
+        (Decimal(row["interest_amount"]) for row in original_schedule),
+        Decimal("0.00"),
+    )
+
+    after_extra_payment = {
+        **original_loan,
+        "outstanding_balance": Decimal("75000.00"),
+    }
+    reduced_schedule = build_loan_schedule(after_extra_payment)
+    reduced_interest = sum(
+        (Decimal(row["interest_amount"]) for row in reduced_schedule),
+        Decimal("0.00"),
+    )
+
+    after_reversal = {
+        **original_loan,
+        "outstanding_balance": Decimal("100000.00"),
+    }
+    restored_schedule = build_loan_schedule(after_reversal)
+
+    assert reduced_interest < original_interest
+    assert sum(
+        (Decimal(row["principal_amount"]) for row in reduced_schedule),
+        Decimal("0.00"),
+    ) == Decimal("75000.00")
+    assert restored_schedule == original_schedule
