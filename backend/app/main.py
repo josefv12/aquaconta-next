@@ -6135,11 +6135,21 @@ def reverse_simple_loan_payment(
                 prior = cursor.fetchone()
                 if prior and prior["reversal_cash_movement_id"]:
                     cursor.execute(
-                        """SELECT id,movement_type,cash_location,amount,movement_date,description
+                        """SELECT id,movement_type,cash_location,amount,movement_date,description,idempotency_key
                            FROM simple_cash_movements WHERE id=%s AND business_id=%s""",
                         (prior["reversal_cash_movement_id"], identity["business_id"]),
                     )
                     reversal = cursor.fetchone()
+                    if (
+                        not reversal
+                        or reversal["idempotency_key"] != request.idempotency_key
+                        or reversal["movement_date"] != request.reversal_date
+                        or reversal["description"] != "Reversión de cuota: " + reason
+                    ):
+                        raise HTTPException(
+                            status_code=409,
+                            detail="La cuota ya fue revertida con datos diferentes; no se puede reutilizar la solicitud",
+                        )
                     return {"reversal": reversal, "reversed_at": prior["reversed_at"], "replayed": True}
                 cursor.execute(
                     """SELECT id,amount,principal_amount,interest_amount,grace_interest_amount,
