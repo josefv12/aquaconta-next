@@ -830,6 +830,17 @@ def test_loan_cash_movements_are_linked_to_disbursement_and_installment():
     assert "loan_payment_id" in payment_source
 
 
+def test_loan_payment_idempotency_rejects_reused_key_with_different_payload():
+    import inspect
+    from app.main import pay_simple_loan
+
+    source = inspect.getsource(pay_simple_loan)
+    assert 'previous_payment["principal_amount"] == principal_amount' in source
+    assert 'previous_payment["payment_date"] == request.payment_date' in source
+    assert 'previous_payment["cash_location"] == request.cash_location' in source
+    assert "La clave de idempotencia ya fue utilizada para otro pago de préstamo" in source
+
+
 def test_cash_settlement_reversal_is_append_only_and_updates_paid_balance():
     import inspect
     from app.main import reverse_simple_cash_movement
