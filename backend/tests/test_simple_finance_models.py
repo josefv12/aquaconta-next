@@ -841,6 +841,17 @@ def test_loan_payment_idempotency_rejects_reused_key_with_different_payload():
     assert "La clave de idempotencia ya fue utilizada para otro pago de préstamo" in source
 
 
+def test_loan_reversal_idempotency_rejects_changed_request():
+    import inspect
+    from app.main import reverse_simple_loan_payment
+
+    source = inspect.getsource(reverse_simple_loan_payment)
+    assert 'reversal["idempotency_key"] != request.idempotency_key' in source
+    assert 'reversal["movement_date"] != request.reversal_date' in source
+    assert 'reversal["description"] != "Reversión de cuota: " + reason' in source
+    assert "La cuota ya fue revertida con datos diferentes" in source
+
+
 def test_cash_settlement_reversal_is_append_only_and_updates_paid_balance():
     import inspect
     from app.main import reverse_simple_cash_movement
