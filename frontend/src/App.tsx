@@ -337,7 +337,7 @@ function InventoryPage({token}:{token:string}){
         {label:"Categorías de inventario",url:import.meta.env.VITE_API_URL+"/api/v1/finance/categories",key:"categories"}
       ];
       const optionalResults=await Promise.allSettled(optionalDefinitions.map(item=>fetch(item.url,{headers})));
-      const optionalPayloads=await Promise.all(optionalResults.map(async(result,index)=>{
+      const optionalPayloads=await Promise.all(optionalResults.map(async result=>{
         if(result.status!=="fulfilled")return null;
         if(!result.value.ok)return null;
         try{return await result.value.json();}catch{return null;}
