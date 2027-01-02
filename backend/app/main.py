@@ -6371,11 +6371,29 @@ def pay_simple_loan(loan_id: UUID,request: SimpleLoanPaymentInput,identity: dict
                     (f"{loan_id}:{request.idempotency_key}",),
                 )
                 cursor.execute(
-                    """SELECT id FROM simple_loan_payments
+                    """SELECT id,amount,principal_amount,interest_amount,grace_interest_amount,
+                              installment_number,payment_date,cash_location,description
+                       FROM simple_loan_payments
                        WHERE loan_id=%s AND idempotency_key=%s""",
                     (loan_id, request.idempotency_key),
                 )
-                if cursor.fetchone():
+                previous_payment = cursor.fetchone()
+                if previous_payment:
+                    same_request = (
+                        previous_payment["amount"] == total_amount
+                        and previous_payment["principal_amount"] == principal_amount
+                        and previous_payment["interest_amount"] == interest_amount
+                        and previous_payment["grace_interest_amount"] == grace_interest_amount
+                        and previous_payment["installment_number"] == request.installment_number
+                        and previous_payment["payment_date"] == request.payment_date
+                        and previous_payment["cash_location"] == request.cash_location
+                        and previous_payment["description"] == (request.description or "Pago de préstamo")
+                    )
+                    if not same_request:
+                        raise HTTPException(
+                            status_code=409,
+                            detail="La clave de idempotencia ya fue utilizada para otro pago de préstamo",
+                        )
                     return {
                         "outstanding_balance": str(loan["outstanding_balance"]),
                         "grace_interest_pending": str(loan["grace_interest_pending"]),
