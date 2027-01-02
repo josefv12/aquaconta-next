@@ -6881,62 +6881,19 @@ def list_simple_fixed_assets(identity: dict[str,str] = Depends(current_identity)
     return {"assets":rows,"total":str(total.quantize(Decimal("0.01"))),"count":len(rows)}
 
 
-@app.post("/api/v1/finance/fixed-assets",tags=["simple-finance"],status_code=201)
+@app.post("/api/v1/finance/fixed-assets",tags=["simple-finance"],status_code=409)
 def create_simple_fixed_asset(request: SimpleFixedAssetInput,identity: dict[str,str] = Depends(current_identity)) -> dict[str,Any]:
     require_write_role(identity)
-    try:
-        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    """INSERT INTO simple_fixed_assets(business_id,name,purchase_value,purchase_date)
-                       VALUES (%s,%s,%s,%s)
-                       RETURNING id,name,purchase_value,purchase_date,created_at,updated_at""",
-                    (identity["business_id"],request.name.strip(),request.purchase_value,request.purchase_date),
-                )
-                row=cursor.fetchone()
-    except psycopg.Error as exc:
-        logger.exception("Could not create fixed asset")
-        raise HTTPException(status_code=503,detail="No fue posible guardar el activo fijo") from exc
-    return {"asset":row}
+    raise HTTPException(status_code=409,detail="Registra la compra desde Movimientos, selecciona el concepto Equipos y marca Registrar como activo fijo. El activo y su salida de caja o banco quedarán vinculados automáticamente.")
 
 
 @app.patch("/api/v1/finance/fixed-assets/{asset_id}",tags=["simple-finance"])
 def update_simple_fixed_asset(asset_id: UUID,request: SimpleFixedAssetInput,identity: dict[str,str] = Depends(current_identity)) -> dict[str,Any]:
     require_write_role(identity)
-    try:
-        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    """UPDATE simple_fixed_assets
-                       SET name=%s,purchase_value=%s,purchase_date=%s,updated_at=now()
-                       WHERE id=%s AND business_id=%s AND is_active=TRUE
-                       RETURNING id,name,purchase_value,purchase_date,created_at,updated_at""",
-                    (request.name.strip(),request.purchase_value,request.purchase_date,asset_id,identity["business_id"]),
-                )
-                row=cursor.fetchone()
-    except psycopg.Error as exc:
-        logger.exception("Could not update fixed asset")
-        raise HTTPException(status_code=503,detail="No fue posible actualizar el activo fijo") from exc
-    if not row:
-        raise HTTPException(status_code=404,detail="Activo fijo no encontrado")
-    return {"asset":row}
+    raise HTTPException(status_code=409,detail="La ficha del activo está vinculada a su compra original. No se permite modificarla por separado para evitar diferencias en el balance.")
 
 
 @app.delete("/api/v1/finance/fixed-assets/{asset_id}",tags=["simple-finance"])
 def archive_simple_fixed_asset(asset_id: UUID,identity: dict[str,str] = Depends(current_identity)) -> dict[str,Any]:
     require_write_role(identity)
-    try:
-        with psycopg.connect(database_url(),connect_timeout=8,row_factory=dict_row) as connection:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    """UPDATE simple_fixed_assets SET is_active=FALSE,updated_at=now()
-                       WHERE id=%s AND business_id=%s AND is_active=TRUE RETURNING id""",
-                    (asset_id,identity["business_id"]),
-                )
-                row=cursor.fetchone()
-    except psycopg.Error as exc:
-        logger.exception("Could not archive fixed asset")
-        raise HTTPException(status_code=503,detail="No fue posible retirar el activo fijo") from exc
-    if not row:
-        raise HTTPException(status_code=404,detail="Activo fijo no encontrado")
-    return {"id":str(asset_id),"archived":True}
+    raise HTTPException(status_code=409,detail="No se puede retirar el activo de forma aislada. Primero debe existir un proceso financiero de baja o venta que conserve la trazabilidad del bien.")
