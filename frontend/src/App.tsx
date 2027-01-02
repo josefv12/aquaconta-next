@@ -502,7 +502,7 @@ function BioflocCyclesPage({token,activeOnly=false}:{token:string;activeOnly?:bo
       const cycleRes=cycleResult.value;
       if(!cycleRes.ok)throw new Error("No fue posible cargar los ciclos de Biofloc.");
       const cycleData=await cycleRes.json();
-      let financeData:{cycles:CycleFinancialView[];unassigned_production_costs?:BioflocCycle["costs"] extends infer T?unknown[]:unknown[]}={cycles:[]};
+      let financeData:{cycles:CycleFinancialView[];unassigned_production_costs?:{id:number;transaction_date:string;description:string;amount:string;category_name:string;status:string;third_party_name:string|null}[]}={cycles:[]};
       if(financeResult.status==="fulfilled"&&financeResult.value.ok){
         try{financeData=await financeResult.value.json();}
         catch{setFinanceWarning("Los ciclos cargaron, pero el resumen financiero devolvió una respuesta inválida. Los datos financieros se mostrarán como pendientes.");}
